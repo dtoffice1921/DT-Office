@@ -52,6 +52,7 @@ import {
   useScrollWindow,
 } from '@genoffice/ui'
 import { HIGHLIGHT_CSS } from '../editor/extensions'
+import { isStraightLineKind } from '../editor/shape-svg'
 import { applyCase, type CaseMode } from '../editor/case-transform'
 import { isRtlUiLang, setParagraphDirection, setSelectionAlign } from '../editor/direction'
 import {
@@ -60,6 +61,7 @@ import {
   sendBackward,
   sendToBack,
   setFloatingWrap,
+  withResizedTextboxSize,
 } from '../editor/floating-z-order'
 import { selectedBoxIndex } from '../editor/selected-box'
 import { setInactiveSelectionShown } from '../editor/inactive-selection'
@@ -1258,6 +1260,23 @@ function RibbonInner({
   /** set the selected shape's outline width from one of Word's weights, in points */
   const setShapeOutlineWidth = (pt: number) => {
     setShapeStyle({ borderWidthPx: outlineWidthPxOf(pt) })
+  }
+
+  /** set width or height of the selected shape/textbox from the Shape Format Size inputs */
+  const setShapeSize = (dim: 'w' | 'h', twips: number) => {
+    if (!canEdit || !(twips > 0)) return
+    const sel = selectedBoxes()
+    if (!sel) return
+    const current = sel.boxes[sel.index]
+    const px = Math.max(24, Math.round(twipsToPx(clampPictureTwips(twips))))
+    const lockH = isStraightLineKind(current.prst)
+    const next = withResizedTextboxSize(current, {
+      widthPx: dim === 'w' ? px : (current.widthPx ?? 189),
+      heightPx: dim === 'h' ? px : current.heightPx,
+      updateHeight: dim === 'h',
+      lockHeight: lockH,
+    })
+    writeSelectedBox(sel.boxes, sel.index, next)
   }
 
   /**
@@ -2668,6 +2687,35 @@ function RibbonInner({
             <div className="ribbon-sep" />
             {/* ---- Arrange: wrap text / stacking order, mirroring the Picture Format group ---- */}
             {floatArrangeGroup(true)}
+            <div className="ribbon-sep" />
+            {/* ---- Size: height/width inputs for the selected textbox/shape ---- */}
+            <div className="table-tool-group">
+              <div className="table-tool-row table-size-inputs" key={fs.shapeKey ?? 'nosel'}>
+                {!shapeIsLine && (
+                  <label>
+                    {t('ribbonPicHeight')}
+                    <LengthInput
+                      value={fs.shapeHeightPx !== null ? pxToTwips(fs.shapeHeightPx) : null}
+                      min={PICTURE_TWIPS_MIN}
+                      max={PICTURE_TWIPS_MAX}
+                      ariaLabel={t('ribbonPicHeight')}
+                      onCommit={(twips) => twips && setShapeSize('h', twips)}
+                    />
+                  </label>
+                )}
+                <label>
+                  {t('ribbonPicWidth')}
+                  <LengthInput
+                    value={fs.shapeWidthPx !== null ? pxToTwips(fs.shapeWidthPx) : null}
+                    min={PICTURE_TWIPS_MIN}
+                    max={PICTURE_TWIPS_MAX}
+                    ariaLabel={t('ribbonPicWidth')}
+                    onCommit={(twips) => twips && setShapeSize('w', twips)}
+                  />
+                </label>
+              </div>
+              <div className="ribbon-group-label">{t('ribbonGroupSize')}</div>
+            </div>
           </div>
         ) : tab === 'pictureFormat' && inImage && fs.pictureBox ? (
           <div className="table-ribbon-body">{floatArrangeGroup(false)}</div>

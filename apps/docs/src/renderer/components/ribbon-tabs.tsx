@@ -505,6 +505,10 @@ function emptyTextboxDisplay(widthEmu: number, heightEmu: number): TextboxDispla
     borderColor: '000000',
     widthPx: Math.round(widthEmu / 9525),
     heightPx: Math.round(heightEmu / 9525),
+    floating: true,
+    wrapSides: true,
+    offsetXEmu: 0,
+    offsetYEmu: 0,
     paras: [{ runs: [{ text: '' }] }],
   }
 }

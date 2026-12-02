@@ -19,8 +19,101 @@ export function shapeWrapOf(box: TextboxDisplay): ImageWrap | null {
   if (box.wrapSide === 'left') return 'square-left'
   if (box.wrapSide === 'right') return 'square-right'
   if (box.bandBottomPx != null) return 'topBottom'
+  if (box.floating && box.wrapSides && !box.noWrap) return 'square-left'
   if (box.floating) return 'front'
   return null
+}
+
+/**
+ * Apply a drag/draw offset (EMU) to both the node-level anchor mirror
+ * (`imageOffsetXEmu`/`YEmu` for save-path compatibility) and the target
+ * `TextboxDisplay` inside `textboxes` (which the renderer positions from).
+ */
+export function withMovedTextboxPosition(
+  attrs: Record<string, unknown>,
+  boxIndex: number,
+  newX: number,
+  newY: number,
+): Record<string, unknown> {
+  const boxes = (attrs.textboxes as TextboxDisplay[] | null) ?? []
+  const targetIdx = boxIndex >= 0 && boxIndex < boxes.length ? boxIndex : 0
+  const prevWrap = attrs.imageWrap as string | null
+  const firstBox = boxes[0]
+  const fallbackWrap = firstBox ? shapeWrapOf(firstBox) : null
+  const nextBoxes = boxes.map((b, i) => {
+    if (i !== targetIdx) return b
+    const moved: TextboxDisplay = {
+      ...b,
+      floating: true,
+      offsetXEmu: newX,
+      offsetYEmu: newY,
+    }
+    if (moved.wrapSide) {
+      delete moved.wrapSide
+      delete moved.wrapEdgePx
+      delete moved.wrapGapPx
+      moved.wrapSides = true
+    } else if (!moved.behind && !moved.noWrap && moved.bandTopPx === undefined) {
+      moved.wrapSides = true
+    }
+    if (moved.bandTopPx !== undefined) {
+      const h =
+        moved.heightPx ??
+        (moved.bandBottomPx != null ? moved.bandBottomPx - moved.bandTopPx : 0)
+      moved.bandTopPx = Math.round(newY / EMU_PER_PX)
+      moved.bandBottomPx = moved.bandTopPx + h
+    }
+    return moved
+  })
+  return {
+    ...attrs,
+    imageWrap:
+      prevWrap && prevWrap !== SHAPE_INLINE_WRAP ? prevWrap : (fallbackWrap ?? 'square-left'),
+    imageOffsetXEmu: newX,
+    imageOffsetYEmu: newY,
+    imagePosH: null,
+    imagePosV: null,
+    textboxes: nextBoxes,
+  }
+}
+
+/**
+ * Update a textbox/shape's width (and optionally height / west-edge X offset),
+ * keeping wrapSide edge clearance and topBottom band bottom synchronized.
+ */
+export function withResizedTextboxSize(
+  box: TextboxDisplay,
+  opts: {
+    widthPx: number
+    heightPx?: number
+    updateHeight?: boolean
+    shiftX?: number
+    lockHeight?: boolean
+  },
+): TextboxDisplay {
+  const prevW = box.widthPx || 189
+  const w = Math.max(24, Math.round(opts.widthPx))
+  const updateH = !opts.lockHeight && opts.updateHeight !== false && opts.heightPx != null
+  const h = updateH ? Math.max(8, Math.round(opts.heightPx!)) : box.heightPx
+  const next: TextboxDisplay = {
+    ...box,
+    widthPx: w,
+    ...(updateH && h != null ? { heightPx: h, minHeightPx: h } : {}),
+  }
+  if (updateH && h != null && next.bandTopPx !== undefined) {
+    next.bandBottomPx = next.bandTopPx + h
+  }
+  const shiftX = opts.shiftX ?? 0
+  if (next.wrapSide === 'right' && next.wrapEdgePx != null && shiftX === 0) {
+    next.wrapEdgePx = Math.round((next.wrapEdgePx - (w - prevW)) * 10) / 10
+  } else if (shiftX !== 0) {
+    if (next.wrapSide === 'left' && next.wrapEdgePx != null) {
+      next.wrapEdgePx = Math.round((next.wrapEdgePx + shiftX) * 10) / 10
+    } else if (next.floating || next.offsetXEmu != null) {
+      next.offsetXEmu = Math.round(((next.offsetXEmu ?? 0) / EMU_PER_PX + shiftX) * EMU_PER_PX)
+    }
+  }
+  return next
 }
 
 /** Wrap is the only thing this edits: geometry, position, text and fill stay untouched. */

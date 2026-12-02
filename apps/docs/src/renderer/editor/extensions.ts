@@ -35,7 +35,7 @@ import { inlineSegments, type InlineRun, type InlineSegments } from '../text-lay
 import { MultiSelect } from './multi-select'
 import { CrossCellDrag } from './cross-cell-drag'
 import { Editor, Extension, Node } from '@tiptap/core'
-import { SHAPE_INLINE_WRAP } from './floating-z-order'
+import { withMovedTextboxPosition, withResizedTextboxSize } from './floating-z-order'
 import { selectBoxAt, selectedBoxPlugin } from './selected-box'
 import { StreamingTailGuardExtension } from './streaming-tail-guard'
 import { wrapGroupCss, type WrapPicture } from './wrap-group'
@@ -4554,7 +4554,15 @@ export const DocProtected = Node.create({
           }
           // textbox commits only swap the textboxes attr; the sub-editors are
           // the source of truth, so keep the DOM (and editing session) alive
-          if (textboxes && attrsEqualExcept(n.attrs, currentNode.attrs, 'textboxes')) {
+          // unless structural float/wrap flags changed (those alter wrapper classes)
+          if (
+            textboxes &&
+            attrsEqualExcept(n.attrs, currentNode.attrs, 'textboxes') &&
+            !textboxLayoutChanged(
+              currentNode.attrs.textboxes as TextboxDisplay[] | null,
+              n.attrs.textboxes as TextboxDisplay[] | null,
+            )
+          ) {
             currentNode = n
             textboxes.sync(n.attrs.textboxes as TextboxDisplay[] | null)
             return true
@@ -4569,7 +4577,26 @@ export const DocProtected = Node.create({
           if (target?.closest?.('.doc-formula-edit')) return true
           // Let ProseMirror plugins receive handle presses; floating-object
           // dragging is implemented at the editor-view level.
-          if (target?.closest?.('.doc-move-handle')) return false
+          if (
+            target?.closest?.(
+              '.doc-move-handle, .box-resize-handle, .box-resize-edge, .box-rotate-handle',
+            )
+          ) {
+            return false
+          }
+          if (
+            event.type === 'mousedown' &&
+            (event as MouseEvent).detail < 2 &&
+            (target?.classList?.contains('box-rotator') ||
+              isOnTextboxBorder(
+                target,
+                (event as MouseEvent).clientX,
+                (event as MouseEvent).clientY,
+                (currentNode.attrs.textboxes as TextboxDisplay[] | null)?.[0]?.rotDeg,
+              ))
+          ) {
+            return false
+          }
           // Shape bodies (prst textboxes) drag-to-move on a plain press (Word
           // parity); a double-click still reaches the inner editor for the caret
           if (
@@ -4703,13 +4730,7 @@ function diagramSpecOf(diagram: DiagramDisplay): DomSpec {
   ]
 }
 
-/** in-column wrapSquare box in a floated carrier (the box's own style is
- *  rewritten by autogrow): the column-edge margin keeps Word's horizontal
- *  position (negative when the box protrudes), the text-side margin is the
- *  anchor's clearance; a paragraph-relative offset below the anchor top starts
- *  the float (and its exclusion) there — above it Word would clamp the box
- *  onto the page, which the flow cannot express */
-function sideWrappedBoxSpec(box: TextboxDisplay, chrome = false): DomSpec {
+function sideWrapBoxStyle(box: TextboxDisplay): string {
   const px = (v: number) => `${v.toFixed(1)}px`
   const top = px(Math.max(0, (box.offsetYEmu ?? 0) / EMU_PER_PX))
   const edge = px(box.wrapEdgePx ?? 0)
@@ -4717,13 +4738,79 @@ function sideWrappedBoxSpec(box: TextboxDisplay, chrome = false): DomSpec {
   const margin = box.wrapSide === 'right' ? `${top} ${edge} 0 ${gap}` : `${top} ${gap} 0 ${edge}`
   // a float excludes its whole margin box: the lines above the offset box stay full width
   const shape = top === '0.0px' ? '' : `;shape-outside:inset(${top} 0 0 0)`
+  return `float:${box.wrapSide};margin:${margin}${shape}`
+}
+
+/** in-column wrapSquare box in a floated carrier (the box's own style is
+ *  rewritten by autogrow): the column-edge margin keeps Word's horizontal
+ *  position (negative when the box protrudes), the text-side margin is the
+ *  anchor's clearance; a paragraph-relative offset below the anchor top starts
+ *  the float (and its exclusion) there — above it Word would clamp the box
+ *  onto the page, which the flow cannot express */
+function sideWrappedBoxSpec(box: TextboxDisplay, chrome = false, moveLabel?: string): DomSpec {
   return [
     'div',
-    { class: 'doc-textbox-side', style: `float:${box.wrapSide};margin:${margin}${shape}` },
+    { class: 'doc-textbox-side', style: sideWrapBoxStyle(box) },
     chrome
-      ? shapeRotatorSpec(box, renderTextboxSpec(box, { editorChrome: true }))
+      ? shapeRotatorSpec(box, renderTextboxSpec(box, { editorChrome: true }), moveLabel)
       : renderTextboxSpec(box),
   ]
+}
+
+/** Whether a textboxes attr update changes wrapper-level layout classes/DOM structure. */
+function textboxLayoutChanged(
+  prev: TextboxDisplay[] | null,
+  next: TextboxDisplay[] | null,
+): boolean {
+  if (!prev || !next || prev.length !== next.length) return true
+  return prev.some((a, i) => {
+    const b = next[i]
+    return (
+      Boolean(a.floating) !== Boolean(b.floating) ||
+      a.wrapSide !== b.wrapSide ||
+      Boolean(a.behind) !== Boolean(b.behind) ||
+      Boolean(a.pagePinned) !== Boolean(b.pagePinned) ||
+      (a.bandTopPx !== undefined) !== (b.bandTopPx !== undefined)
+    )
+  })
+}
+
+/**
+ * True when a pointer press lands on the outer 5px border ring of `.doc-textbox`
+ * (outside the inner text area, and on a laid-out box > 16x16px so synthetic
+ * 0x0 test events stay untouched). Allows grabbing any textbox by its border.
+ */
+function isOnTextboxBorder(
+  target: EventTarget | null,
+  clientX: number,
+  clientY: number,
+  rotDeg = 0,
+): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (
+    target.closest('.doc-move-handle, .box-resize-handle, .box-resize-edge, .box-rotate-handle')
+  ) {
+    return false
+  }
+  const box = target.closest('.doc-textbox') as HTMLElement | null
+  if (!box) return false
+  const rect = box.getBoundingClientRect()
+  if (rect.width <= 16 || rect.height <= 16) return false
+  const w = rotDeg ? box.offsetWidth || rect.width : rect.width
+  const h = rotDeg ? box.offsetHeight || rect.height : rect.height
+  if (w <= 16 || h <= 16) return false
+  const cx = rect.left + rect.width / 2
+  const cy = rect.top + rect.height / 2
+  const dx = clientX - cx
+  const dy = clientY - cy
+  const rad = (-rotDeg * Math.PI) / 180
+  const lx = rotDeg ? dx * Math.cos(rad) - dy * Math.sin(rad) : dx
+  const ly = rotDeg ? dx * Math.sin(rad) + dy * Math.cos(rad) : dy
+  const hw = w / 2
+  const hh = h / 2
+  const edge = 5
+  if (Math.abs(lx) > hw + 2 || Math.abs(ly) > hh + 2) return false
+  return Math.abs(lx) >= hw - edge || Math.abs(ly) >= hh - edge
 }
 
 /**
@@ -4749,18 +4836,43 @@ function shapeRotatorStyle(box: TextboxDisplay): string {
 /**
  * The chrome layer of a single shape: a div that mirrors the box rect and
  * carries the rotation transform (the box spec itself renders unturned in the
- * editor), with the resize and rotate handles inside it — so selection frame,
- * handles and shape all turn together, like Word's. The box's own transform
+ * editor), with the resize, rotate and move handles inside it — so selection frame,
+ * handles and shape all turn and move together, like Word's. The box's own transform
  * still carries the rotation everywhere chrome-free (pagination preview,
  * cells, HTML export), which is why the editor spec suppresses it.
  */
-function shapeRotatorSpec(box: TextboxDisplay, boxSpec: DomSpec): DomSpec {
+function shapeRotatorSpec(box: TextboxDisplay, boxSpec: DomSpec, moveLabel?: string): DomSpec {
   const style = shapeRotatorStyle(box)
   return [
     'div',
     { class: 'box-rotator', ...(style ? { style } : {}) },
+    ...(moveLabel ? [moveHandleSpec(moveLabel)] : []),
     boxSpec,
-    ['span', { class: 'box-resize-handle', contenteditable: 'false' }],
+    [
+      'span',
+      {
+        class: 'box-resize-edge box-resize-edge-w',
+        'data-resize-handle': 'w',
+        contenteditable: 'false',
+      },
+    ],
+    [
+      'span',
+      {
+        class: 'box-resize-edge box-resize-edge-e',
+        'data-resize-handle': 'e',
+        contenteditable: 'false',
+      },
+    ],
+    [
+      'span',
+      {
+        class: 'box-resize-edge box-resize-edge-s',
+        'data-resize-handle': 's',
+        contenteditable: 'false',
+      },
+    ],
+    ['span', { class: 'box-resize-handle', 'data-resize-handle': 'se', contenteditable: 'false' }],
     ['span', { class: 'box-rotate-handle', contenteditable: 'false' }],
   ]
 }
@@ -4960,10 +5072,17 @@ function protectedDomSpec(node: PmNode): DomSpec {
     // carries the box's rotation, so the handles turn with the shape like
     // Word's; multi-box nodes keep per-box autogrowth with no chrome
     const singleBox = boxes.length === 1 && !diagram
+    const moveLabel = t('editorMoveTextbox')
     const children: DomSpec[] = sideBox
-      ? [sideWrappedBoxSpec(sideBox, singleBox)]
+      ? [sideWrappedBoxSpec(sideBox, singleBox, singleBox ? moveLabel : undefined)]
       : singleBox
-        ? [shapeRotatorSpec(boxes[0], renderTextboxSpec(boxes[0], { editorChrome: true }))]
+        ? [
+            shapeRotatorSpec(
+              boxes[0],
+              renderTextboxSpec(boxes[0], { editorChrome: true }),
+              moveLabel,
+            ),
+          ]
         : boxes.map((b) => renderTextboxSpec(b))
     // the anchor paragraph's own text (e.g. a heading sharing its paragraph
     // with a sidebar box) renders as a display-only line before the boxes
@@ -5071,7 +5190,7 @@ function protectedDomSpec(node: PmNode): DomSpec {
       const spec = renderFieldSpec(fieldDisplay as FieldDisplay)
       if (spec) children.push(spec)
     }
-    return ['div', attrs, moveHandleSpec(t('editorMoveTextbox')), ...children]
+    return singleBox ? ['div', attrs, ...children] : ['div', attrs, moveHandleSpec(moveLabel), ...children]
   }
   // empty section-break paragraphs (page-per-section converter output): Word
   // shows nothing here, so render a near-invisible strip (hover reveals it)
@@ -5902,7 +6021,16 @@ function wireProtectedInteractionMode(
     if (event.button !== 0) return
     const target = event.target as HTMLElement | null
     if (!target) return
-    if (target.closest('.doc-move-handle')) {
+    const rotDeg =
+      ((getPos() != null
+        ? (view.state.doc.nodeAt(getPos()!)?.attrs.textboxes as TextboxDisplay[] | null)?.[0]
+            ?.rotDeg
+        : 0) ?? 0)
+    if (
+      target.closest('.doc-move-handle') ||
+      target.classList.contains('box-rotator') ||
+      (event.detail < 2 && isOnTextboxBorder(target, event.clientX, event.clientY, rotDeg))
+    ) {
       textPress = false
       setEditing(false)
       selectObject()
@@ -6556,6 +6684,10 @@ function mountTextboxEditors(
       else rotator.removeAttribute('style')
       if (pageFloatDy) rotator.style.setProperty('--page-float-dy', pageFloatDy)
       dom.classList.toggle('has-turned-box', !!single.rotDeg)
+      const sideCarrier = dom.querySelector<HTMLElement>(':scope > .doc-textbox-side')
+      if (sideCarrier && single.wrapSide) {
+        sideCarrier.setAttribute('style', sideWrapBoxStyle(single))
+      }
     }
     refreshBand()
   }
@@ -6946,8 +7078,9 @@ function imageResizePlugin(): Plugin {
       handleDOMEvents: {
         mousedown: (view, event) => {
           const target = event.target as HTMLElement
-          if (target.classList?.contains('box-resize-handle')) {
-            const boxWrapper = target.closest('.doc-protected') as HTMLElement | null
+          const boxHandle = target.closest('.box-resize-handle, .box-resize-edge') as HTMLElement | null
+          if (boxHandle) {
+            const boxWrapper = boxHandle.closest('.doc-protected') as HTMLElement | null
             const isChart = !!boxWrapper?.classList.contains('doc-protected-chart')
             const boxEl = boxWrapper?.querySelector(
               isChart ? '.doc-chart-canvas svg' : '.doc-textbox',
@@ -6966,19 +7099,31 @@ function imageResizePlugin(): Plugin {
             if (!isChart && (!Array.isArray(boxes) || boxes.length !== 1)) return false
             if (isChart && !chart) return false
             event.preventDefault()
+            event.stopPropagation()
             view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, boxPos)))
 
+            const direction = (boxHandle.dataset.resizeHandle as 'se' | 'e' | 'w' | 's' | undefined) ?? 'se'
+            const west = !isChart && direction === 'w'
+            const east = isChart || direction === 'e' || direction === 'se'
+            const south = isChart || direction === 's' || direction === 'se'
             const zoomEl = document.querySelector('.doc-zoom') as HTMLElement | null
             const zoom = zoomEl ? parseFloat(getComputedStyle(zoomEl).zoom || '1') || 1 : 1
             const startRect = boxEl.getBoundingClientRect()
             const startW = isChart
               ? startRect.width / zoom
-              : parseFloat(getComputedStyle(boxEl).width) || boxes![0].widthPx || 189
+              : boxes![0].widthPx || boxEl.offsetWidth || parseFloat(getComputedStyle(boxEl).width) || 189
             const startH = isChart
               ? startRect.height / zoom
-              : parseFloat(getComputedStyle(boxEl).height) || boxes![0].heightPx || 113
+              : boxes![0].heightPx || boxEl.offsetHeight || parseFloat(getComputedStyle(boxEl).height) || 113
             const startX = event.clientX
             const startY = event.clientY
+            const rotDeg = !isChart ? Number(boxes![0].rotDeg ?? 0) : 0
+            const rotRad = (-rotDeg * Math.PI) / 180
+            const turnEl = !isChart
+              ? ((boxWrapper.querySelector('.box-rotator') ?? boxEl) as HTMLElement | null)
+              : null
+            const baseTurnTransform = turnEl?.style.transform ?? ''
+            const priorBoxStyle = boxEl.getAttribute('style')
 
             // horizontal lines resize in length only (their saved extent is zero-height)
             const lockH = !isChart && isStraightLineKind(boxes![0].prst)
@@ -6986,19 +7131,38 @@ function imageResizePlugin(): Plugin {
             const minH = isChart ? 80 : 8
             // charts never draw wider than the render cap, so don't let the model exceed it
             const maxW = isChart ? CHART_MAX_WIDTH_PX : Infinity
-            const sizeAt = (e: MouseEvent) => ({
-              w: Math.min(maxW, Math.max(minW, startW + (e.clientX - startX) / zoom)),
-              h: lockH ? startH : Math.max(minH, startH + (e.clientY - startY) / zoom),
-            })
+            const sizeAt = (e: MouseEvent) => {
+              const dxScreen = (e.clientX - startX) / zoom
+              const dyScreen = (e.clientY - startY) / zoom
+              const dx = rotDeg ? dxScreen * Math.cos(rotRad) - dyScreen * Math.sin(rotRad) : dxScreen
+              const dy = rotDeg ? dxScreen * Math.sin(rotRad) + dyScreen * Math.cos(rotRad) : dyScreen
+              const w = west
+                ? Math.max(minW, startW - dx)
+                : east
+                  ? Math.min(maxW, Math.max(minW, startW + dx))
+                  : startW
+              const h = !lockH && south ? Math.max(minH, startH + dy) : startH
+              return { w, h, shiftX: west ? startW - w : 0 }
+            }
             const onMove = (e: MouseEvent) => {
-              const { w, h } = sizeAt(e)
+              const { w, h, shiftX } = sizeAt(e)
               boxEl.style.width = `${w}px`
-              boxEl.style.height = `${h}px`
+              if (!lockH && south) boxEl.style.height = `${h}px`
+              if (west && turnEl) {
+                turnEl.style.transform =
+                  (rotDeg ? `rotate(${rotDeg}deg) ` : '') + `translateX(${shiftX}px)`
+              }
             }
             const onUp = (e: MouseEvent) => {
               window.removeEventListener('mousemove', onMove)
               window.removeEventListener('mouseup', onUp)
-              const { w, h } = sizeAt(e)
+              if (turnEl) turnEl.style.transform = baseTurnTransform
+              if (Math.abs(e.clientX - startX) < 2 && Math.abs(e.clientY - startY) < 2) {
+                if (priorBoxStyle == null) boxEl.removeAttribute('style')
+                else boxEl.setAttribute('style', priorBoxStyle)
+                return
+              }
+              const { w, h, shiftX } = sizeAt(e)
               const node = view.state.doc.nodeAt(boxPos)
               if (!node) return
               if (isChart) {
@@ -7020,20 +7184,23 @@ function imageResizePlugin(): Plugin {
               const box = (node.attrs.textboxes as TextboxDisplay[] | null)?.[0]
               if (!box) return
               // straight lines keep their zero-height extent: never give them a heightPx
-              const next = lockH
-                ? { ...box, widthPx: Math.round(w) }
-                : {
-                    ...box,
-                    widthPx: Math.round(w),
-                    heightPx: Math.round(h),
-                    minHeightPx: Math.round(h),
-                  }
-              view.dispatch(
-                view.state.tr.setNodeMarkup(boxPos, undefined, {
-                  ...node.attrs,
-                  textboxes: [next],
-                }),
-              )
+              const next = withResizedTextboxSize(box, {
+                widthPx: w,
+                heightPx: h,
+                updateHeight: south,
+                shiftX,
+                lockHeight: lockH,
+              })
+              const nextAttrs: Record<string, unknown> = {
+                ...node.attrs,
+                textboxes: [next],
+              }
+              if (shiftX !== 0 && node.attrs.imageOffsetXEmu != null) {
+                nextAttrs.imageOffsetXEmu =
+                  Number(node.attrs.imageOffsetXEmu) + Math.round(shiftX * EMU_PER_PX)
+              }
+              const tr = view.state.tr.setNodeMarkup(boxPos, undefined, nextAttrs)
+              view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, boxPos)))
             }
             window.addEventListener('mousemove', onMove)
             window.addEventListener('mouseup', onUp)
@@ -7626,14 +7793,41 @@ function floatingObjectDragPlugin(): Plugin {
           // textbox/shape body — its text isn't edited in place, so the
           // body gesture is unambiguous
           const handle = target.closest('.doc-move-handle') as HTMLElement | null
-          if (!handle && target.closest('.doc-content-editing')) return false
-          let body = handle ? null : (target.closest('.doc-textbox') as HTMLElement | null)
+          const rotatorHit = !handle && target.classList?.contains('box-rotator') ? target : null
+          const borderWrapper =
+            !handle && !rotatorHit ? (target.closest('.doc-protected') as HTMLElement | null) : null
+          let borderRotDeg = 0
+          if (borderWrapper) {
+            view.state.doc.descendants((n, p) => {
+              if (n.type.name === 'docProtected' && view.nodeDOM(p) === borderWrapper) {
+                borderRotDeg = (n.attrs.textboxes as TextboxDisplay[] | null)?.[0]?.rotDeg ?? 0
+                return false
+              }
+              return true
+            })
+          }
+          const borderHit =
+            !handle &&
+            !rotatorHit &&
+            event.detail < 2 &&
+            isOnTextboxBorder(target, event.clientX, event.clientY, borderRotDeg)
+              ? (target.closest('.doc-textbox') as HTMLElement | null)
+              : null
+          if (!handle && !rotatorHit && !borderHit && target.closest('.doc-content-editing'))
+            return false
+          let body = handle
+            ? null
+            : (rotatorHit?.querySelector('.doc-textbox') as HTMLElement | null) ??
+              borderHit ??
+              (target.closest('.doc-textbox') as HTMLElement | null)
           let hitBehindBox = false
           let imgBody: HTMLElement | null = null
           if (
             !handle &&
+            !rotatorHit &&
+            !borderHit &&
             !body &&
-            !target.closest('.img-resize-handle') &&
+            !target.closest('.img-resize-handle, .box-resize-handle, .box-resize-edge, .box-rotate-handle') &&
             !document.body.classList.contains('docs-crop-active')
           ) {
             imgBody = target.closest('.doc-img-wrap') as HTMLElement | null
@@ -7648,8 +7842,8 @@ function floatingObjectDragPlugin(): Plugin {
               hitBehindBox = !!body
             }
           }
-          if (!handle && !body && !imgBody) return false
-          const wrapper = (handle ?? body ?? imgBody)!.closest(
+          if (!handle && !rotatorHit && !borderHit && !body && !imgBody) return false
+          const wrapper = (handle ?? rotatorHit ?? borderHit ?? body ?? imgBody)!.closest(
             '.doc-protected',
           ) as HTMLElement | null
           if (!wrapper) return false
@@ -7667,21 +7861,23 @@ function floatingObjectDragPlugin(): Plugin {
           const isImage = node.attrs.blockType === 'image'
           const isTextbox = Array.isArray(node.attrs.textboxes) && node.attrs.textboxes.length > 0
           if (!isImage && !isTextbox) return false
-          // Body activation is for prst shapes, pictures, and behind-text boxes
-          // clicked through overlay paper/fill text; front plain textboxes keep click-to-type
+          // Body activation is for prst shapes, pictures, behind-text boxes, and
+          // explicit frame/border presses; front plain textboxes keep interior click-to-select-text
           const boxes = (node.attrs.textboxes as TextboxDisplay[] | null) ?? []
-          const pressedBox = body
-            ? boxes[Array.from(wrapper.querySelectorAll('.doc-textbox')).indexOf(body)]
-            : undefined
+          const pressedIndex = body
+            ? Math.max(0, Array.from(wrapper.querySelectorAll('.doc-textbox')).indexOf(body))
+            : 0
+          const pressedBox = body ? boxes[pressedIndex] : undefined
           // a photo sharing the paragraph with text boxes renders as a filled
           // read-only box: it is a picture, so grab it like one
           const isPictureBox = !!pressedBox?.picture
           const isShapeBody = isTextbox && (!!boxes[0]?.prst || isPictureBox || hitBehindBox)
-          if (!handle && !isShapeBody && !(imgBody && isImage)) return false
+          if (!handle && !rotatorHit && !borderHit && !isShapeBody && !(imgBody && isImage))
+            return false
 
           event.preventDefault()
           event.stopPropagation()
-          view.dispatch(selectBoxAt(view.state.tr, pos, Math.max(0, boxes.indexOf(pressedBox!))))
+          view.dispatch(selectBoxAt(view.state.tr, pos, pressedIndex))
           // preventDefault suppressed the native focus: restore it, or
           // keyboard follow-ups (Delete, undo, arrows) go nowhere
           view.focus()
@@ -7694,12 +7890,14 @@ function floatingObjectDragPlugin(): Plugin {
           const zoom = zoomEl ? parseFloat(getComputedStyle(zoomEl).zoom || '1') || 1 : 1
           const startX = event.clientX
           const startY = event.clientY
-          // Start position of the picture in its offset space (px). When the
-          // attrs carry no numeric offset (fresh floats, align presets,
-          // inline pictures) derive it from the rendered slot, so the drop
-          // lands exactly where the user let go instead of jumping.
+          // Start position of the picture/textbox in its offset space (px).
           const innerWrap = wrapper.querySelector('.doc-img-wrap') as HTMLElement | null
-          const startVisualRect = (innerWrap ?? wrapper).getBoundingClientRect()
+          const targetBoxEl = isTextbox
+            ? ((boxes.length === 1
+                ? (wrapper.querySelector('.box-rotator') ?? wrapper.querySelector('.doc-textbox'))
+                : (body ?? wrapper.querySelector('.doc-textbox'))) as HTMLElement | null)
+            : null
+          const startVisualRect = (isTextbox ? (targetBoxEl ?? wrapper) : (innerWrap ?? wrapper)).getBoundingClientRect()
           const wrapperStartRect = wrapper.getBoundingClientRect()
           const anchorLocked = !!node.attrs.imageAnchorLocked
           // measured once a real drag starts, so a plain click forces no layout
@@ -7731,30 +7929,43 @@ function floatingObjectDragPlugin(): Plugin {
           const attrX = node.attrs.imageOffsetXEmu
           const attrY = node.attrs.imageOffsetYEmu
           let startPxX: number
-          if (attrX != null) {
-            startPxX = Number(attrX) / EMU_PER_PX
-          } else if (!wrapMode && innerWrap) {
-            // inline picture: measure the visual spot inside its paragraph
-            const wr = wrapper.getBoundingClientRect()
-            const ir = innerWrap.getBoundingClientRect()
-            startPxX = (ir.left - wr.left) / zoom
+          let startPxY: number
+          const activeBox = isTextbox ? (pressedBox ?? boxes[0]) : undefined
+          if (activeBox && (activeBox.floating || activeBox.wrapSide)) {
+            if (activeBox.offsetXEmu != null) {
+              startPxX = activeBox.offsetXEmu / EMU_PER_PX
+            } else if (targetBoxEl && wrapperStartRect.width > 0) {
+              startPxX = (startVisualRect.left - wrapperStartRect.left) / zoom
+            } else {
+              startPxX = 0
+            }
+            startPxY = activeBox.offsetYEmu != null ? activeBox.offsetYEmu / EMU_PER_PX : 0
           } else {
-            const posH = node.attrs.imagePosH as string | null
-            const slot = wrapMode?.endsWith('-right')
-              ? 'right'
-              : wrapMode === 'topBottom' || posH === 'center'
-                ? 'center'
-                : posH === 'right'
-                  ? 'right'
-                  : 'left'
-            startPxX =
-              slot === 'center'
-                ? Math.max(0, (colW - imgW) / 2)
-                : slot === 'right'
-                  ? Math.max(0, colW - imgW)
-                  : 0
+            if (attrX != null) {
+              startPxX = Number(attrX) / EMU_PER_PX
+            } else if (!wrapMode && innerWrap) {
+              // inline picture: measure the visual spot inside its paragraph
+              const wr = wrapper.getBoundingClientRect()
+              const ir = innerWrap.getBoundingClientRect()
+              startPxX = (ir.left - wr.left) / zoom
+            } else {
+              const posH = node.attrs.imagePosH as string | null
+              const slot = wrapMode?.endsWith('-right')
+                ? 'right'
+                : wrapMode === 'topBottom' || posH === 'center'
+                  ? 'center'
+                  : posH === 'right'
+                    ? 'right'
+                    : 'left'
+              startPxX =
+                slot === 'center'
+                  ? Math.max(0, (colW - imgW) / 2)
+                  : slot === 'right'
+                    ? Math.max(0, colW - imgW)
+                    : 0
+            }
+            startPxY = attrY != null ? Number(attrY) / EMU_PER_PX : 0
           }
-          const startPxY = attrY != null ? Number(attrY) / EMU_PER_PX : 0
 
           // Visual feedback: apply CSS translate during drag. Cropped pictures put
           // rot/flip (and the front/behind offset) on the overflow-hidden crop
@@ -7764,7 +7975,7 @@ function floatingObjectDragPlugin(): Plugin {
           // plugin's turnEl), or the box slides along the rotated axes
           const visual = (
             isTextbox
-              ? (wrapper.querySelector('.box-rotator') ?? wrapper.querySelector('.doc-textbox'))
+              ? targetBoxEl
               : wrapper.querySelector('.doc-img-crop, .doc-protected-img')
           ) as HTMLElement | null
           // Images may already carry a rotation/flip transform: the drag translate
@@ -7844,19 +8055,12 @@ function floatingObjectDragPlugin(): Plugin {
             const currentNode = view.state.doc.nodeAt(pos)
             if (!currentNode) return
             if (isTextbox) {
-              view.dispatch(
-                view.state.tr.setNodeMarkup(pos, undefined, {
-                  ...currentNode.attrs,
-                  imageWrap:
-                    currentNode.attrs.imageWrap && currentNode.attrs.imageWrap !== SHAPE_INLINE_WRAP
-                      ? currentNode.attrs.imageWrap
-                      : 'square-left',
-                  imageOffsetXEmu: newX,
-                  imageOffsetYEmu: newY,
-                  imagePosH: null,
-                  imagePosV: null,
-                }),
+              const tr = view.state.tr.setNodeMarkup(
+                pos,
+                undefined,
+                withMovedTextboxPosition(currentNode.attrs, pressedIndex, newX, newY),
               )
+              view.dispatch(selectBoxAt(tr, pos, pressedIndex))
             } else {
               // pictures keep their wrap kind, but square/tight/through (and
               // fresh inline conversions) re-pick the wrap side from the drop

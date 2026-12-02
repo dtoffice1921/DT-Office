@@ -55,6 +55,9 @@ export interface RibbonFormatState {
   /** document position of the selected picture: per-picture UI state keys on it */
   imageKey: number | null
   textboxSelected: boolean
+  shapeKey: number | null
+  shapeWidthPx: number | null
+  shapeHeightPx: number | null
   shapeFill: string | null
   shapeBorderColor: string | null
   /** outline width of the selected shape in CSS px (a:ln w; null = Word's own default) */
@@ -137,6 +140,9 @@ export const EMPTY_FORMAT_STATE: RibbonFormatState = {
   imageHasDocxIndex: false,
   imageKey: null,
   textboxSelected: false,
+  shapeKey: null,
+  shapeWidthPx: null,
+  shapeHeightPx: null,
   shapeFill: null,
   shapeBorderColor: null,
   shapeBorderWidthPx: null,
@@ -370,6 +376,9 @@ export function computeFormatState(
     imageHasDocxIndex: protAttrs.docxIndex != null,
     imageKey: imageSelected ? ed.state.selection.from : null,
     textboxSelected: !!box && !pictureBox,
+    shapeKey: box && !pictureBox ? ed.state.selection.from : null,
+    shapeWidthPx: num(box?.widthPx),
+    shapeHeightPx: num(box?.heightPx),
     shapeFill: str(box?.fill),
     shapeBorderColor: str(box?.borderColor),
     shapeBorderWidthPx: num(box?.borderWidthPx),

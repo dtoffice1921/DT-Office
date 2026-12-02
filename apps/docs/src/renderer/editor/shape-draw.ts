@@ -9,6 +9,7 @@
 import type { Editor } from '@tiptap/core'
 import { shapeClipCss } from '@genoffice/ui'
 import { LINE_KINDS } from '@genoffice/docx-engine'
+import { withMovedTextboxPosition } from './floating-z-order'
 import { isStraightLineKind, shapeBackgroundImage } from './shape-svg'
 
 const EMU_PER_PX = 9525
@@ -208,17 +209,14 @@ export function startShapeDrawMode(
         const dx = (rect.x - at.left) / zoom
         const dy = (commitTargetY(rect, at.height, isStraightLineKind(prst)) - at.top) / zoom
         if (Math.abs(dx) >= 1 || Math.abs(dy) >= 1) {
+          const newX = Number(node.attrs.imageOffsetXEmu ?? 0) + Math.round(dx * EMU_PER_PX)
+          const newY = Number(node.attrs.imageOffsetYEmu ?? 0) + Math.round(dy * EMU_PER_PX)
           view.dispatch(
-            view.state.tr.setNodeMarkup(insertedAt, undefined, {
-              ...node.attrs,
-              imageWrap: node.attrs.imageWrap ?? 'square-left',
-              imageOffsetXEmu:
-                Number(node.attrs.imageOffsetXEmu ?? 0) + Math.round(dx * EMU_PER_PX),
-              imageOffsetYEmu:
-                Number(node.attrs.imageOffsetYEmu ?? 0) + Math.round(dy * EMU_PER_PX),
-              imagePosH: null,
-              imagePosV: null,
-            }),
+            view.state.tr.setNodeMarkup(
+              insertedAt,
+              undefined,
+              withMovedTextboxPosition(node.attrs, 0, newX, newY),
+            ),
           )
         }
         options?.onInserted?.(insertedAt)

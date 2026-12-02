@@ -6979,7 +6979,17 @@ th[data-rev-fmt] {
 }
 
 .doc-protected:hover > .doc-move-handle,
-.ProseMirror-focused .doc-protected.ProseMirror-selectednode > .doc-move-handle {
+.doc-protected:hover > .box-rotator > .doc-move-handle,
+.doc-protected:hover > .doc-textbox-side > .box-rotator > .doc-move-handle,
+.ProseMirror-focused .doc-protected.ProseMirror-selectednode > .doc-move-handle,
+.ProseMirror-focused .doc-protected.ProseMirror-selectednode > .box-rotator > .doc-move-handle,
+.ProseMirror-focused
+  .doc-protected.ProseMirror-selectednode
+  > .doc-textbox-side
+  > .box-rotator
+  > .doc-move-handle,
+.doc-protected.doc-content-editing > .box-rotator > .doc-move-handle,
+.doc-protected.doc-content-editing > .doc-textbox-side > .box-rotator > .doc-move-handle {
   opacity: 1;
   pointer-events: auto;
 }
@@ -7027,6 +7037,43 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   pointer-events: none;
 }
 
+/* edge resize handles of floating shape/textbox/WordArt/line boxes */
+.box-resize-edge {
+  position: absolute;
+  z-index: 4;
+  border: 1px solid var(--word-blue);
+  border-radius: 2px;
+  background: var(--docs-paper);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.box-resize-edge-w,
+.box-resize-edge-e {
+  top: 50%;
+  transform: translateY(-50%);
+  width: 7px;
+  height: 14px;
+  cursor: ew-resize;
+}
+
+.box-resize-edge-w {
+  left: -4px;
+}
+
+.box-resize-edge-e {
+  right: -4px;
+}
+
+.box-resize-edge-s {
+  bottom: -4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 14px;
+  height: 7px;
+  cursor: ns-resize;
+}
+
 /* chrome layer of a single shape: mirrors the box rect and carries the
    rotation transform, so the frame and handles turn with the shape (Word);
    the rotation lives here in the editor — the box renders unturned under it.
@@ -7041,10 +7088,31 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
 }
 
 .doc-protected-textboxes:hover > .box-rotator > .box-resize-handle,
+.doc-protected-textboxes:hover > .doc-textbox-side > .box-rotator > .box-resize-handle,
+.doc-protected-textboxes:hover > .box-rotator > .box-resize-edge,
+.doc-protected-textboxes:hover > .doc-textbox-side > .box-rotator > .box-resize-edge,
 .ProseMirror-focused
   .doc-protected-textboxes.ProseMirror-selectednode
   > .box-rotator
-  > .box-resize-handle {
+  > .box-resize-handle,
+.ProseMirror-focused
+  .doc-protected-textboxes.ProseMirror-selectednode
+  > .doc-textbox-side
+  > .box-rotator
+  > .box-resize-handle,
+.ProseMirror-focused
+  .doc-protected-textboxes.ProseMirror-selectednode
+  > .box-rotator
+  > .box-resize-edge,
+.ProseMirror-focused
+  .doc-protected-textboxes.ProseMirror-selectednode
+  > .doc-textbox-side
+  > .box-rotator
+  > .box-resize-edge,
+.doc-protected-textboxes.doc-content-editing > .box-rotator > .box-resize-handle,
+.doc-protected-textboxes.doc-content-editing > .doc-textbox-side > .box-rotator > .box-resize-handle,
+.doc-protected-textboxes.doc-content-editing > .box-rotator > .box-resize-edge,
+.doc-protected-textboxes.doc-content-editing > .doc-textbox-side > .box-rotator > .box-resize-edge {
   opacity: 1;
   pointer-events: auto;
 }
@@ -7056,7 +7124,6 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   pointer-events: auto;
 }
 
-.doc-content-editing > .box-rotator > .box-resize-handle,
 .doc-content-editing > .box-resize-handle {
   opacity: 0;
   pointer-events: none;
@@ -7081,22 +7148,58 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
 }
 
 .doc-protected-textboxes:hover > .box-rotator > .box-rotate-handle,
+.doc-protected-textboxes:hover > .doc-textbox-side > .box-rotator > .box-rotate-handle,
 .ProseMirror-focused
   .doc-protected-textboxes.ProseMirror-selectednode
+  > .box-rotator
+  > .box-rotate-handle,
+.ProseMirror-focused
+  .doc-protected-textboxes.ProseMirror-selectednode
+  > .doc-textbox-side
   > .box-rotator
   > .box-rotate-handle {
   opacity: 1;
   pointer-events: auto;
 }
 
-.doc-content-editing > .box-rotator > .box-rotate-handle {
+.doc-content-editing > .box-rotator > .box-rotate-handle,
+.doc-content-editing > .doc-textbox-side > .box-rotator > .box-rotate-handle {
   opacity: 0;
   pointer-events: none;
 }
 
-/* a turned box draws its own selection frame: the wrapper's border stays
-   axis-aligned around the rotator's turned contents, so it hides and the box
-   outlines itself (the outline turns with the transform, like Word) */
+/* selection/hover frame lives on .doc-textbox itself inside .box-rotator so it
+   always encloses the box (never the anchor-line wrapper or full column width) */
+.doc-protected-textboxes:has(> .box-rotator, > .doc-textbox-side > .box-rotator),
+.doc-protected-textboxes:has(> .box-rotator, > .doc-textbox-side > .box-rotator):hover,
+.ProseMirror-focused
+  .doc-protected.doc-protected-textboxes:has(
+    > .box-rotator,
+    > .doc-textbox-side > .box-rotator
+  ).ProseMirror-selectednode {
+  border-color: transparent;
+  outline: none;
+  background: transparent;
+}
+
+.doc-protected-textboxes:hover > .box-rotator > .doc-textbox,
+.doc-protected-textboxes:hover > .doc-textbox-side > .box-rotator > .doc-textbox {
+  outline: 1px dashed var(--border);
+}
+
+.ProseMirror-focused
+  .doc-protected.doc-protected-textboxes.ProseMirror-selectednode
+  > .box-rotator
+  > .doc-textbox,
+.ProseMirror-focused
+  .doc-protected.doc-protected-textboxes.ProseMirror-selectednode
+  > .doc-textbox-side
+  > .box-rotator
+  > .doc-textbox {
+  outline: 1px solid var(--word-blue);
+}
+
+/* a turned box draws its own dashed selection frame */
 .doc-protected-textboxes.has-turned-box,
 .doc-protected-textboxes.has-turned-box:hover,
 .ProseMirror-focused
@@ -7725,6 +7828,11 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   translate: none;
 }
 
+.doc-protected-wrapside > .doc-textbox-side > .box-rotator,
+.doc-protected-wrapside > .doc-textbox-side > .box-rotator > .doc-textbox {
+  max-width: none;
+}
+
 .doc-protected.doc-protected-floating {
   position: relative;
   height: 0;
@@ -7768,10 +7876,6 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
    page coordinates resolve against the page box itself */
 .doc-protected.doc-protected-floating.doc-protected-pagepinned {
   position: static;
-}
-
-.doc-protected-pagepinned > .doc-move-handle {
-  display: none;
 }
 
 /* wrapNone / behind-text anchored images: same zero-flow-height semantics */
@@ -7925,6 +8029,7 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
 }
 
 .doc-textbox {
+  box-sizing: border-box;
   /* no reserved edge: Word's text rectangle is the shape rect minus insets */
   border: 0 solid transparent;
   border-radius: 3px;
@@ -7958,9 +8063,11 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   margin: 0;
 }
 
-.doc-textbox:focus-within {
+.doc-textbox:focus-within,
+.doc-protected-textboxes.doc-content-editing > .box-rotator > .doc-textbox,
+.doc-protected-textboxes.doc-content-editing > .doc-textbox-side > .box-rotator > .doc-textbox {
   outline: 2px solid var(--word-blue);
-  outline-offset: 1px;
+  outline-offset: 0;
 }
 
 .doc-textbox-para {
@@ -9228,9 +9335,23 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
 /* the zero-height wrapper shows no frame: a selected photo box outlines itself */
 .ProseMirror-focused
   .doc-protected.doc-protected-floating.ProseMirror-selectednode
+  > .doc-textbox-picture,
+.ProseMirror-focused
+  .doc-protected.doc-protected-floating.ProseMirror-selectednode
+  > .box-rotator
   > .doc-textbox-picture {
   outline: 1px solid var(--word-blue);
   outline-offset: -1px;
+}
+
+.ProseMirror-focused
+  .doc-protected.doc-protected-textboxes:has(
+    > .box-rotator,
+    > .doc-textbox-side > .box-rotator
+  ).ProseMirror-selectednode {
+  border-color: transparent;
+  outline: none;
+  background: transparent;
 }
 
 .doc-protected-label {

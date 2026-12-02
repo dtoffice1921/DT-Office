@@ -12,17 +12,18 @@ import type { PmNode } from './convert'
 
 /**
  * Clean broken missing-glyph/PUA space characters (e.g. '2□mol' -> '2\ mol')
- * while preserving legitimate standalone math symbols.
+ * and escape unescaped '%' so KaTeX/MathLive never treat percentages like
+ * '85%' as LaTeX comments, while preserving legitimate math symbols.
  */
 export function sanitizeLatexForDisplay(latex: string): string {
   return latex
     .replace(/(?<=[0-9A-Za-z}\])\]])[\u25a1\u25fb\uFFFD\uE000-\uF8FF]+(?=[A-Za-z])/g, '\\ ')
     .replace(/[\uE000-\uF8FF]/g, ' ')
+    .replace(/(\\*)%/g, (m, slashes: string) => (slashes.length % 2 === 1 ? m : `${slashes}\\%`))
 }
 
 export type InlineLatexPiece =
-  | { type: 'text'; text: string }
-  | { type: 'math'; latex: string; display: boolean }
+  { type: 'text'; text: string } | { type: 'math'; latex: string; display: boolean }
 
 function looksLikeInlineMathContent(inner: string): boolean {
   const s = inner.trim()
@@ -244,7 +245,9 @@ export function resolveEquationSizeHalfPoints(
   const { doc, selection, storedMarks } = editor.state
   const targetPos =
     typeof pos === 'number' ? Math.max(0, Math.min(pos, doc.content.size)) : selection.from
-  const fromMarks = (marks: readonly { type: { name: string }; attrs: Record<string, unknown> }[]) => {
+  const fromMarks = (
+    marks: readonly { type: { name: string }; attrs: Record<string, unknown> }[],
+  ) => {
     const size = Number(marks.find((m) => m.type.name === 'docTextStyle')?.attrs?.sizeHalfPoints)
     return Number.isFinite(size) && size > 0 ? Math.round(size) : undefined
   }

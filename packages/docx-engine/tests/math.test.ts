@@ -395,4 +395,28 @@ describe('display equation size and alignment', () => {
     expect(settingsXml).toContain('<m:mathFont m:val="Cambria Math"/>')
     expect(settingsXml).not.toContain('<m:mathFont m:val="Times New Roman"/>')
   })
+
+  it('escapes percentages and splits math relations/numbers inside plain m:sty="p" runs', () => {
+    const plain = (t: string) => `<m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t>${t}</m:t></m:r>`
+
+    const pctOmml = `<m:oMath>${plain('85%')}</m:oMath>`
+    expect(ommlToLatex(pctOmml)).toBe('85\\%')
+    expect(ommlToMathML(pctOmml)).toContain('<mn>85</mn><mo>%</mo>')
+
+    const neqOmml =
+      `<m:oMath><m:sSub><m:e><m:r><m:t>t</m:t></m:r></m:e><m:sub>${plain('1')}</m:sub></m:sSub>` +
+      `${plain('≠')}` +
+      `<m:sSub><m:e><m:r><m:t>t</m:t></m:r></m:e><m:sub>${plain('2')}</m:sub></m:sSub></m:oMath>`
+    expect(ommlToLatex(neqOmml)).toBe('{t}_{1}\\ne {t}_{2}')
+    expect(ommlToMathML(neqOmml)).toContain('<mo>≠</mo>')
+
+    const approxOmml = `<m:oMath>${plain('≈18')}${plain(',')}${plain('46')}${plain('km/h')}${plain('≠18')}${plain('km/h')}</m:oMath>`
+    expect(ommlToLatex(approxOmml)).toBe('\\approx 18\\text{,}46\\text{km/h}\\ne 18\\text{km/h}')
+
+    const arrowOmml = '<m:oMath><m:r><m:t>v=s⟹s=v·t</m:t></m:r></m:oMath>'
+    expect(ommlToLatex(arrowOmml)).toBe('v=s\\Longrightarrow s=v\\cdot t')
+
+    const textPctOmml = `<m:oMath>${latexToOmml('\\text{85\\%}')}</m:oMath>`
+    expect(mathTokensOf(textPctOmml).join('')).toBe('85%')
+  })
 })

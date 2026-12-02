@@ -267,18 +267,51 @@ function runToMml(run: XNode): string {
   return out
 }
 
-const OPERATOR_CHARS = new Set('+-−=<>±∓×÷·⋅∙*/!%&|,;:()[]{}′″∞→←↔⇒⇐⇔∈∉⊂⊃∪∩∀∃∧∨¬≤≥≠≈≡∼∝⊥∥°∂∇')
+const OPERATOR_CHARS = new Set('+-−=<>±∓×÷·⋅∙*/!%&|,;:()[]{}′″∞→←↔⇒⇐⇔⟹⟸⟺⟶⟵⟷∈∉⊂⊃∪∩∀∃∧∨¬≤≥≠≈≡∼∝⊥∥°∂∇')
+
+function isWordInternalSep(chars: string[], index: number): boolean {
+  const ch = chars[index]
+  if (ch !== '-' && ch !== '/') return false
+  const prev = index > 0 ? chars[index - 1] : ''
+  const next = index + 1 < chars.length ? chars[index + 1] : ''
+  return /\p{L}/u.test(prev) && /\p{L}/u.test(next)
+}
 
 /** classify a text run into mn / mi / mo / mtext tokens */
 function runTextToMml(text: string, plain: boolean): string {
-  // a lone plain letter would otherwise take the italic single-char mi default
-  if (plain)
-    return text === ''
-      ? ''
-      : `<mi${[...text].length === 1 ? ' mathvariant="normal"' : ''}>${escapeXmlText(text)}</mi>`
+  if (text === '') return ''
   let out = ''
   let i = 0
   const chars = [...text]
+  if (plain) {
+    let plainBuf = ''
+    const flushPlain = () => {
+      if (!plainBuf) return
+      // a lone plain letter would otherwise take the italic single-char mi default
+      out += `<mi${[...plainBuf].length === 1 ? ' mathvariant="normal"' : ''}>${escapeXmlText(plainBuf)}</mi>`
+      plainBuf = ''
+    }
+    while (i < chars.length) {
+      const ch = chars[i]
+      const next = i + 1 < chars.length ? chars[i + 1] : ''
+      if (plainBuf.trim() === '' && (/[0-9]/.test(ch) || (ch === '.' && /[0-9]/.test(next)))) {
+        flushPlain()
+        let num = ''
+        while (i < chars.length && /[0-9.]/.test(chars[i])) num += chars[i++]
+        out += `<mn>${num}</mn>`
+      } else if (OPERATOR_CHARS.has(ch) && !isWordInternalSep(chars, i)) {
+        flushPlain()
+        const glyph = ch === '-' ? '\u2212' : ch
+        out += '()[]{}|'.includes(ch) ? mo(ch, ' stretchy="false"') : mo(glyph)
+        i++
+      } else {
+        plainBuf += ch
+        i++
+      }
+    }
+    flushPlain()
+    return out
+  }
   while (i < chars.length) {
     const ch = chars[i]
     if (/[0-9.]/.test(ch)) {
@@ -766,12 +799,12 @@ function runToLatex(run: XNode): string {
     if (nameOf(child) === 'm:t') text += textOf(child)
   }
   if (!plain) return charsToLatex(text)
+  if (text === '') return ''
   const trimmed = text.trim()
   if (trimmed === '') return ' '
   if (LATEX_FUNCTIONS.has(trimmed)) return `\\${trimmed} `
   if (trimmed === 'lim') return '\\lim '
-  if (/[{}\\]/.test(text)) throw new UnsupportedOmml()
-  return `\\text{${text}}`
+  return plainRunToLatex(text)
 }
 
 /** parser-special characters that need escaping in ordinary math text */
@@ -786,12 +819,118 @@ const CHAR_ESCAPES: Record<string, string> = {
   '#': '\\# ',
 }
 
-function charsToLatex(text: string): string {
+const UNICODE_SYMBOL_ALIASES: Record<string, string> = {
+  '⟹': '\\Longrightarrow ',
+  '⟸': '\\Longleftarrow ',
+  '⟺': '\\Longleftrightarrow ',
+  '⟶': '\\longrightarrow ',
+  '⟵': '\\longleftarrow ',
+  '⟷': '\\longleftrightarrow ',
+  '·': '\\cdot ',
+  '∙': '\\cdot ',
+  '−': '-',
+  '″': "''",
+}
+
+const ASCII_MATH_OPS = new Set('=+<>!*')
+
+function plainRunToLatex(text: string): string {
+  const chars = [...text]
   let out = ''
-  for (const ch of text) {
+  let plainBuf = ''
+  const flushPlain = () => {
+    if (!plainBuf) return
+    out += plainBuf.trim() === '' ? ' ' : `\\text{${plainBuf.replace(/~/g, '\\textasciitilde{}')}}`
+    plainBuf = ''
+  }
+  let i = 0
+  while (i < chars.length) {
+    const ch = chars[i]
     if (ch === '\\' || ch === '\n') throw new UnsupportedOmml()
+    const prev = i > 0 ? chars[i - 1] : ''
+    const next = i + 1 < chars.length ? chars[i + 1] : ''
+    if (ch in CHAR_ESCAPES) {
+      flushPlain()
+      out += CHAR_ESCAPES[ch]
+      i++
+      continue
+    }
+    if (ch in UNICODE_SYMBOL_ALIASES) {
+      flushPlain()
+      out += UNICODE_SYMBOL_ALIASES[ch]
+      i++
+      continue
+    }
+    const symCmd = symbolCommands().get(ch)
+    if (symCmd) {
+      flushPlain()
+      out += `\\${symCmd} `
+      i++
+      continue
+    }
+    if (ch === '~') {
+      flushPlain()
+      out += '\\textasciitilde{}'
+      i++
+      continue
+    }
+    if (ch === '-' || ch === '/') {
+      if (isWordInternalSep(chars, i)) {
+        plainBuf += ch
+      } else {
+        flushPlain()
+        out += ch
+      }
+      i++
+      continue
+    }
+    if ((ch === ',' || ch === '.') && plainBuf === '' && /[0-9]/.test(prev) && /[0-9]/.test(next)) {
+      out += ch === ',' ? '{,}' : '.'
+      i++
+      continue
+    }
+    if (ASCII_MATH_OPS.has(ch)) {
+      flushPlain()
+      out += ch
+      i++
+      continue
+    }
+    if (/[0-9]/.test(ch) && plainBuf.trim() === '') {
+      flushPlain()
+      let num = ''
+      while (i < chars.length && /[0-9]/.test(chars[i])) num += chars[i++]
+      out += num
+      continue
+    }
+    plainBuf += ch
+    i++
+  }
+  flushPlain()
+  return out
+}
+
+function charsToLatex(text: string): string {
+  const chars = [...text]
+  let out = ''
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i]
+    if (ch === '\\' || ch === '\n') throw new UnsupportedOmml()
+    if (
+      ch === ',' &&
+      i > 0 &&
+      i + 1 < chars.length &&
+      /[0-9]/.test(chars[i - 1]) &&
+      /[0-9]/.test(chars[i + 1])
+    ) {
+      out += '{,}'
+      continue
+    }
     if (ch in CHAR_ESCAPES) {
       out += CHAR_ESCAPES[ch]
+      continue
+    }
+    if (ch in UNICODE_SYMBOL_ALIASES) {
+      out += UNICODE_SYMBOL_ALIASES[ch]
       continue
     }
     const command = symbolCommands().get(ch)
@@ -914,6 +1053,10 @@ function readBraceText(p: LatexParser): string {
   let out = ''
   while (p.pos < p.src.length) {
     const ch = p.src[p.pos++]
+    if (ch === '\\' && p.pos < p.src.length) {
+      out += ch + p.src[p.pos++]
+      continue
+    }
     if (ch === '{') depth++
     else if (ch === '}') {
       depth--
@@ -922,6 +1065,15 @@ function readBraceText(p: LatexParser): string {
     if (depth > 0) out += ch
   }
   throw new LatexError('Missing matching }')
+}
+
+/** Unescape LaTeX text-mode escapes into plain OMML characters */
+function unescapeLatexText(s: string): string {
+  return s
+    .replace(/\\textbackslash(?![A-Za-z])\s*/g, '\\')
+    .replace(/\\textasciicircum(?![A-Za-z])\s*/g, '^')
+    .replace(/\\textasciitilde(?![A-Za-z])\s*/g, '~')
+    .replace(/\\([%&$#_{} ~^])/g, '$1')
 }
 
 /** sequence until `stop` says done; applies ^/_ scripts to the previous atom */
@@ -1192,6 +1344,7 @@ function parseControl(p: LatexParser): string {
     case 'mbox':
     case 'hbox':
     case 'mathrm':
+      return emit(unescapeLatexText(readBraceText(p)), true)
     case 'operatorname':
       return emit(readBraceText(p), true)
     case 'mathbf':

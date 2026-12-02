@@ -139,9 +139,7 @@ describe('equation insertion', () => {
       // Simulate clicking "Cập nhật" in EquationModal for the block formula
       const blockTarget = events[0]!
       const blockNode = editor.state.doc.nodeAt(blockTarget.pos)!
-      const nextBlock = editor.schema.nodeFromJSON(
-        equationBlockJson('\\sum_{i=1}^{n} x_i^2'),
-      )
+      const nextBlock = editor.schema.nodeFromJSON(equationBlockJson('\\sum_{i=1}^{n} x_i^2'))
       editor.view.dispatch(
         editor.state.tr.replaceWith(
           blockTarget.pos,
@@ -163,9 +161,7 @@ describe('equation insertion', () => {
       const reparsed = await parseDocx(bytes)
       const savedBlockFormula = reparsed.blocks.find((b) => b.formulaDisplay)
       expect(savedBlockFormula?.formulaDisplay?.omml).toContain('<m:nary>')
-      const savedInlineRun = reparsed.blocks
-        .flatMap((b) => b.runs ?? [])
-        .find((r) => r.math)
+      const savedInlineRun = reparsed.blocks.flatMap((b) => b.runs ?? []).find((r) => r.math)
       expect(savedInlineRun?.math?.omml).toContain('<m:rad>')
     } finally {
       window.removeEventListener('ai-docs-edit-inline-math', listener)
@@ -455,6 +451,56 @@ describe('equation insertion', () => {
       const formulaRule = css.match(/\.doc-formula-math\s*\{([^}]*)\}/)
       expect(formulaRule?.[1]).toMatch(/font-size:\s*inherit/)
       expect(formulaRule?.[1]).not.toMatch(/font-size:\s*16px/)
+    } finally {
+      editor.destroy()
+    }
+  })
+
+  it('renders percentages (85%) and plain-run relations (≠, ≈) without KaTeX errors and falls back to MathML on invalid LaTeX', async () => {
+    const bodyXml =
+      '<w:p>' +
+      '<m:oMath><m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t>85%</m:t></m:r></m:oMath>' +
+      '<w:r><w:t xml:space="preserve"> and </w:t></w:r>' +
+      '<m:oMath><m:r><m:t>t</m:t></m:r><m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t>≠</m:t></m:r><m:r><m:t>0</m:t></m:r></m:oMath>' +
+      '</w:p>'
+    const bytes = await buildDocx({ bodyXml })
+    const parsed = await parseDocx(bytes)
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: blocksToPmDoc(parsed.blocks) as never,
+    })
+
+    try {
+      editor.commands.focus('end')
+      insertInlineEquationFromLatex(editor, '85%')
+      insertInlineEquationFromLatex(editor, '\\text{85%}')
+
+      const mathEls = editor.view.dom.querySelectorAll('span[data-inline-math]')
+      expect(mathEls.length).toBe(4)
+      for (const el of mathEls) {
+        expect(el.querySelector('.katex-error')).toBeNull()
+      }
+      expect(mathEls[0]!.textContent).toContain('85%')
+      expect(mathEls[1]!.textContent).toContain('t')
+      expect(mathEls[1]!.textContent).toContain('0')
+      expect(mathEls[2]!.textContent).toContain('85%')
+      expect(mathEls[3]!.textContent).toContain('85%')
+
+      // Verify MathML fallback activates when KaTeX encounters an unsupported command
+      editor.commands.insertContent({
+        type: 'docInlineMath',
+        attrs: {
+          omml: '<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>',
+          mathml: '<math display="inline"><mrow><mi>x</mi></mrow></math>',
+          latex: '\\unsupportedKatexMacro{x}',
+          text: 'x',
+        },
+      })
+      const allMath = editor.view.dom.querySelectorAll('span[data-inline-math]')
+      const fallbackEl = allMath[allMath.length - 1]!
+      expect(fallbackEl.querySelector('.katex-error')).toBeNull()
+      expect(fallbackEl.innerHTML).toContain('<math')
     } finally {
       editor.destroy()
     }

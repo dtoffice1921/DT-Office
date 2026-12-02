@@ -7,12 +7,17 @@ const katexHtmlCache = new Map<string, string>()
  * Render KaTeX visual HTML only (omitting duplicate MathML fallback trees) and
  * cache repeated expressions across math NodeViews and formula blocks.
  */
-function renderKatexCached(latex: string, displayMode: boolean, htmlOnly = true): string {
-  const key = `${displayMode ? '1' : '0'}:${htmlOnly ? 'h' : 'hm'}:${latex}`
+function renderKatexCached(
+  latex: string,
+  displayMode: boolean,
+  htmlOnly = true,
+  throwOnError = true,
+): string {
+  const key = `${displayMode ? '1' : '0'}:${htmlOnly ? 'h' : 'hm'}:${throwOnError ? 't' : 'f'}:${latex}`
   const cached = katexHtmlCache.get(key)
   if (cached !== undefined) return cached
   const html = katex.renderToString(latex, {
-    throwOnError: false,
+    throwOnError,
     displayMode,
     ...(htmlOnly ? { output: 'html' as const } : {}),
   })
@@ -1039,7 +1044,7 @@ export const DocInlineMath = Node.create({
               isDisplay && !cleanSrc.startsWith('\\displaystyle')
                 ? `\\displaystyle ${cleanSrc}`
                 : cleanSrc
-            dom.innerHTML = renderKatexCached(katexLatex, isDisplay)
+            dom.innerHTML = renderKatexCached(katexLatex, isDisplay, true, Boolean(mathml))
             return
           } catch {
             // fallback to mathml or text
@@ -5190,7 +5195,9 @@ function protectedDomSpec(node: PmNode): DomSpec {
       const spec = renderFieldSpec(fieldDisplay as FieldDisplay)
       if (spec) children.push(spec)
     }
-    return singleBox ? ['div', attrs, ...children] : ['div', attrs, moveHandleSpec(moveLabel), ...children]
+    return singleBox
+      ? ['div', attrs, ...children]
+      : ['div', attrs, moveHandleSpec(moveLabel), ...children]
   }
   // empty section-break paragraphs (page-per-section converter output): Word
   // shows nothing here, so render a near-invisible strip (hover reveals it)
@@ -5873,7 +5880,7 @@ export function buildProtectedDom(node: PmNode): HTMLElement {
     if (latex) {
       try {
         const cleanSrc = sanitizeLatexForDisplay(latex).trim()
-        mathHost.innerHTML = renderKatexCached(cleanSrc, true, false)
+        mathHost.innerHTML = renderKatexCached(cleanSrc, true, false, Boolean(mathml))
       } catch {
         if (mathml) mathHost.innerHTML = mathml
       }
@@ -6022,10 +6029,10 @@ function wireProtectedInteractionMode(
     const target = event.target as HTMLElement | null
     if (!target) return
     const rotDeg =
-      ((getPos() != null
+      (getPos() != null
         ? (view.state.doc.nodeAt(getPos()!)?.attrs.textboxes as TextboxDisplay[] | null)?.[0]
             ?.rotDeg
-        : 0) ?? 0)
+        : 0) ?? 0
     if (
       target.closest('.doc-move-handle') ||
       target.classList.contains('box-rotator') ||
@@ -6089,8 +6096,7 @@ function wireProtectedInteractionMode(
     if (!content || !dom.contains(content)) return
     setEditing(true)
     if (content instanceof HTMLElement) {
-      const focusTarget =
-        (content.querySelector('.ProseMirror') as HTMLElement | null) ?? content
+      const focusTarget = (content.querySelector('.ProseMirror') as HTMLElement | null) ?? content
       focusTarget.focus()
     }
   }
@@ -7078,7 +7084,9 @@ function imageResizePlugin(): Plugin {
       handleDOMEvents: {
         mousedown: (view, event) => {
           const target = event.target as HTMLElement
-          const boxHandle = target.closest('.box-resize-handle, .box-resize-edge') as HTMLElement | null
+          const boxHandle = target.closest(
+            '.box-resize-handle, .box-resize-edge',
+          ) as HTMLElement | null
           if (boxHandle) {
             const boxWrapper = boxHandle.closest('.doc-protected') as HTMLElement | null
             const isChart = !!boxWrapper?.classList.contains('doc-protected-chart')
@@ -7102,7 +7110,8 @@ function imageResizePlugin(): Plugin {
             event.stopPropagation()
             view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, boxPos)))
 
-            const direction = (boxHandle.dataset.resizeHandle as 'se' | 'e' | 'w' | 's' | undefined) ?? 'se'
+            const direction =
+              (boxHandle.dataset.resizeHandle as 'se' | 'e' | 'w' | 's' | undefined) ?? 'se'
             const west = !isChart && direction === 'w'
             const east = isChart || direction === 'e' || direction === 'se'
             const south = isChart || direction === 's' || direction === 'se'
@@ -7111,10 +7120,16 @@ function imageResizePlugin(): Plugin {
             const startRect = boxEl.getBoundingClientRect()
             const startW = isChart
               ? startRect.width / zoom
-              : boxes![0].widthPx || boxEl.offsetWidth || parseFloat(getComputedStyle(boxEl).width) || 189
+              : boxes![0].widthPx ||
+                boxEl.offsetWidth ||
+                parseFloat(getComputedStyle(boxEl).width) ||
+                189
             const startH = isChart
               ? startRect.height / zoom
-              : boxes![0].heightPx || boxEl.offsetHeight || parseFloat(getComputedStyle(boxEl).height) || 113
+              : boxes![0].heightPx ||
+                boxEl.offsetHeight ||
+                parseFloat(getComputedStyle(boxEl).height) ||
+                113
             const startX = event.clientX
             const startY = event.clientY
             const rotDeg = !isChart ? Number(boxes![0].rotDeg ?? 0) : 0
@@ -7134,8 +7149,12 @@ function imageResizePlugin(): Plugin {
             const sizeAt = (e: MouseEvent) => {
               const dxScreen = (e.clientX - startX) / zoom
               const dyScreen = (e.clientY - startY) / zoom
-              const dx = rotDeg ? dxScreen * Math.cos(rotRad) - dyScreen * Math.sin(rotRad) : dxScreen
-              const dy = rotDeg ? dxScreen * Math.sin(rotRad) + dyScreen * Math.cos(rotRad) : dyScreen
+              const dx = rotDeg
+                ? dxScreen * Math.cos(rotRad) - dyScreen * Math.sin(rotRad)
+                : dxScreen
+              const dy = rotDeg
+                ? dxScreen * Math.sin(rotRad) + dyScreen * Math.cos(rotRad)
+                : dyScreen
               const w = west
                 ? Math.max(minW, startW - dx)
                 : east
@@ -7777,7 +7796,10 @@ function floatingObjectDragPlugin(): Plugin {
             return pos === -1
           })
           if (pos === -1) return false
-          const boxIndex = Math.max(0, Array.from(wrapper.querySelectorAll('.doc-textbox')).indexOf(box))
+          const boxIndex = Math.max(
+            0,
+            Array.from(wrapper.querySelectorAll('.doc-textbox')).indexOf(box),
+          )
           event.preventDefault()
           event.stopPropagation()
           view.dispatch(selectBoxAt(view.state.tr, pos, boxIndex))
@@ -7817,9 +7839,9 @@ function floatingObjectDragPlugin(): Plugin {
             return false
           let body = handle
             ? null
-            : (rotatorHit?.querySelector('.doc-textbox') as HTMLElement | null) ??
+            : ((rotatorHit?.querySelector('.doc-textbox') as HTMLElement | null) ??
               borderHit ??
-              (target.closest('.doc-textbox') as HTMLElement | null)
+              (target.closest('.doc-textbox') as HTMLElement | null))
           let hitBehindBox = false
           let imgBody: HTMLElement | null = null
           if (
@@ -7827,7 +7849,9 @@ function floatingObjectDragPlugin(): Plugin {
             !rotatorHit &&
             !borderHit &&
             !body &&
-            !target.closest('.img-resize-handle, .box-resize-handle, .box-resize-edge, .box-rotate-handle') &&
+            !target.closest(
+              '.img-resize-handle, .box-resize-handle, .box-resize-edge, .box-rotate-handle',
+            ) &&
             !document.body.classList.contains('docs-crop-active')
           ) {
             imgBody = target.closest('.doc-img-wrap') as HTMLElement | null
@@ -7897,7 +7921,9 @@ function floatingObjectDragPlugin(): Plugin {
                 ? (wrapper.querySelector('.box-rotator') ?? wrapper.querySelector('.doc-textbox'))
                 : (body ?? wrapper.querySelector('.doc-textbox'))) as HTMLElement | null)
             : null
-          const startVisualRect = (isTextbox ? (targetBoxEl ?? wrapper) : (innerWrap ?? wrapper)).getBoundingClientRect()
+          const startVisualRect = (
+            isTextbox ? (targetBoxEl ?? wrapper) : (innerWrap ?? wrapper)
+          ).getBoundingClientRect()
           const wrapperStartRect = wrapper.getBoundingClientRect()
           const anchorLocked = !!node.attrs.imageAnchorLocked
           // measured once a real drag starts, so a plain click forces no layout
@@ -7974,9 +8000,7 @@ function floatingObjectDragPlugin(): Plugin {
           // the float slot: translate the rotator (same target as the rotate
           // plugin's turnEl), or the box slides along the rotated axes
           const visual = (
-            isTextbox
-              ? targetBoxEl
-              : wrapper.querySelector('.doc-img-crop, .doc-protected-img')
+            isTextbox ? targetBoxEl : wrapper.querySelector('.doc-img-crop, .doc-protected-img')
           ) as HTMLElement | null
           // Images may already carry a rotation/flip transform: the drag translate
           // must compose with it (prepended = applied in screen space) and the

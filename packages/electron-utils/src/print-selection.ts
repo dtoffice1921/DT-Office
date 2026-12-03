@@ -187,6 +187,38 @@ export function matchStandardPageSize(
   return availableSizes?.some((s) => s === 'Custom' || s.startsWith('Custom.')) ? 'Custom' : null
 }
 
+const CROSS_FIT_PAPERS: ReadonlySet<string> = new Set(['A4', 'Letter'])
+
+function normalizeStandardPaperName(name: string): string | null {
+  const cleaned = name.trim().replace(/_MAX$/i, '').toLowerCase()
+  if (!cleaned) return null
+  for (const spec of STANDARD_PAPERS_IN) {
+    if (spec.names.some((candidate) => candidate.toLowerCase() === cleaned)) {
+      return spec.names[0]!
+    }
+  }
+  return null
+}
+
+/**
+ * Returns the printer queue's default paper dimensions in inches (portrait short × long)
+ * when printing a Letter document on an A4-default queue (or vice versa) via CUPS, so the
+ * PDF can be placed top-aligned onto the physical sheet instead of letting printer filters
+ * bottom-align Letter on A4 and push the top margin down.
+ */
+export function targetPrinterPaperIn(
+  docSizeIn: { readonly width: number; readonly height: number },
+  defaultPageSize?: string | null,
+): { readonly width: number; readonly height: number } | null {
+  if (!defaultPageSize) return null
+  const docPaper = matchStandardPageSize(docSizeIn.width, docSizeIn.height)
+  const printerPaper = normalizeStandardPaperName(defaultPageSize)
+  if (!docPaper || !printerPaper || docPaper === printerPaper) return null
+  if (!CROSS_FIT_PAPERS.has(docPaper) || !CROSS_FIT_PAPERS.has(printerPaper)) return null
+  const spec = STANDARD_PAPERS_IN.find((p) => p.names[0] === printerPaper)
+  return spec ? { width: spec.w, height: spec.h } : null
+}
+
 function matchesConstrainedValue(selected: string, disabledList: readonly string[]): boolean {
   const norm = selected.trim().toLowerCase()
   if (!norm) return false

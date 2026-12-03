@@ -155,6 +155,7 @@ export {
   matchStandardPageSize,
   refreshPrinterSelection,
   resolvePrinterSelection,
+  targetPrinterPaperIn,
   type DuplexAvailability,
   type DuplexConstraints,
   type DuplexMechanism,

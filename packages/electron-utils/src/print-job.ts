@@ -117,14 +117,14 @@ export function printOutcome(
 }
 
 /**
- * Verifies CUPS duplex support and constraints for a silent macOS print job
- * and binds the driver's duplex mechanism (`cups-sides` vs `cups-cnduplex`).
- * Never fakes duplex when the queue does not advertise it.
+ * Verifies CUPS duplex support and constraints for a silent macOS print job,
+ * binds the driver's duplex mechanism (`cups-sides` vs `cups-cnduplex`), and
+ * reports the queue's default page size when known.
  */
-export async function resolveCupsDuplexJob(
+export async function resolveCupsPrintJob(
   opts: ReturnType<typeof printJobOptions>,
   queryCaps: typeof queryPrinterCapabilities = queryPrinterCapabilities,
-): Promise<{ ok: true; job: CupsPrintJob } | { ok: false; error: string }> {
+): Promise<{ ok: true; job: CupsPrintJob; defaultPageSize?: string } | { ok: false; error: string }> {
   const { silent, deviceName, copies, collate, duplexMode, driverOptions, pageSizeIn } = opts
   const baseJob: CupsPrintJob = {
     ...(silent ? { silent: true } : {}),
@@ -159,5 +159,20 @@ export async function resolveCupsDuplexJob(
       ...baseJob,
       duplexMechanism: caps.duplexMechanism,
     },
+    ...(caps.defaultPageSize ? { defaultPageSize: caps.defaultPageSize } : {}),
   }
+}
+
+/**
+ * Verifies CUPS duplex support and constraints for a silent macOS print job
+ * and binds the driver's duplex mechanism (`cups-sides` vs `cups-cnduplex`).
+ * Never fakes duplex when the queue does not advertise it.
+ */
+export async function resolveCupsDuplexJob(
+  opts: ReturnType<typeof printJobOptions>,
+  queryCaps: typeof queryPrinterCapabilities = queryPrinterCapabilities,
+): Promise<{ ok: true; job: CupsPrintJob } | { ok: false; error: string }> {
+  const res = await resolveCupsPrintJob(opts, queryCaps)
+  if (!res.ok) return res
+  return { ok: true, job: res.job }
 }

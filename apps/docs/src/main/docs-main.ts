@@ -230,8 +230,10 @@ import {
 import { printPdfViaCups } from '@genoffice/electron-utils/print-cups'
 import { queryPrinterCapabilities } from '@genoffice/electron-utils/printer-options'
 import { listSystemPrinters } from '@genoffice/electron-utils/print-printers'
-import { printOutcome, resolveCupsDuplexJob } from '@genoffice/electron-utils/print-job'
+import { printOutcome, resolveCupsPrintJob } from '@genoffice/electron-utils/print-job'
+import { targetPrinterPaperIn } from '@genoffice/electron-utils/print-selection'
 import { addPdfInternalLinks } from './pdf-links'
+import { fitPdfToPrinterPaperTopAligned } from './print-pdf-fit'
 import {
   assignStarredGroup,
   dropStarredItems,
@@ -6039,7 +6041,7 @@ export function registerDocsIpc(): void {
             height: geometry.heightTwips / TWIPS_PER_INCH,
           }
         : undefined
-      const resolved = await resolveCupsDuplexJob(
+      const resolved = await resolveCupsPrintJob(
         pageSizeIn ? { ...printOpts, pageSizeIn } : printOpts,
       )
       if (!resolved.ok) return resolved
@@ -6049,7 +6051,13 @@ export function registerDocsIpc(): void {
         ...(pageSizeIn ? { pageSize: pageSizeIn } : {}),
         ...printScaleOption(scale),
       })
-      return printPdfViaCups(printed, resolved.job)
+      const targetPaperIn = pageSizeIn
+        ? targetPrinterPaperIn(pageSizeIn, resolved.defaultPageSize)
+        : null
+      const pdfForCups = targetPaperIn
+        ? await fitPdfToPrinterPaperTopAligned(printed, targetPaperIn)
+        : printed
+      return printPdfViaCups(pdfForCups, resolved.job)
     }
     return new Promise<{ ok: boolean; error?: string }>((resolve) => {
       event.sender.print(printOpts, (success, failureReason) => {

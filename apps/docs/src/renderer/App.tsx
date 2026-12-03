@@ -1068,6 +1068,8 @@ export function App() {
   const cutsNow = useCallback(() => pageLayoutRef.current?.cuts, [])
   /** runs the debounced pagination pass now (set by the scheduler effect) */
   const flushPaginationRef = useRef<() => void>(() => {})
+  /** forces a full canvas repagination pass (e.g. after PaginationPreview unmounts) */
+  const repaginateRef = useRef<() => void>(() => {})
   /** the current pass's layout, after any pending pass: readers that need
    *  the document as it stands (TOC numbers, the preview snapshot) */
   const layoutNow = useCallback((): PageLayout | null => {
@@ -3502,6 +3504,17 @@ export function App() {
       setShowPagePreview(false)
     }
   }, [])
+
+  // PaginationPreview clears canvas page gaps on mount so it can measure an
+  // un-gapped flow; rebuild canvas pagination when the preview/print dialog closes.
+  const prevPagePreviewRef = useRef(false)
+  useEffect(() => {
+    const wasOpen = prevPagePreviewRef.current
+    prevPagePreviewRef.current = showPagePreview
+    if (wasOpen && !showPagePreview && doc && viewMode === 'print' && !readMode) {
+      repaginateRef.current()
+    }
+  }, [showPagePreview, doc, viewMode, readMode])
 
   // ---- References: footnotes / endnotes ----
 
@@ -6205,6 +6218,17 @@ export function App() {
       window.clearTimeout(timer)
       remeasure()
     }
+    repaginateRef.current = () => {
+      if (disposed) return
+      if (timer !== null) {
+        window.clearTimeout(timer)
+        timer = null
+      }
+      dirtyFrom = null
+      fastEdits = null
+      if (isPhasedContentPending()) onUpdate()
+      else remeasure()
+    }
     if (isPhasedContentPending()) onUpdate()
     else remeasure()
     // async @font-face loading triggers a full reflow (line-break points change); pagination
@@ -6347,6 +6371,7 @@ export function App() {
     return () => {
       disposed = true
       flushPaginationRef.current = () => {}
+      repaginateRef.current = () => {}
       if (timer) window.clearTimeout(timer)
       if (hfTimer) window.clearTimeout(hfTimer)
       if (fontDoneTimer !== undefined) window.clearTimeout(fontDoneTimer)

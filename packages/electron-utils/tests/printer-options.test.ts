@@ -9,9 +9,13 @@ import {
   queryPrinterCapabilities,
   queryPrinterOptions,
 } from '../src/printer-options'
-import { isDuplexAllowedForSelection, matchStandardPageSize } from '../src/print-selection'
+import {
+  isDuplexAllowedForSelection,
+  matchStandardPageSize,
+  targetPrinterPaperIn,
+} from '../src/print-selection'
 import { lpArgumentsFor } from '../src/print-cups'
-import { printJobOptions, resolveCupsDuplexJob } from '../src/print-job'
+import { printJobOptions, resolveCupsDuplexJob, resolveCupsPrintJob } from '../src/print-job'
 
 // the shape a real driver reports (an HP laser queue's -l output, trimmed)
 const HP_QUEUE = `ColorModel/Color Mode: Gray *RGB
@@ -314,5 +318,32 @@ describe('resolveCupsDuplexJob', () => {
       }),
     )
     expect(blockedQueue.ok).toBe(false)
+
+    const withPaper = await resolveCupsPrintJob(
+      { silent: true, deviceName: 'Canon_LBP3310', duplexMode: 'simplex', pageSizeIn: { width: 8.5, height: 11 } },
+      async () => caps,
+    )
+    expect(withPaper).toEqual({
+      ok: true,
+      defaultPageSize: 'A4',
+      job: {
+        silent: true,
+        deviceName: 'Canon_LBP3310',
+        duplexMode: 'simplex',
+        duplexMechanism: 'cups-cnduplex',
+      },
+    })
+  })
+})
+
+describe('targetPrinterPaperIn', () => {
+  it('returns the queue default paper for Letter<->A4 mismatches and ignores matching/unrelated sizes', () => {
+    expect(targetPrinterPaperIn({ width: 8.5, height: 11.0 }, 'A4')).toEqual({ width: 8.27, height: 11.69 })
+    expect(targetPrinterPaperIn({ width: 11.0, height: 8.5 }, 'A4_MAX')).toEqual({ width: 8.27, height: 11.69 })
+    expect(targetPrinterPaperIn({ width: 8.27, height: 11.69 }, 'Letter')).toEqual({ width: 8.5, height: 11.0 })
+    expect(targetPrinterPaperIn({ width: 8.27, height: 11.69 }, 'A4')).toBeNull()
+    expect(targetPrinterPaperIn({ width: 11.69, height: 8.27 }, 'A4')).toBeNull()
+    expect(targetPrinterPaperIn({ width: 5.83, height: 8.27 }, 'A4')).toBeNull()
+    expect(targetPrinterPaperIn({ width: 8.5, height: 11.0 }, null)).toBeNull()
   })
 })

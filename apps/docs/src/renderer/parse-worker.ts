@@ -16,6 +16,10 @@ self.onmessage = async (e: MessageEvent<ParseWorkerRequest>) => {
       post({ id, ok: false, error: 'altChunk needs the UI thread', bytes }, [bytes])
       return
     }
+    // Release the full raw document.xml string before structured-cloning back to
+    // the UI thread: pageColor/hasOrphanMoveRanges are already precomputed, and
+    // saveDocx re-reads word/document.xml lazily from originalBytes on save.
+    parsed.internal.documentXml = ''
     // the model keeps the source bytes for save patching and the embedded font
     // faces: move those buffers back instead of copying them
     const buffers = new Set<ArrayBuffer>([parsed.internal.originalBytes.buffer as ArrayBuffer])

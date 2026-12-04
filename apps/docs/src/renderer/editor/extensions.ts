@@ -43,6 +43,7 @@ import { Editor, Extension, Node } from '@tiptap/core'
 import { withMovedTextboxPosition, withResizedTextboxSize } from './floating-z-order'
 import { selectBoxAt, selectedBoxPlugin } from './selected-box'
 import { StreamingTailGuardExtension } from './streaming-tail-guard'
+import { SchemaMemoryExtension } from './schema-memory'
 import { wrapGroupCss, type WrapPicture } from './wrap-group'
 import type { ChainedCommands, RawCommands } from '@tiptap/core'
 import { Gapcursor, UndoRedo } from '@tiptap/extensions'
@@ -707,6 +708,8 @@ export const DocInlineImage = Node.create({
       'data-inline-image': '1',
       class: 'doc-inline-img',
       src: String(node.attrs.dataUrl),
+      loading: 'lazy',
+      decoding: 'async',
     }
     const w = Number(node.attrs.widthPx)
     const h = Number(node.attrs.heightPx)
@@ -4708,7 +4711,16 @@ function diagramSpecOf(diagram: DiagramDisplay): DomSpec {
           `top:${(s.fillRect.t * s.hPx).toFixed(1)}px;` +
           `width:${sw.toFixed(1)}px;height:${sh.toFixed(1)}px;max-width:none`
       }
-      kids.push(['img', { src: s.imageDataUrl, class: 'doc-diagram-img', style: imgStyle }])
+      kids.push([
+        'img',
+        {
+          src: s.imageDataUrl,
+          class: 'doc-diagram-img',
+          loading: 'lazy',
+          decoding: 'async',
+          style: imgStyle,
+        },
+      ])
     }
     if (s.texts?.length) {
       kids.push(['span', { class: 'doc-diagram-text' }, s.texts.join('\n')])
@@ -5552,6 +5564,8 @@ function protectedDomSpec(node: PmNode): DomSpec {
     const imgAttrs: Record<string, string> = {
       src: String(imageDataUrl),
       class: 'doc-protected-img',
+      loading: 'lazy',
+      decoding: 'async',
     }
     const filterCss = pictureFilterCss(node.attrs.imageEffects as ImageEffects | null)
     // a side float capped by the wrapper's max-width scales, never squashes
@@ -5793,7 +5807,16 @@ function protectedDomSpec(node: PmNode): DomSpec {
       [
         'span',
         { class: 'doc-ole-wrap' },
-        ['img', { src: String(imageDataUrl), class: 'doc-ole-img', style: imgStyle }],
+        [
+          'img',
+          {
+            src: String(imageDataUrl),
+            class: 'doc-ole-img',
+            loading: 'lazy',
+            decoding: 'async',
+            style: imgStyle,
+          },
+        ],
       ],
     ]
   }
@@ -8459,6 +8482,7 @@ export const AutoLinkOnDelimiter = Extension.create({
 })
 
 export const editorExtensions = [
+  SchemaMemoryExtension,
   StreamingTailGuardExtension,
   ScriptFonts,
   DocDocument,

@@ -1532,6 +1532,8 @@ function hfImgNode(img: {
   crop?: HfImage['crop']
 }): HTMLElement {
   const im = document.createElement('img')
+  im.loading = 'lazy'
+  im.decoding = 'async'
   im.src = img.dataUrl
   im.alt = ''
   im.draggable = false

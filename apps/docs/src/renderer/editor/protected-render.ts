@@ -1968,7 +1968,12 @@ export function runSpanSpecs(run: Run, autoSpace?: AutoSpace, segs?: InlineSegme
       { class: INLINE_RULE_CLASS, ...(decls.length ? { style: decls.join(';') } : {}) },
     ])
   } else if (run.image) {
-    const attrs: Record<string, string> = { class: 'doc-inline-img', src: run.image.dataUrl }
+    const attrs: Record<string, string> = {
+      class: 'doc-inline-img',
+      src: run.image.dataUrl,
+      loading: 'lazy',
+      decoding: 'async',
+    }
     const { widthPx, heightPx, rotDeg, flipH, flipV } = run.image
     const styles: string[] = []
     if (widthPx)

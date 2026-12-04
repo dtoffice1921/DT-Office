@@ -28,10 +28,14 @@ export const INLINE_IMAGE_PAYLOAD_ATTR = 'data-inline-image-payload'
 export const INLINE_MATH_PAYLOAD_ATTR = 'data-inline-math-payload'
 export const NODE_ATTRS_PAYLOAD_ATTR = 'data-dt-attrs'
 
-let activeDocSessionId = 'default'
+const defaultDocSessionId: string =
+  globalThis.crypto?.randomUUID?.() ??
+  `default-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+
+let activeDocSessionId: string = defaultDocSessionId
 
 export function setClipboardDocSession(sessionId: string): void {
-  activeDocSessionId = sessionId || 'default'
+  activeDocSessionId = sessionId || defaultDocSessionId
 }
 
 export function getClipboardDocSession(): string {
@@ -534,7 +538,7 @@ export function parseInlineImageEl(el: HTMLElement): Record<string, unknown> | f
       if (!(key in payload)) continue
       // Cross-document paste cannot reuse source r:embed relationship IDs;
       // clearing xml lets convert.ts emit fresh <w:drawing> bytes via newPictureXml.
-      if (key === 'xml' && !sameDoc && !payload.rule && typeof payload.dataUrl === 'string') {
+      if (key === 'xml' && !sameDoc && !payload.rule) {
         continue
       }
       out[key] = payload[key]
@@ -568,7 +572,7 @@ export function parseInlineImageEl(el: HTMLElement): Record<string, unknown> | f
     dataUrl: src,
     widthPx: resolved.widthPx,
     heightPx: resolved.heightPx,
-    xml: img.getAttribute('data-xml') ?? '',
+    xml: '',
   }
 }
 

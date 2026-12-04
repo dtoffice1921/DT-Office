@@ -1575,18 +1575,36 @@ function inlineFormattingSignature(content: PmNode[] | undefined): string[] {
   return styles
 }
 
+/** Dual 64-bit FNV-1a digest: keeps table.attrs.originalFormatting at ~45 bytes
+ *  instead of storing up to ~800 KB of raw JSON per table in ProseMirror attrs. */
+function hashFormattingSignature(raw: string): string {
+  let h1 = 0xcbf29ce484222325n
+  let h2 = 0x84222325cbf29ce4n
+  const p1 = 0x100000001b3n
+  const p2 = 0x100000001c5n
+  const mask = 0xffffffffffffffffn
+  for (let i = 0; i < raw.length; i++) {
+    const c = BigInt(raw.charCodeAt(i))
+    h1 = ((h1 ^ c) * p1) & mask
+    h2 = ((h2 ^ (c + BigInt(i & 0xff))) * p2) & mask
+  }
+  return `tfs:${h1.toString(16)}:${h2.toString(16)}:${raw.length}`
+}
+
 export function tableFormattingSignature(table: PmNode): string {
-  return JSON.stringify(
-    (table.content ?? []).map((row) =>
-      (row.content ?? []).map((cell) =>
-        (cell.content ?? []).map((paragraph) => [
-          normalizedFormat(nodeFormat(paragraph)),
-          // list toggles must force regeneration (the text patch keeps old pPr)
-          paragraph.type === 'docListItem'
-            ? [paragraph.attrs?.kind, paragraph.attrs?.numId, paragraph.attrs?.ilvl]
-            : null,
-          inlineFormattingSignature(paragraph.content),
-        ]),
+  return hashFormattingSignature(
+    JSON.stringify(
+      (table.content ?? []).map((row) =>
+        (row.content ?? []).map((cell) =>
+          (cell.content ?? []).map((paragraph) => [
+            normalizedFormat(nodeFormat(paragraph)),
+            // list toggles must force regeneration (the text patch keeps old pPr)
+            paragraph.type === 'docListItem'
+              ? [paragraph.attrs?.kind, paragraph.attrs?.numId, paragraph.attrs?.ilvl]
+              : null,
+            inlineFormattingSignature(paragraph.content),
+          ]),
+        ),
       ),
     ),
   )

@@ -1,7 +1,7 @@
 {
   "name": "genoffice",
   "productName": "DT Office",
-  "version": "1.0.5",
+  "version": "1.0.7",
   "private": true,
   "description": "AI-native office suite (docs, sheets, slides, pdf, markdown, html)",
   "license": "Apache-2.0",

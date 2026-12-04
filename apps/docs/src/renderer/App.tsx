@@ -1290,12 +1290,18 @@ export function App() {
   const editQueueRef = useRef(editQueue)
   editQueueRef.current = editQueue
   const queueSeqRef = useRef(0)
+  const clipInstanceIdRef = useRef<string | null>(null)
+  if (!clipInstanceIdRef.current) {
+    clipInstanceIdRef.current =
+      globalThis.crypto?.randomUUID?.() ??
+      `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+  }
   const clipSessionSeqRef = useRef(0)
   // opening/creating a document drops every anchor with setContent; the queue
   // must not leak the previous file's items (they would sit orphaned at the cap)
   useEffect(() => {
     setEditQueue([])
-    setClipboardDocSession(`doc:${++clipSessionSeqRef.current}`)
+    setClipboardDocSession(`doc:${clipInstanceIdRef.current}:${++clipSessionSeqRef.current}`)
   }, [aiPanelKey])
   const [docCss, setDocCss] = useState('')
   // Live CJK-ness of the body while editing; overrides docCss's --doc-line-factor

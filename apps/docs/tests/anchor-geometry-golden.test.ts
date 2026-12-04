@@ -257,7 +257,7 @@ const sha = (s: string) => createHash('sha1').update(s).digest('hex').slice(0, 1
 /** open tag with attributes, class tokens and style declarations in sorted order */
 function openTag(el: Element): string {
   const attrs = Array.from(el.attributes)
-    .filter(({ name }) => name !== 'src')
+    .filter(({ name }) => name !== 'src' && name !== 'loading' && name !== 'decoding')
     .map(({ name, value }) => {
       if (name === 'class') value = value.split(/\s+/).filter(Boolean).sort().join(' ')
       if (name === 'style')

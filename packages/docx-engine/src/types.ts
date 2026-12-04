@@ -2744,6 +2744,10 @@ export interface ParsedDoc {
   internal: {
     originalBytes: Uint8Array
     documentXml: string
+    /** precomputed w:background page color so renderer can release documentXml */
+    pageColor?: string | null
+    /** precomputed orphan move-range flag so unchanged saves avoid unzipping documentXml */
+    hasOrphanMoveRanges?: boolean
     /** inner body range [start, end) in documentXml covered by top-level elements */
     bodyInnerStart: number
     bodyInnerEnd: number

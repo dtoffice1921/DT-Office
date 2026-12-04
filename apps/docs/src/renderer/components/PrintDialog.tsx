@@ -23,6 +23,7 @@ import type { PrintDuplex, PrintPaper, PrinterInfo } from '../../shared/ipc'
 import { useI18n } from '../i18n/locale'
 import { parsePrintRange } from '../print-range'
 import { clearPrintZoom, setPrintZoom } from '../print-zoom'
+import { ensureImagesLoaded } from '../file-actions'
 
 type RangeMode = 'all' | 'current' | 'custom'
 
@@ -257,6 +258,7 @@ export function PrintDialog({
     // pv-print-skip only takes effect in the print stylesheet: the on-screen
     // (hidden) preview keeps its layout while unselected sheets don't print.
     els.forEach((el, i) => el.classList.toggle('pv-print-skip', !sel.has(i)))
+    await ensureImagesLoaded(els.filter((_, i) => sel.has(i)))
     const scale = setPrintZoom('printer')
     const pickedDriverOptions = (capabilities?.options ?? [])
       .map((opt) => {

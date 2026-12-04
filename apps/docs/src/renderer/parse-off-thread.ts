@@ -21,10 +21,36 @@ export type ParseWorkerResponse =
  */
 
 let worker: Worker | null = null
+let idleTimer: ReturnType<typeof setTimeout> | null = null
 let nextId = 0
 const pending = new Map<number, (r: ParseWorkerResponse) => void>()
 
+/** Terminate the parse worker after idle so its V8 isolate (hundreds of MB
+ *  after unzipping/parsing a large .docx) is returned to the OS instead of
+ *  staying resident in the renderer process forever. */
+const WORKER_IDLE_TERMINATE_MS = 3_000
+
+function clearIdleTimer(): void {
+  if (idleTimer !== null) {
+    clearTimeout(idleTimer)
+    idleTimer = null
+  }
+}
+
+function scheduleWorkerTeardown(): void {
+  clearIdleTimer()
+  if (!worker || pending.size > 0) return
+  idleTimer = setTimeout(() => {
+    idleTimer = null
+    if (worker && pending.size === 0) {
+      worker.terminate()
+      worker = null
+    }
+  }, WORKER_IDLE_TERMINATE_MS)
+}
+
 function getWorker(): Worker | null {
+  clearIdleTimer()
   if (worker) return worker
   if (typeof Worker === 'undefined') return null
   try {
@@ -36,11 +62,13 @@ function getWorker(): Worker | null {
     const resolve = pending.get(e.data.id)
     if (!resolve) return
     pending.delete(e.data.id)
+    scheduleWorkerTeardown()
     resolve(e.data)
   }
   // a crashed worker (out of memory on a huge file) fails every waiting parse;
   // they fall back inline and the next parse starts a fresh worker
   const failWorker = () => {
+    clearIdleTimer()
     const waiting = [...pending.entries()]
     pending.clear()
     worker?.terminate()
@@ -71,7 +99,9 @@ export async function parseDocxOffThread(
   const w = getWorker()
   if (!w) {
     parseStats.inline++
-    return parseDocx(bytes)
+    const parsed = await parseDocx(bytes)
+    parsed.internal.documentXml = ''
+    return parsed
   }
   const whole = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
   const owned =
@@ -94,7 +124,9 @@ export async function parseDocxOffThread(
   // a lost buffer (worker crash) is the one case with nothing to retry on
   if (response.bytes.byteLength === 0) throw new Error(response.error)
   parseStats.inline++
-  return parseDocx(new Uint8Array(response.bytes))
+  const parsed = await parseDocx(new Uint8Array(response.bytes))
+  parsed.internal.documentXml = ''
+  return parsed
 }
 if (typeof window !== 'undefined') {
   ;(window as unknown as Record<string, unknown>).__docsParseStats = parseStats

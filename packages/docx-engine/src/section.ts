@@ -626,6 +626,9 @@ export function applyTitlePg(sectPrXml: string, on: boolean): string {
 
 /** Read the page color (w:background) from document.xml; null when unset. */
 export function readPageColor(parsed: ParsedDoc): string | null {
+  if (!parsed.internal.documentXml && parsed.internal.pageColor !== undefined) {
+    return parsed.internal.pageColor
+  }
   const m = /<w:background[^>]*w:color="([0-9A-Fa-f]{6})"/.exec(parsed.internal.documentXml)
   return m ? m[1].toUpperCase() : null
 }

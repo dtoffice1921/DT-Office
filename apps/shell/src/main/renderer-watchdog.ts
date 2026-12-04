@@ -1,5 +1,6 @@
 import { app, dialog, webContents } from 'electron'
 import type { BrowserWindow, ProcessMetric, WebContents } from 'electron'
+import { execFile } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -38,6 +39,9 @@ export interface RendererWatchdogOptions {
   reportCooldownMs?: number
   /** duration of the CPU profile captured with a report (0 disables) */
   profileMs?: number
+  /** optional private physical footprint verifier (MB) used on macOS where
+   *  `workingSetSize` includes shared framework libraries and reclaimable pages */
+  measureFootprintMB?: (pid: number) => Promise<number | null>
 }
 
 const DEFAULTS = {
@@ -74,6 +78,38 @@ interface RendererState {
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
+/** Parse `phys_footprint: N MB|GB|KB` from macOS `/usr/bin/footprint -p <pid>`. */
+export function parseDarwinFootprintMB(output: string): number | null {
+  const m = /phys_footprint:\s+(\d+(?:\.\d+)?)\s*(GB|MB|KB|B)\b/i.exec(output)
+  if (!m) return null
+  const val = Number(m[1])
+  if (!Number.isFinite(val)) return null
+  const unit = m[2].toUpperCase()
+  if (unit === 'GB') return val * 1024
+  if (unit === 'MB') return val
+  if (unit === 'KB') return val / 1024
+  return val / (1024 * 1024)
+}
+
+/** On macOS, `app.getAppMetrics()` reports `workingSetSize` including hundreds
+ *  of MB of ReadOnly shared Electron Framework libraries and reclaimable pages
+ *  (`privateBytes` is 0). Query true private `phys_footprint` right before
+ *  firing a memory-only report so idle large documents are judged accurately. */
+function defaultMeasureFootprintMB(pid: number): Promise<number | null> {
+  if (process.platform !== 'darwin' || process.env.VITEST) return Promise.resolve(null)
+  return new Promise((resolve) => {
+    execFile(
+      '/usr/bin/footprint',
+      ['-p', String(pid)],
+      { timeout: 3_000, maxBuffer: 512 * 1024 },
+      (err, stdout) => {
+        if (err || !stdout) resolve(null)
+        else resolve(parseDarwinFootprintMB(stdout))
+      },
+    )
+  })
+}
+
 /** short CDP CPU profile of a live renderer; false when another debugger holds it */
 async function captureCpuProfile(wc: WebContents, outPath: string, ms: number): Promise<boolean> {
   if (wc.isDestroyed() || wc.debugger.isAttached()) return false
@@ -108,6 +144,7 @@ export function startRendererWatchdog(options: RendererWatchdogOptions): () => v
     all: ProcessMetric[],
     memoryMB: number,
     cpu: number,
+    workingSetMB?: number,
   ): Promise<void> => {
     const info = opts.describe(wc)
     const stamp = Date.now()
@@ -123,6 +160,7 @@ export function startRendererWatchdog(options: RendererWatchdogOptions): () => v
             document: info,
             url: wc.getURL(),
             memoryMB: Math.round(memoryMB),
+            ...(workingSetMB !== undefined ? { workingSetMB: Math.round(workingSetMB) } : {}),
             cpuPercent: Math.round(cpu),
             metric,
             appMetrics: all,
@@ -213,10 +251,33 @@ export function startRendererWatchdog(options: RendererWatchdogOptions): () => v
         escalated &&
         Date.now() - state.reportedAt >= opts.reportCooldownMs
       ) {
-        state.reportedAt = Date.now()
-        state.promptedMemoryMB = memoryMB
-        state.hot = 0
-        void report(wc, metric, metrics, memoryMB, cpu)
+        const cpuHot = cpu > opts.cpuLimitPercent
+        const verifyFootprint = opts.measureFootprintMB ?? defaultMeasureFootprintMB
+        if (!cpuHot && (opts.measureFootprintMB || (process.platform === 'darwin' && !process.env.VITEST))) {
+          state.prompting = true
+          state.hot = 0
+          void verifyFootprint(metric.pid)
+            .then((fpMB) => {
+              state.prompting = false
+              if (wc.isDestroyed() || state.ignored) return
+              const effectiveMB = fpMB ?? memoryMB
+              const stillEscalated =
+                state.promptedMemoryMB === undefined ||
+                effectiveMB >= state.promptedMemoryMB * MEMORY_REPROMPT_GROWTH
+              if (effectiveMB <= opts.memoryLimitMB || !stillEscalated) return
+              state.reportedAt = Date.now()
+              state.promptedMemoryMB = effectiveMB
+              void report(wc, metric, metrics, effectiveMB, cpu, memoryMB)
+            })
+            .catch(() => {
+              state.prompting = false
+            })
+        } else {
+          state.reportedAt = Date.now()
+          state.promptedMemoryMB = memoryMB
+          state.hot = 0
+          void report(wc, metric, metrics, memoryMB, cpu)
+        }
       }
     }
     for (const id of states.keys()) if (!seen.has(id)) states.delete(id)

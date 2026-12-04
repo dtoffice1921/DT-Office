@@ -18,7 +18,7 @@ import {
 } from './math'
 import { oleEquationToLatex } from './mtef'
 import { splitXmlChildren } from './generate'
-import { readPropChangeXml } from './revision-xml'
+import { cleanMoveRangeMarkers, readPropChangeXml } from './revision-xml'
 import { NOTE_PART_PATH, parseNotesXml, type NoteParagraphReader } from './notes'
 import { scanBody, type BodyElement } from './scan'
 import {
@@ -730,6 +730,11 @@ export async function parseDocx(
     internal: {
       originalBytes: bytes,
       documentXml,
+      pageColor:
+        /<w:background[^>]*w:color="([0-9A-Fa-f]{6})"/.exec(documentXml)?.[1]?.toUpperCase() ??
+        null,
+      hasOrphanMoveRanges:
+        documentXml.includes('w:move') && cleanMoveRangeMarkers(documentXml).removed > 0,
       bodyInnerStart: scan.innerStart,
       bodyInnerEnd: scan.innerEnd,
       bodyContentStart: scan.bodyContentStart,

@@ -757,7 +757,8 @@ export async function saveDocx(
   finalBlocks: SaveBlock[],
   options: SaveOptions = {},
 ): Promise<Uint8Array> {
-  const { documentXml, originalBytes, bodyContentStart, bodyContentEnd } = parsed.internal
+  const { originalBytes, bodyContentStart, bodyContentEnd } = parsed.internal
+  let documentXml = parsed.internal.documentXml
   const { elements, opaqueRegions } = parsed.extras
   const scrubPersonalInfo = options.removePersonalInfo ?? parsed.removePersonalInfo ?? false
 
@@ -815,7 +816,10 @@ export async function saveDocx(
       // a document that only carries them must not take the no-op shortcut, or
       // an accept / reject would report success yet save the junk back
       // (genoffice#2554: the markers ride in the body, so the body is the check)
-      if (cleanMoveRangeMarkers(documentXml).removed === 0) return originalBytes
+      const hasOrphanMoveRanges = documentXml
+        ? cleanMoveRangeMarkers(documentXml).removed > 0
+        : Boolean(parsed.internal.hasOrphanMoveRanges)
+      if (!hasOrphanMoveRanges) return originalBytes
     } else {
       const plan = await planRemoveParts(originalBytes, options.removeParts)
       // an op-level check already refuses these; this is the engine invariant:
@@ -829,6 +833,9 @@ export async function saveDocx(
   const zip = await loadDocxZip(originalBytes)
   assertZipWithinLimits(zip)
   const docPath = (await resolveMainDocumentPath(zip)) ?? 'word/document.xml'
+  if (!documentXml) {
+    documentXml = (await zip.file(docPath)?.async('string')) ?? ''
+  }
 
   const customPropertiesEntry = zip.file(CUSTOM_PROPERTIES_PATH)
   const shouldWriteZoteroData =
@@ -2041,88 +2048,14 @@ export async function saveDocx(
     )
   }
 
-  // editor-generated formulas need the math namespace on the document root;
-  // docx produced by non-Word generators may not declare it
-  if (newDocumentXml.includes('<m:') && !/<w:document[^>]*xmlns:m=/.test(newDocumentXml)) {
-    newDocumentXml = newDocumentXml.replace(
-      /<w:document /,
-      '<w:document xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" ',
-    )
-  }
-
-  // The same for the "withheld from the model" marker. An undeclared prefix is
-  // not a warning, it is a parse error: Word and LibreOffice both offer to
-  // repair the file and drop the run that carried it, which loses the reader's
-  // mark and hands the span back to the model on the next open.
-  //
-  // `mc:Ignorable` is the mechanism OOXML provides for exactly this — an
-  // element in a namespace the consumer does not know is skipped rather than
-  // treated as a schema violation, so the label rides along without the
-  // border's run failing a strict validator.
-  //
-  // A root that already declares `xmlns:mc` (every Word-saved file does) must
-  // not get a second one: a duplicate attribute is the same parse error this
-  // block exists to prevent. Its existing Ignorable list is extended instead.
-  if (
-    newDocumentXml.includes(`<${REDACT_EL}`) &&
-    !new RegExp(`<w:document[^>]*xmlns:${REDACT_PREFIX}=`).test(newDocumentXml)
-  ) {
-    const root = /<w:document\b[^>]*>/.exec(newDocumentXml)?.[0]
-    if (root) {
-      let next = root
-      if (!/xmlns:mc=/.test(next)) {
-        next = next.replace(
-          '<w:document',
-          '<w:document xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"',
-        )
-      }
-      next = next.replace('<w:document', `<w:document xmlns:${REDACT_PREFIX}="${REDACT_NS}"`)
-      const ignorable = /mc:Ignorable="([^"]*)"/.exec(next)
-      if (ignorable) {
-        if (!new RegExp(`\\b${REDACT_PREFIX}\\b`).test(ignorable[1] ?? '')) {
-          const existing = (ignorable[1] ?? '').trim()
-          next = next.replace(
-            /mc:Ignorable="[^"]*"/,
-            `mc:Ignorable="${existing ? `${existing} ${REDACT_PREFIX}` : REDACT_PREFIX}"`,
-          )
-        }
-      } else {
-        next = next.replace('<w:document', `<w:document mc:Ignorable="${REDACT_PREFIX}"`)
-      }
-      // a Word re-save drops every element whose namespace it does not process
-      // unless the root asks for it to be preserved verbatim — and a root that
-      // already preserves other elements needs ours added to that list, the
-      // same way the Ignorable list above is extended
-      const preserve = /mc:PreserveElements="([^"]*)"/.exec(next)
-      if (preserve) {
-        if (!new RegExp(`\\b${REDACT_EL}\\b`).test(preserve[1] ?? '')) {
-          const existing = (preserve[1] ?? '').trim()
-          next = next.replace(
-            /mc:PreserveElements="[^"]*"/,
-            `mc:PreserveElements="${existing ? `${existing} ${REDACT_EL}` : REDACT_EL}"`,
-          )
-        }
-      } else {
-        next = next.replace('<w:document', `<w:document mc:PreserveElements="${REDACT_EL}"`)
-      }
-      newDocumentXml = newDocumentXml.replace(root, () => next)
-    }
-  }
-
-  if (
-    newDocumentXml.includes(' w16du:dateUtc=') &&
-    !/<w:document[^>]*xmlns:w16du=/.test(newDocumentXml)
-  ) {
-    newDocumentXml = newDocumentXml.replace(
-      /<w:document /,
-      '<w:document xmlns:w16du="http://schemas.microsoft.com/office/word/2023/wordml/word16du" ',
-    )
-  }
+  newDocumentXml = ensureRootXmlNamespaces(newDocumentXml, 'w:document')
 
   if (options.pageColor !== undefined) {
     newDocumentXml = applyPageColor(newDocumentXml, options.pageColor)
   }
   newDocumentXml = fillRevisionIds(newDocumentXml, genCtx.allocateRevisionId)
+  // revision-id or page-color injection may introduce w16du: or other prefixes
+  newDocumentXml = ensureRootXmlNamespaces(newDocumentXml, 'w:document')
 
   const settingsPath = 'word/settings.xml'
   let settingsXml: string | null = null
@@ -2305,6 +2238,11 @@ export async function saveDocx(
   const coreXmlOut = coreEntry
     ? patchCoreProps(await coreEntry.async('string'), options.savedAt)
     : null
+
+  for (const part of hfParts) {
+    const tag = /<(w:(?:hdr|ftr))(?=[\s>/])/.exec(part.xml)?.[1]
+    if (tag) part.xml = ensureRootXmlNamespaces(part.xml, tag)
+  }
 
   const out = new JSZip()
   for (const [name, entry] of Object.entries(zip.files)) {
@@ -2505,6 +2443,204 @@ function xmlTagEnd(xml: string, start: number): number {
     }
   }
   return xml.length
+}
+
+const KNOWN_ROOT_XMLNS: Readonly<Record<string, string>> = {
+  w: 'http://schemas.openxmlformats.org/wordprocessingml/2006/main',
+  r: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+  wp: 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing',
+  wp14: 'http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing',
+  wp15: 'http://schemas.microsoft.com/office/word/2012/wordprocessingDrawing',
+  a: 'http://schemas.openxmlformats.org/drawingml/2006/main',
+  a14: 'http://schemas.microsoft.com/office/drawing/2010/main',
+  a16: 'http://schemas.microsoft.com/office/drawing/2014/main',
+  asvg: 'http://schemas.microsoft.com/office/drawing/2016/SVG/main',
+  aink: 'http://schemas.microsoft.com/office/drawing/2016/ink',
+  am3d: 'http://schemas.microsoft.com/office/drawing/2017/model3d',
+  pic: 'http://schemas.openxmlformats.org/drawingml/2006/picture',
+  m: 'http://schemas.openxmlformats.org/officeDocument/2006/math',
+  mc: 'http://schemas.openxmlformats.org/markup-compatibility/2006',
+  w14: 'http://schemas.microsoft.com/office/word/2010/wordml',
+  w15: 'http://schemas.microsoft.com/office/word/2012/wordml',
+  w16: 'http://schemas.microsoft.com/office/word/2018/wordml',
+  w16cid: 'http://schemas.microsoft.com/office/word/2016/wordml/cid',
+  w16cex: 'http://schemas.microsoft.com/office/word/2018/wordml/cex',
+  w16du: 'http://schemas.microsoft.com/office/word/2023/wordml/word16du',
+  w16se: 'http://schemas.microsoft.com/office/word/2015/wordml/symex',
+  w16sdtdh: 'http://schemas.microsoft.com/office/word/2020/wordml/sdtdatahash',
+  wpc: 'http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas',
+  wpg: 'http://schemas.microsoft.com/office/word/2010/wordprocessingGroup',
+  wpi: 'http://schemas.microsoft.com/office/word/2010/wordprocessingInk',
+  wps: 'http://schemas.microsoft.com/office/word/2010/wordprocessingShape',
+  wne: 'http://schemas.microsoft.com/office/word/2006/wordml',
+  v: 'urn:schemas-microsoft-com:vml',
+  o: 'urn:schemas-microsoft-com:office:office',
+  w10: 'urn:schemas-microsoft-com:office:word',
+  mv: 'urn:schemas-microsoft-com:mac:vml',
+  mo: 'http://schemas.microsoft.com/office/mac/office/2008/main',
+  c: 'http://schemas.openxmlformats.org/drawingml/2006/chart',
+  cx: 'http://schemas.microsoft.com/office/drawing/2014/chartex',
+  dgm: 'http://schemas.openxmlformats.org/drawingml/2006/diagram',
+  sl: 'http://schemas.openxmlformats.org/schemaLibrary/2006/main',
+  [REDACT_PREFIX]: REDACT_NS,
+}
+
+const IGNORABLE_ROOT_PREFIXES = new Set([
+  'wp14',
+  'wp15',
+  'w14',
+  'w15',
+  'w16',
+  'w16cid',
+  'w16cex',
+  'w16se',
+  'w16sdtdh',
+  REDACT_PREFIX,
+])
+
+/**
+ * Scan XML tags and return every namespace prefix used on an element or attribute
+ * outside the lexical scope of a matching `xmlns:prefix` declaration.
+ */
+function unboundXmlPrefixes(xml: string): Set<string> {
+  const unbound = new Set<string>()
+  const boundCounts = new Map<string, number>()
+  const scopeStack: Array<Set<string>> = []
+
+  const addScope = (prefixes: Set<string>) => {
+    for (const p of prefixes) boundCounts.set(p, (boundCounts.get(p) ?? 0) + 1)
+  }
+  const removeScope = (prefixes: Set<string>) => {
+    for (const p of prefixes) {
+      const next = (boundCounts.get(p) ?? 0) - 1
+      if (next <= 0) boundCounts.delete(p)
+      else boundCounts.set(p, next)
+    }
+  }
+
+  let cursor = 0
+  while (cursor < xml.length) {
+    const start = xml.indexOf('<', cursor)
+    if (start === -1) break
+    const opaqueEnd = opaqueMarkupEnd(xml, start)
+    if (opaqueEnd !== null) {
+      cursor = opaqueEnd
+      continue
+    }
+    const end = xmlTagEnd(xml, start)
+    const tag = xml.slice(start, end)
+    cursor = end
+
+    if (tag.startsWith('</')) {
+      const popped = scopeStack.pop()
+      if (popped) removeScope(popped)
+      continue
+    }
+
+    const declared = new Set<string>()
+    const used = new Set<string>()
+    let i = 1
+    while (i < tag.length && /[\s]/.test(tag[i]!)) i++
+    const nameStart = i
+    while (i < tag.length && !/[\s/>]/.test(tag[i]!)) i++
+    const tagName = tag.slice(nameStart, i)
+    const tagColon = tagName.indexOf(':')
+    if (tagColon > 0) used.add(tagName.slice(0, tagColon))
+
+    while (i < tag.length) {
+      while (i < tag.length && /[\s]/.test(tag[i]!)) i++
+      if (i >= tag.length || tag[i] === '/' || tag[i] === '>') break
+      const attrStart = i
+      while (i < tag.length && !/[\s=/>]/.test(tag[i]!)) i++
+      const attrName = tag.slice(attrStart, i)
+      while (i < tag.length && /[\s]/.test(tag[i]!)) i++
+      if (tag[i] === '=') {
+        i++
+        while (i < tag.length && /[\s]/.test(tag[i]!)) i++
+        const q = tag[i]
+        if (q === '"' || q === "'") {
+          i++
+          while (i < tag.length && tag[i] !== q) i++
+          if (i < tag.length) i++
+        }
+      }
+      if (attrName.startsWith('xmlns:')) {
+        declared.add(attrName.slice(6))
+      } else if (attrName && attrName !== 'xmlns') {
+        const c = attrName.indexOf(':')
+        if (c > 0) used.add(attrName.slice(0, c))
+      }
+    }
+
+    addScope(declared)
+    for (const prefix of used) {
+      if (prefix !== 'xml' && (boundCounts.get(prefix) ?? 0) === 0) unbound.add(prefix)
+    }
+    if (tag.endsWith('/>')) removeScope(declared)
+    else scopeStack.push(declared)
+  }
+  return unbound
+}
+
+/**
+ * Ensure the part root element declares every known OOXML/Office namespace
+ * prefix used anywhere in the XML without a local declaration, and list Word
+ * extension namespaces in `mc:Ignorable` so strict consumers parse cleanly.
+ */
+function ensureRootXmlNamespaces(xml: string, rootTag: string): string {
+  const rootMatch = new RegExp(`<${regexEscape(rootTag)}(?=[\\s>/])[^>]*>`).exec(xml)
+  if (!rootMatch) return xml
+
+  const unbound = unboundXmlPrefixes(xml)
+  const hasRedact = rootTag === 'w:document' && xml.includes(`<${REDACT_EL}`)
+  if (unbound.size === 0 && !hasRedact) return xml
+
+  let next = rootMatch[0]
+  const ignorableToAdd: string[] = []
+  for (const prefix of unbound) {
+    const uri = KNOWN_ROOT_XMLNS[prefix]
+    if (!uri) continue
+    if (!new RegExp(`\\bxmlns:${regexEscape(prefix)}\\s*=`).test(next)) {
+      next = next.replace(/(\s*\/?>)$/, ` xmlns:${prefix}="${uri}"$1`)
+    }
+    if (IGNORABLE_ROOT_PREFIXES.has(prefix)) ignorableToAdd.push(prefix)
+  }
+
+  if (ignorableToAdd.length > 0) {
+    if (!/\bxmlns:mc\s*=/.test(next)) {
+      next = next.replace(/(\s*\/?>)$/, ` xmlns:mc="${KNOWN_ROOT_XMLNS.mc}"$1`)
+    }
+    const ignorable = /\bmc:Ignorable\s*=\s*"([^"]*)"/.exec(next)
+    if (ignorable) {
+      let existing = (ignorable[1] ?? '').trim()
+      for (const prefix of ignorableToAdd) {
+        if (!new RegExp(`\\b${regexEscape(prefix)}\\b`).test(existing)) {
+          existing = existing ? `${existing} ${prefix}` : prefix
+        }
+      }
+      next = next.replace(/\bmc:Ignorable\s*=\s*"[^"]*"/, `mc:Ignorable="${existing}"`)
+    } else {
+      next = next.replace(/(\s*\/?>)$/, ` mc:Ignorable="${ignorableToAdd.join(' ')}"$1`)
+    }
+  }
+
+  if (hasRedact) {
+    const preserve = /\bmc:PreserveElements\s*=\s*"([^"]*)"/.exec(next)
+    if (preserve) {
+      const existing = (preserve[1] ?? '').trim()
+      if (!new RegExp(`\\b${regexEscape(REDACT_EL)}\\b`).test(existing)) {
+        next = next.replace(
+          /\bmc:PreserveElements\s*=\s*"[^"]*"/,
+          `mc:PreserveElements="${existing ? `${existing} ${REDACT_EL}` : REDACT_EL}"`,
+        )
+      }
+    } else {
+      next = next.replace(/(\s*\/?>)$/, ` mc:PreserveElements="${REDACT_EL}"$1`)
+    }
+  }
+
+  if (next === rootMatch[0]) return xml
+  return xml.slice(0, rootMatch.index) + next + xml.slice(rootMatch.index + rootMatch[0].length)
 }
 
 function removeDeletedCommentMarkers(xml: string, liveIds: Set<string>): string {

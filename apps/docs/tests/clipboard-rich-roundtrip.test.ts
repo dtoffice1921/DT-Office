@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import JSZip from 'jszip'
 import { Editor } from '@tiptap/core'
 import { DOMParser as PmDOMParser, Slice } from '@tiptap/pm/model'
 import { TextSelection } from '@tiptap/pm/state'
+import { buildBlankDocx, parseDocx, saveDocx } from '@genoffice/docx-engine'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import {
   adaptPastedSliceForTarget,
@@ -389,5 +391,103 @@ describe('copy/paste lossless round-trip for images, embedded content, and table
     expect(inlineImg.attrs.dataUrl).toBe(TINY_PNG)
 
     editor.destroy()
+  })
+
+  it('cross-doc paste of wp14 inline images in tables/paragraphs embeds media and saves valid XML', async () => {
+    setClipboardDocSession('source-doc-session')
+    const foreignDrawingXml =
+      '<w:drawing><wp:inline wp14:anchorId="05D7DE64" wp14:editId="05D7DE65">' +
+      '<wp:extent cx="914400" cy="914400"/><wp:docPr id="4979" name="Picture 4979"/>' +
+      '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+      '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+      '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+      '<pic:nvPicPr><pic:cNvPr id="1" name=""/><pic:cNvPicPr/></pic:nvPicPr>' +
+      '<pic:blipFill><a:blip r:embed="rId396"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
+      '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="914400"/></a:xfrm>' +
+      '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>' +
+      '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>'
+
+    const source = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: {
+        type: 'doc',
+        content: [
+          {
+            type: 'docParagraph',
+            content: [
+              {
+                type: 'docInlineImage',
+                attrs: {
+                  dataUrl: TINY_PNG,
+                  widthPx: 32,
+                  heightPx: 32,
+                  xml: foreignDrawingXml,
+                },
+              },
+              { type: 'text', text: ' after' },
+            ],
+          },
+          {
+            type: 'docTable',
+            content: [
+              {
+                type: 'docTableRow',
+                content: [
+                  {
+                    type: 'docTableCell',
+                    content: [
+                      {
+                        type: 'docParagraph',
+                        content: [
+                          {
+                            type: 'docInlineImage',
+                            attrs: {
+                              dataUrl: TINY_PNG,
+                              widthPx: 32,
+                              heightPx: 32,
+                              xml: foreignDrawingXml,
+                            },
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    })
+
+    const html = serializeRangeToHtml(source)
+    source.destroy()
+
+    // Destination blank document has a distinct session id
+    setClipboardDocSession('dest-blank-session')
+    const blankParsed = await parseDocx(await buildBlankDocx())
+    const dest = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: { type: 'doc', content: [{ type: 'docParagraph' }] },
+    })
+    const parsedSlice = parseHtmlWithSchema(dest, html)
+    dest.commands.setContent(parsedSlice.toJSON())
+
+    const plan = pmDocToSavePlan(dest.getJSON() as PmNode, blankParsed.blocks)
+    const saved = await saveDocx(blankParsed, plan.saveBlocks, { newPictures: plan.newPictures })
+    dest.destroy()
+
+    const zip = await JSZip.loadAsync(saved)
+    const docXml = await zip.file('word/document.xml')!.async('string')
+    const relsXml = await zip.file('word/_rels/document.xml.rels')!.async('string')
+
+    // Must be strict namespace-aware XML with zero parser errors and no stale rId396
+    const xmlDoc = new DOMParser().parseFromString(docXml, 'application/xml')
+    expect(xmlDoc.querySelector('parsererror')).toBeNull()
+    expect(docXml).not.toContain('rId396')
+    expect(zip.file(/^word\/media\//).length).toBeGreaterThan(0)
+    expect(relsXml).toContain('media/aidocs')
   })
 })

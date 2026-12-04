@@ -66,6 +66,7 @@ import { documentTextContext } from './text-layout/document-context'
 import { setNoteNumFmts } from './note-format'
 import type { CompareEntry } from './editor/compare'
 import { blocksToPmDoc, pmDocOptions, pmDocToSavePlan, type PmNode } from './editor/convert'
+import { materializeLazyPastedImages } from './editor/clipboard-roundtrip'
 import { TABLE_TRAILING_SKIP, setLazyMediaHashes } from './editor/extensions'
 import { setStaticAsciiResolver } from './editor/protected-render'
 import { FORMAT_MARKS, serializeMarks } from './editor/caret-marks'
@@ -885,6 +886,10 @@ export async function buildDocBytes(
   if (docGeneration !== generation) return null
   const { doc, editor } = ctx
   if (!doc || !editor) return null
+  if (!pmOverride && editor.state?.doc && typeof editor.view?.dispatch === 'function') {
+    await materializeLazyPastedImages(editor)
+    if (docGeneration !== generation) return null
+  }
   const pmJson = pmOverride ?? (editor.getJSON() as PmNode)
   const plan = pmDocToSavePlan(pmJson, doc.parsed.blocks)
   // chart data edits patch the chart's own zip part, not the body XML
@@ -1495,6 +1500,26 @@ function chunkPrintGroups(groups: PrintGroup[], size: number): PrintGroup[] {
   return chunked
 }
 
+/** Switch lazy document images inside the active print/export roots to eager
+ *  and wait briefly for decoding so Chromium printToPDF never paints blank boxes. */
+export async function ensureImagesLoaded(roots: Iterable<ParentNode>): Promise<void> {
+  const pending: Promise<unknown>[] = []
+  for (const root of roots) {
+    for (const img of root.querySelectorAll('img')) {
+      if (!img.getAttribute('src')) continue
+      if (img.loading === 'lazy') img.loading = 'eager'
+      if (img.complete && img.naturalWidth > 0) continue
+      pending.push(
+        Promise.race([
+          img.decode().catch(() => {}),
+          new Promise<void>((resolve) => setTimeout(resolve, 4_000)),
+        ]),
+      )
+    }
+  }
+  if (pending.length > 0) await Promise.all(pending)
+}
+
 async function printGroupsMerged(
   ctx: FileActionContext,
   fileName: string,
@@ -1519,6 +1544,7 @@ async function printGroupsMerged(
         page.classList.toggle('pv-print-skip', i < g.from || i > g.to)
         page.classList.toggle('pv-print-tail', i === g.to)
       })
+      await ensureImagesLoaded(pvPages.slice(g.from, g.to + 1))
       const part = await window.desktop.printPdfBuffer(g.w, g.h, scale)
       if (part.ok && part.base64) {
         parts.push(part.base64)
@@ -1616,6 +1642,7 @@ export async function exportPdf(ctx: FileActionContext, outPath?: string): Promi
       // preview open but uniform paper: single export at the preview size
       const g = groups[0]
       if (g) {
+        await ensureImagesLoaded(pvPages)
         const result = await window.desktop.exportPdf(doc.fileName, g.w, g.h, outPath, scale, links)
         if (result.ok) {
           ctx.setStatus(t('appExportedPdf', { path: result.path ?? '' }))

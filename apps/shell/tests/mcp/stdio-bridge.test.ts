@@ -52,7 +52,7 @@ describe('stdio bridge', () => {
     })
     await service.start()
 
-    child = spawn(process.execPath, [bridgePath, '--port', String(port)], {
+    child = spawn(process.execPath, [bridgePath, '--port', String(port), '--token', service.getAuthToken()], {
       stdio: ['pipe', 'pipe', 'pipe'],
     })
     const stdout: string[] = []

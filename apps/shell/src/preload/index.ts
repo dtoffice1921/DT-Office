@@ -498,6 +498,7 @@ const homeApi: HomeApi = {
       url?: unknown
       capabilities?: unknown
       error?: unknown
+      token?: unknown
     } | null
     return {
       running: r?.running === true,
@@ -510,6 +511,7 @@ const homeApi: HomeApi = {
         ? r.capabilities.filter((c): c is string => typeof c === 'string')
         : ['docs'],
       ...(typeof r?.error === 'string' ? { error: r.error } : {}),
+      ...(typeof r?.token === 'string' ? { token: r.token } : {}),
     }
   },
   async setMcpSettings(patch: {
@@ -528,6 +530,7 @@ const homeApi: HomeApi = {
       url?: unknown
       capabilities?: unknown
       error?: unknown
+      token?: unknown
     } | null
     return {
       running: r?.running === true,
@@ -540,6 +543,7 @@ const homeApi: HomeApi = {
         ? r.capabilities.filter((c): c is string => typeof c === 'string')
         : ['docs'],
       ...(typeof r?.error === 'string' ? { error: r.error } : {}),
+      ...(typeof r?.token === 'string' ? { token: r.token } : {}),
     }
   },
   async getMcpLogs() {

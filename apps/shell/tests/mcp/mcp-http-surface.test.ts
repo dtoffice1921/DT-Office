@@ -184,8 +184,13 @@ async function waitForHealth(p: number, timeoutMs = 10_000): Promise<void> {
 async function connect(): Promise<Client> {
   await waitForHealth(port)
   const client = new Client({ name: 'genoffice-acceptance', version: '1.0.0' })
+  const token = mcpStatus().token
   // exactly the shape in the mcpServers entry under test
-  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)))
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
+      requestInit: token ? { headers: { Authorization: `Bearer ${token}` } } : undefined,
+    }),
+  )
   return client
 }
 

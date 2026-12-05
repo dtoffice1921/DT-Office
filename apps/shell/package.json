@@ -39,6 +39,7 @@
     "@genoffice/project-store": "*",
     "@genoffice/ui": "*",
     "@genoffice/xlsx-gateway": "*",
+    "@genoffice/zip-gate": "*",
     "@modelcontextprotocol/sdk": "^1.32.1",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",

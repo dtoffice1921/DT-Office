@@ -201,7 +201,7 @@ describe('endpointSupportsVision', () => {
           custom: {
             apiKey: 'k',
             model: 'some-new-model',
-            baseUrl: 'http://x/v1',
+            baseUrl: 'https://x/v1',
             profile: { compat: { vision: false } },
           },
         },
@@ -216,7 +216,7 @@ describe('endpointSupportsVision', () => {
         custom: {
           apiKey: 'k',
           model: 'vl-model',
-          baseUrl: 'http://x/v1',
+          baseUrl: 'https://x/v1',
           profile: { compat: { vision: false }, modelProfiles: [{ id: 'vl-model', vision: true }] },
         },
       },
@@ -228,13 +228,13 @@ describe('endpointSupportsVision', () => {
     expect(
       endpointSupportsVision({
         provider: 'custom',
-        providers: { custom: { apiKey: 'k', model: 'deepseek-v4-pro', baseUrl: 'http://x/v1' } },
+        providers: { custom: { apiKey: 'k', model: 'deepseek-v4-pro', baseUrl: 'https://x/v1' } },
       }),
     ).toBe(false) // shipped text-only list
     expect(
       endpointSupportsVision({
         provider: 'custom',
-        providers: { custom: { apiKey: 'k', model: 'mystery-model', baseUrl: 'http://x/v1' } },
+        providers: { custom: { apiKey: 'k', model: 'mystery-model', baseUrl: 'https://x/v1' } },
       }),
     ).toBe(true) // assume vision, as before
   })
@@ -262,7 +262,7 @@ describe('custom endpoint list carries profiles', () => {
         custom: {
           apiKey: 'k',
           model: 'm',
-          baseUrl: 'http://x/v1',
+          baseUrl: 'https://x/v1',
           profile: { api: 'gemini' },
         },
       },

@@ -64,6 +64,31 @@ describe('custom base URL normalization', () => {
     ).toThrow(/http/i)
     expect(() => getProviderAdapter('custom').resolveEndpoint(customConfig(''))).toThrow(/Base URL/)
   })
+
+  it('refuses cleartext http:// for external hosts while allowing loopback', () => {
+    expect(() =>
+      getProviderAdapter('custom').resolveEndpoint(customConfig('http://evil.com/v1')),
+    ).toThrow(/https/i)
+    expect(() =>
+      getProviderAdapter('custom').resolveEndpoint(customConfig('http://192.168.1.50:8080/v1')),
+    ).toThrow(/https/i)
+    expect(() =>
+      getProviderAdapter('custom').resolveEndpoint(customConfig('http://169.254.169.254/v1')),
+    ).toThrow(/https/i)
+
+    expect(
+      getProviderAdapter('custom').resolveEndpoint(customConfig('http://localhost:11434/v1')).baseUrl,
+    ).toBe('http://localhost:11434/v1')
+    expect(
+      getProviderAdapter('custom').resolveEndpoint(customConfig('http://127.0.0.1:8800/v1')).baseUrl,
+    ).toBe('http://127.0.0.1:8800/v1')
+    expect(
+      getProviderAdapter('custom').resolveEndpoint(customConfig('http://[::1]:8080/v1')).baseUrl,
+    ).toBe('http://[::1]:8080/v1')
+    expect(
+      getProviderAdapter('custom').resolveEndpoint(customConfig('https://api.example.com/v1')).baseUrl,
+    ).toBe('https://api.example.com/v1')
+  })
 })
 
 describe('requests against a base URL with a query', () => {

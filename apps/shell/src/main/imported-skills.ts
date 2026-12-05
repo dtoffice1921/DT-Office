@@ -15,6 +15,7 @@ import {
 import { readFile, readdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import JSZip from 'jszip'
+import { assertZipInflatesWithinLimits } from '@genoffice/zip-gate'
 import { classifySkill, parseSkillFrontmatter } from '@genoffice/agent-core'
 import { getUiLang } from '@genoffice/i18n'
 import type { FoundSkill, RecommendedSkill } from '../shared/found-skill'
@@ -258,9 +259,22 @@ const S_IFLNK = 0o120000
  * place at the end, so a refusal half-way leaves nothing behind.
  */
 export async function importSkillZip(zipPath: string, userDataDir: string): Promise<FoundSkill> {
+  const raw = readFileSync(zipPath)
+  try {
+    await assertZipInflatesWithinLimits(raw, {
+      maxParts: 10000,
+      maxPartBytes: MAX_IMPORT_BYTES,
+      maxTotalBytes: MAX_IMPORT_BYTES,
+    })
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith('zip rejected:')) {
+      throw new Error('the skill is larger than the 10 MB import cap', { cause: err })
+    }
+    throw new Error('the file is not a zip archive', { cause: err })
+  }
   let zip: JSZip
   try {
-    zip = await JSZip.loadAsync(readFileSync(zipPath))
+    zip = await JSZip.loadAsync(raw)
   } catch {
     throw new Error('the file is not a zip archive')
   }
@@ -300,7 +314,11 @@ export async function importSkillZip(zipPath: string, userDataDir: string): Prom
       const bytes = await inflateWithin(f, MAX_IMPORT_BYTES - total)
       total += bytes.length
       const rel = f.name.slice(prefix.length).split('/').join(sep)
-      const target = join(scratch, rel)
+      const target = resolve(scratch, rel)
+      const scratchRoot = resolve(scratch)
+      if (!target.startsWith(scratchRoot + sep)) {
+        throw new Error(`the archive has an unsafe entry name: ${f.name}`)
+      }
       mkdirSync(dirname(target), { recursive: true })
       writeFileSync(target, bytes)
     }

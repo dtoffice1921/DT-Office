@@ -50,16 +50,20 @@ async function freePort(): Promise<number> {
   })
 }
 
-async function startService(): Promise<number> {
+async function startService(): Promise<{ port: number; token: string }> {
   const port = await freePort()
   service = new McpServerService({ port, tools: TOOLS })
   await service.start()
-  return port
+  return { port, token: service.getAuthToken() }
+}
+
+function authInit(token: string): RequestInit {
+  return { headers: { Authorization: `Bearer ${token}` } }
 }
 
 describe('MCP server core', () => {
   it('answers /health on loopback', async () => {
-    const port = await startService()
+    const { port } = await startService()
     const res = await fetch(`http://127.0.0.1:${port}/health`)
     expect(res.status).toBe(200)
     const body = (await res.json()) as { status: string; server: string }
@@ -68,9 +72,11 @@ describe('MCP server core', () => {
   })
 
   it('completes initialize and lists the registered tools', async () => {
-    const port = await startService()
+    const { port, token } = await startService()
     const client = new Client({ name: 'test-client', version: '0.0.0' })
-    const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`))
+    const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
+      requestInit: authInit(token),
+    })
     await client.connect(transport)
 
     const { tools } = await client.listTools()
@@ -80,9 +86,13 @@ describe('MCP server core', () => {
   })
 
   it('runs a tool and returns its JSON result', async () => {
-    const port = await startService()
+    const { port, token } = await startService()
     const client = new Client({ name: 'test-client', version: '0.0.0' })
-    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)))
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
+        requestInit: authInit(token),
+      }),
+    )
 
     const result = await client.callTool({ name: 'echo', arguments: { text: 'hi' } })
     const content = result.content as Array<{ type: string; text?: string }>
@@ -93,9 +103,13 @@ describe('MCP server core', () => {
   })
 
   it('reports a throwing tool as isError without killing the session', async () => {
-    const port = await startService()
+    const { port, token } = await startService()
     const client = new Client({ name: 'test-client', version: '0.0.0' })
-    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)))
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
+        requestInit: authInit(token),
+      }),
+    )
 
     const result = await client.callTool({ name: 'boom', arguments: {} })
     expect(result.isError).toBe(true)
@@ -110,7 +124,7 @@ describe('MCP server core', () => {
   })
 
   it('rejects a foreign Host header', async () => {
-    const port = await startService()
+    const { port } = await startService()
     // fetch/undici refuses to override Host, so go through node:http directly
     const status = await new Promise<number>((resolve, reject) => {
       const req = httpRequest(
@@ -133,7 +147,7 @@ describe('MCP server core', () => {
   })
 
   it('rejects a foreign Origin header', async () => {
-    const port = await startService()
+    const { port } = await startService()
     const res = await fetch(`http://127.0.0.1:${port}/health`, {
       headers: { origin: 'http://evil.example.com' },
     })
@@ -141,9 +155,16 @@ describe('MCP server core', () => {
   })
 
   it('serves the legacy SSE transport (GET /sse + POST /messages)', async () => {
-    const port = await startService()
+    const { port, token } = await startService()
     const client = new Client({ name: 'sse-test', version: '0.0.0' })
-    const transport = new SSEClientTransport(new URL(`http://127.0.0.1:${port}/sse`))
+    const transport = new SSEClientTransport(new URL(`http://127.0.0.1:${port}/sse`), {
+      requestInit: authInit(token),
+      fetch: (input, init) => {
+        const headers = new Headers(init?.headers)
+        headers.set('Authorization', `Bearer ${token}`)
+        return fetch(input, { ...init, headers })
+      },
+    })
     await client.connect(transport)
 
     const { tools } = await client.listTools()
@@ -190,9 +211,14 @@ describe('MCP server core', () => {
     })
     await service.start()
 
+    const token = service.getAuthToken()
     const connect = async (): Promise<Client> => {
       const c = new Client({ name: 'factory-test', version: '0.0.0' })
-      await c.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)))
+      await c.connect(
+        new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
+          requestInit: authInit(token),
+        }),
+      )
       return c
     }
     const text = (r: { content: unknown }): string =>

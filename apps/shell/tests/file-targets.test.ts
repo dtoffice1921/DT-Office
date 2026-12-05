@@ -64,3 +64,16 @@ describe('isMoveSource', () => {
     expect(isMoveSource('', sources)).toBe(false)
   })
 })
+
+describe('HOME_CHANNELS.revealPath guard', () => {
+  it('gates shell.showItemInFolder behind isUserVisibleFile in main index.ts', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const src = readFileSync(join(__dirname, '../src/main/index.ts'), 'utf8')
+    const idx = src.indexOf('HOME_CHANNELS.revealPath')
+    expect(idx).toBeGreaterThan(-1)
+    const snippet = src.slice(idx, idx + 250)
+    expect(snippet).toContain('isUserVisibleFile')
+    expect(snippet).toContain('fileTargetSources()')
+  })
+})

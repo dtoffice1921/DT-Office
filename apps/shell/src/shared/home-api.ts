@@ -123,6 +123,8 @@ export interface McpStatus {
   capabilities: string[]
   /** present when the last start attempt failed (e.g. port in use) */
   error?: string
+  /** Bearer token required on /mcp, /sse, and /messages */
+  token?: string
 }
 
 /** a recent file entry shown on the home screen; type derives from the extension */

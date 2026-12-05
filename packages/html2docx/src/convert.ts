@@ -9,6 +9,22 @@ import { FONT_RULES } from './generate/fonts'
 
 export type ConvertStage = 'load' | 'extract' | 'screenshot' | 'generate'
 
+/** Build an attribute selector for `data-h2d-id` with CSS escaping applied. */
+export function shotSelector(shotId: string): string {
+  const raw = String(shotId)
+  const escaped =
+    typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+      ? CSS.escape(raw)
+      : raw.replace(/[^A-Za-z0-9_-]/g, (ch) => {
+          const code = ch.codePointAt(0)
+          if (code !== undefined && (code <= 0x1f || code === 0x7f)) {
+            return `\\${code.toString(16)} `
+          }
+          return `\\${ch}`
+        })
+  return `[data-h2d-id="${escaped}"]`
+}
+
 export interface ConvertOptions {
   onProgress?: (progress: { stage: ConvertStage; pct: number }) => void
   signal?: AbortSignal
@@ -390,28 +406,25 @@ export async function convertHtmlToDocx(
     throwIfAborted(signal)
     progress('screenshot', Math.round((shotIndex++ / Math.max(1, uniqueShotIds.length)) * 100))
     const shotNode = shotNodes.get(id)
-    const escapedId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-      ? CSS.escape(String(id))
-      : String(id).replace(/[^A-Za-z0-9_-]/g, '\\$&')
-    const selector = `[data-h2d-id="${escapedId}"]`
+    const selector = shotSelector(id)
     try {
       const hasElement = shotNode?.clip ? false : await driver.elementExists(selector)
       if (!hasElement && !shotNode?.clip) continue
       if (shotNode?.unwrap) {
         // Crushed inline label (letters stacked in a too-narrow column):
         // relax to its natural one-line size for the screenshot.
-        await driver.evaluate((shotId: string) => {
-          const target = document.querySelector<HTMLElement>(`[data-h2d-id="${shotId}"]`)
+        await driver.evaluate((sel: string) => {
+          const target = document.querySelector<HTMLElement>(sel)
           if (!target) return
           target.setAttribute('data-h2d-unwrap-style', target.getAttribute('style') || '')
           target.style.whiteSpace = 'nowrap'
           target.style.width = 'max-content'
           target.style.maxWidth = 'none'
-        }, id)
+        }, selector)
       }
       if (shotNode?.isolate) {
-        await driver.evaluate((shotId: string) => {
-          const target = document.querySelector<HTMLElement>(`[data-h2d-id="${shotId}"]`)
+        await driver.evaluate((sel: string) => {
+          const target = document.querySelector<HTMLElement>(sel)
           if (!target) return
           for (const candidate of document.body.querySelectorAll<HTMLElement>('*')) {
             if (candidate === target || candidate.contains(target) || target.contains(candidate)) {
@@ -430,11 +443,11 @@ export async function convertHtmlToDocx(
             scrub.style.background = 'transparent'
             scrub = scrub.parentElement
           }
-        }, id)
+        }, selector)
       }
       if (pageBgShotIds.has(id)) {
-        await driver.evaluate((shotId: string) => {
-          const backdrop = document.querySelector<HTMLElement>(`[data-h2d-id="${shotId}"]`)!
+        await driver.evaluate((sel: string) => {
+          const backdrop = document.querySelector<HTMLElement>(sel)!
           for (const child of document.body.children as HTMLCollectionOf<HTMLElement>) {
             child.setAttribute('data-h2d-old-visibility', child.style.visibility || '')
             child.style.visibility = child === backdrop ? 'visible' : 'hidden'
@@ -447,7 +460,7 @@ export async function convertHtmlToDocx(
             zIndex: '2147483647',
             visibility: 'visible',
           })
-        }, id)
+        }, selector)
       }
       // Badges/ribbons absolutely positioned to overhang their card's box
       // (top: -12px "MOST VALUE" pills) are cut in half by an element
@@ -455,8 +468,8 @@ export async function convertHtmlToDocx(
       // its near overhanging children, and resize the node to match.
       let overhang: ClipRect | null = null
       if (hasElement && shotNode?.type === 'image' && !shotNode.pageComposition && !shotNode.clip) {
-        overhang = await driver.evaluate<ClipRect | null>((shotId: string) => {
-          const target = document.querySelector<HTMLElement>(`[data-h2d-id="${shotId}"]`)
+        overhang = await driver.evaluate<ClipRect | null>((sel: string) => {
+          const target = document.querySelector<HTMLElement>(sel)
           if (!target) return null
           const ts = getComputedStyle(target)
           if (ts.overflow === 'hidden' || ts.overflow === 'clip') return null
@@ -504,7 +517,7 @@ export async function convertHtmlToDocx(
             width: Math.round(box.right - box.left),
             height: Math.round(box.bottom - box.top),
           }
-        }, id)
+        }, selector)
       }
       if (overhang) {
         images[id] = await driver.screenshot({ clip: overhang })
@@ -519,14 +532,14 @@ export async function convertHtmlToDocx(
         // the two origins differ by the overflow width and the capture
         // lands shifted (TOC numbers / line starts cut off). Take an
         // explicit page-coordinate clip instead.
-        const rtlBox = await driver.evaluate<ClipRect | null>((shotId: string) => {
+        const rtlBox = await driver.evaluate<ClipRect | null>((sel: string) => {
           const doc = document.documentElement
           const rtl =
             getComputedStyle(doc).direction === 'rtl' ||
             getComputedStyle(document.body).direction === 'rtl'
           const shift = rtl ? Math.max(0, doc.scrollWidth - doc.clientWidth) : 0
           if (!shift) return null
-          const target = document.querySelector(`[data-h2d-id="${shotId}"]`)
+          const target = document.querySelector(sel)
           if (!target) return null
           const r = target.getBoundingClientRect()
           return {
@@ -535,7 +548,7 @@ export async function convertHtmlToDocx(
             width: Math.round(r.width),
             height: Math.round(r.height),
           }
-        }, id)
+        }, selector)
         const omitBackground = Boolean(shotNode?.isolate)
         const shot = rtlBox
           ? await driver.screenshot({ clip: rtlBox, omitBackground })
@@ -550,12 +563,12 @@ export async function convertHtmlToDocx(
       // remaining restores or leave the page mutated for the next shot.
       if (shotNode?.unwrap) {
         try {
-          await driver.evaluate((shotId: string) => {
-            const target = document.querySelector(`[data-h2d-id="${shotId}"]`)
+          await driver.evaluate((sel: string) => {
+            const target = document.querySelector(sel)
             if (!target) return
             target.setAttribute('style', target.getAttribute('data-h2d-unwrap-style') || '')
             target.removeAttribute('data-h2d-unwrap-style')
-          }, id)
+          }, selector)
         } catch (e) {
           log(
             `[html2docx] restore unwrap ${id} failed: ${e instanceof Error ? e.message : String(e)}`,
@@ -585,8 +598,8 @@ export async function convertHtmlToDocx(
       }
       if (pageBgShotIds.has(id)) {
         try {
-          await driver.evaluate((shotId: string) => {
-            const backdrop = document.querySelector(`[data-h2d-id="${shotId}"]`)
+          await driver.evaluate((sel: string) => {
+            const backdrop = document.querySelector(sel)
             if (backdrop) {
               backdrop.setAttribute('style', backdrop.getAttribute('data-h2d-old-style') || '')
               backdrop.removeAttribute('data-h2d-old-style')
@@ -599,7 +612,7 @@ export async function convertHtmlToDocx(
               child.style.visibility = child.getAttribute('data-h2d-old-visibility') || ''
               child.removeAttribute('data-h2d-old-visibility')
             }
-          }, id)
+          }, selector)
         } catch (e) {
           log(
             `[html2docx] restore pagebg ${id} failed: ${e instanceof Error ? e.message : String(e)}`,

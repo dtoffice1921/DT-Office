@@ -32,7 +32,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { basename, dirname, extname } from 'node:path'
+import { basename, delimiter, dirname, extname } from 'node:path'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import {
@@ -548,6 +548,17 @@ const SLIDES_OUT = app.isPackaged
 const PDF_OUT = app.isPackaged
   ? join(process.resourcesPath, 'modules', 'pdf')
   : join(APPS_ROOT, 'pdf', 'out')
+function cliAllowedRoots(): string {
+  const roots = new Set<string>([
+    resolve(defaultSaveDir()),
+    ...extraFolderRoots().map((r) => resolve(r)),
+    ...readRecentFiles().map((p) => resolve(dirname(p))),
+    ...readStarredFiles().map((p) => resolve(dirname(p))),
+    ...nonStarredFileTargetSources().trackedPaths.map((p) => resolve(dirname(p))),
+  ])
+  return [...roots].join(delimiter)
+}
+
 let cliRunner: ReturnType<typeof createCliRunner> | null = null
 /** the bundled genoffice CLI on the app's own Node runtime (MCP headless tools, Ask AI create_document) */
 function bundledCliRunner(): ReturnType<typeof createCliRunner> {
@@ -556,8 +567,11 @@ function bundledCliRunner(): ReturnType<typeof createCliRunner> {
     entry: app.isPackaged
       ? join(process.resourcesPath, 'cli', 'genoffice.cjs')
       : join(APPS_ROOT, '..', 'packages', 'cli', 'dist', 'genoffice.cjs'),
-    // the sheets engine the app itself runs; the CLI's own lookup only knows the packaged layout and a checkout
-    env: existsSync(SIDECAR_BIN) ? { XLSX_SIDECAR_PATH: SIDECAR_BIN } : {},
+    // Dynamic env ensures GENOFFICE_ALLOWED_ROOTS stays current as user roots/open files change.
+    env: () => ({
+      ...(existsSync(SIDECAR_BIN) ? { XLSX_SIDECAR_PATH: SIDECAR_BIN } : {}),
+      GENOFFICE_ALLOWED_ROOTS: cliAllowedRoots(),
+    }),
   })
   return cliRunner
 }
@@ -5242,7 +5256,9 @@ function registerHomeIpc(): void {
   })
 
   ipcMain.handle(HOME_CHANNELS.revealPath, (_event, path: unknown) => {
-    if (typeof path === 'string' && existsSync(path)) shell.showItemInFolder(path)
+    if (typeof path !== 'string' || !existsSync(path)) return
+    if (!isUserVisibleFile(path, fileTargetSources())) return
+    shell.showItemInFolder(path)
   })
 
   ipcMain.handle(
@@ -7467,6 +7483,7 @@ app.whenReady().then(async () => {
       },
     }),
     logFilePath: join(app.getPath('userData'), 'mcp-log.txt'),
+    tokenFilePath: join(app.getPath('userData'), 'mcp-token'),
   })
   void startMcpFromSettings(currentMcpSettings()).catch((error) => {
     console.error('[mcp] failed to start on boot:', error)

@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { delimiter } from 'node:path'
 
 /**
  * Shell-main half of the MCP → `genoffice` CLI delegation.
@@ -51,6 +52,8 @@ export interface CliRunOptions {
   cwd?: string
   /** per-run environment on top of the runner's (e.g. GENOFFICE_ALLOWED_ROOTS) */
   env?: NodeJS.ProcessEnv
+  /** extra per-call roots appended when GENOFFICE_ALLOWED_ROOTS is enforced (e.g. staged temp dir) */
+  extraAllowedRoots?: readonly string[]
 }
 
 export interface CliRunner {
@@ -63,8 +66,8 @@ export interface CliRunnerPaths {
   executable: string
   /** absolute path to the bundled CLI entry (dist/genoffice.cjs) */
   entry: string
-  /** extra environment (the runner adds ELECTRON_RUN_AS_NODE when needed) */
-  env?: NodeJS.ProcessEnv
+  /** extra environment (the runner adds ELECTRON_RUN_AS_NODE when needed); may be computed dynamically per run */
+  env?: NodeJS.ProcessEnv | (() => NodeJS.ProcessEnv)
 }
 
 function parseJson(stdout: string): CliJsonOk | CliJsonError | undefined {
@@ -93,8 +96,18 @@ export function createCliRunner(paths: CliRunnerPaths): CliRunner {
         ? Math.min(Math.max(1000, Math.floor(options.timeoutMs as number)), 600_000)
         : 120_000
       return new Promise<CliRunOutcome>((resolve) => {
+        const baseEnv = typeof paths.env === 'function' ? paths.env() : paths.env
+        const mergedEnv: NodeJS.ProcessEnv = {
+          ...process.env,
+          ELECTRON_RUN_AS_NODE: '1',
+          ...baseEnv,
+          ...options.env,
+        }
+        if (options.extraAllowedRoots?.length && mergedEnv.GENOFFICE_ALLOWED_ROOTS?.trim()) {
+          mergedEnv.GENOFFICE_ALLOWED_ROOTS = `${mergedEnv.GENOFFICE_ALLOWED_ROOTS}${delimiter}${options.extraAllowedRoots.join(delimiter)}`
+        }
         const child = spawn(paths.executable, [paths.entry, ...args, '--json'], {
-          env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', ...paths.env, ...options.env },
+          env: mergedEnv,
           ...(options.cwd ? { cwd: options.cwd } : {}),
           windowsHide: true,
         })

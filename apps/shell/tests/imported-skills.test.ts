@@ -340,7 +340,7 @@ describe('importSkillZip', () => {
       join(root, 'heavy.zip'),
     )
     await expect(importSkillZip(zip, save)).rejects.toThrow('import cap')
-    expect(readdirSync(join(save, 'skills'))).toEqual([])
+    expect(existsSync(join(save, 'skills')) ? readdirSync(join(save, 'skills')) : []).toEqual([])
     cleanup()
   })
 
@@ -357,6 +357,29 @@ describe('importSkillZip', () => {
     const file = join(root, 'not.zip')
     writeFileSync(file, 'plain text')
     await expect(importSkillZip(file, save)).rejects.toThrow('not a zip')
+    cleanup()
+  })
+
+  it('refuses a zip bomb with lying central-directory declared size via zip-gate', async () => {
+    const { root, save, cleanup } = scaffold()
+    const zip = await zipOf(
+      { 'bomb/SKILL.md': SKILL('bomb', 'docx'), 'bomb/payload.bin': Buffer.alloc(128 * 1024) },
+      join(root, 'bomb-lying.zip'),
+    )
+    const raw = Buffer.from(await import('node:fs').then((fs) => fs.readFileSync(zip)))
+    const entryName = Buffer.from('bomb/payload.bin')
+    for (let i = 0; i + 30 + entryName.length <= raw.length; i += 1) {
+      if (raw.readUInt32LE(i) === 0x04034b50 && raw.subarray(i + 30, i + 30 + entryName.length).equals(entryName)) {
+        raw.writeUInt32LE(16, i + 22)
+      }
+      if (raw.readUInt32LE(i) === 0x02014b50 && raw.subarray(i + 46, i + 46 + entryName.length).equals(entryName)) {
+        raw.writeUInt32LE(16, i + 24)
+      }
+    }
+    const { writeFileSync: wf } = await import('node:fs')
+    wf(zip, raw)
+    await expect(importSkillZip(zip, save)).rejects.toThrow('import cap')
+    expect(existsSync(join(save, 'skills')) ? readdirSync(join(save, 'skills')) : []).toEqual([])
     cleanup()
   })
 })

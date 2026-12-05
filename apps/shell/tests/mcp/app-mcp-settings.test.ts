@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import http from 'node:http'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { applyMcpSettings, configureMcpRuntime, stopMcp } from '../../src/main/mcp/app-mcp'
+import { applyMcpSettings, configureMcpRuntime, mcpStatus, stopMcp } from '../../src/main/mcp/app-mcp'
 import type { McpSettings } from '../../src/main/mcp/app-mcp'
 
 /**
@@ -95,6 +95,7 @@ function post(
       'Content-Type': 'application/json',
       Accept: 'application/json, text/event-stream',
       'Content-Length': Buffer.byteLength(data),
+      ...(mcpStatus().token ? { Authorization: `Bearer ${mcpStatus().token}` } : {}),
     }
     if (sid) headers['Mcp-Session-Id'] = sid
     const req = http.request(

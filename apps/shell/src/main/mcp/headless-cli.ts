@@ -47,7 +47,7 @@ export async function createFileViaCli(
   return withTempDir(async (dir) => {
     const inputPath = await stage(dir, opts.input.name, opts.input.content)
     const args = ['create', '--type', opts.type, '--from', inputPath]
-    return runCreate(runner, args, opts.out, opts.overwrite)
+    return runCreate(runner, args, opts.out, opts.overwrite, { extraAllowedRoots: [dir] })
   })
 }
 
@@ -68,6 +68,7 @@ export async function createPptxViaCli(
       ['create', '--type', 'pptx', '--ops', opsPath],
       opts.out,
       opts.overwrite,
+      { extraAllowedRoots: [dir] },
     )
   })
 }
@@ -77,7 +78,7 @@ async function runCreate(
   baseArgs: string[],
   out: string,
   overwrite: boolean | undefined,
-  runOptions?: { input: string },
+  runOptions?: { input?: string; extraAllowedRoots?: readonly string[] },
 ): Promise<{ outcome: CliRunOutcome; summary: string; outputPath: string }> {
   const args = [...baseArgs, '--out', out, ...(overwrite ? ['--force'] : [])]
   const outcome = await runner.run(args, runOptions)
@@ -153,7 +154,7 @@ export async function mergeTemplateViaCli(
       ...(opts.overwrite ? ['--force'] : []),
       ...(opts.strict ? ['--strict'] : []),
     ]
-    const outcome = await runner.run(args)
+    const outcome = await runner.run(args, { extraAllowedRoots: [dir] })
     if (!outcome.ok || !outcome.json || outcome.json.status !== 'ok') {
       throw new Error(cliErrorMessage(outcome))
     }

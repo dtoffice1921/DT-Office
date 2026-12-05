@@ -8,6 +8,7 @@
 
 import JSZip from 'jszip'
 import type { JSZipObject } from 'jszip'
+import { assertZipInflatesWithinLimits } from '@genoffice/zip-gate'
 import { attr, descendants, parseXml, type XNode } from './xml'
 
 /** one part may inflate to at most this many bytes */
@@ -112,6 +113,11 @@ export async function loadHwpxPackage(bytes: Uint8Array): Promise<HwpxPackage> {
   if (isHwpBinary(bytes)) throw new HwpConvertError('hwp-binary')
   let zip: JSZip
   try {
+    await assertZipInflatesWithinLimits(bytes, {
+      maxParts: 10000,
+      maxPartBytes: MAX_HWPX_PART_BYTES,
+      maxTotalBytes: MAX_HWPX_TOTAL_BYTES,
+    })
     zip = await JSZip.loadAsync(bytes)
   } catch {
     throw new HwpConvertError('unreadable')

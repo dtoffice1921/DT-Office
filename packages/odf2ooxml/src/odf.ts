@@ -9,6 +9,7 @@
 
 import JSZip from 'jszip'
 import type { JSZipObject } from 'jszip'
+import { assertZipInflatesWithinLimits } from '@genoffice/zip-gate'
 import { XNode, firstChild, nodeChildren, nodeName, parseOdfXml } from './xml'
 
 /** why a conversion gave up; the app maps every code to a message */
@@ -98,6 +99,18 @@ export interface OdfPackage {
 }
 
 export async function loadOdfPackage(bytes: Uint8Array): Promise<OdfPackage | null> {
+  try {
+    await assertZipInflatesWithinLimits(bytes, {
+      maxParts: 10000,
+      maxPartBytes: MAX_ODF_PART_BYTES,
+      maxTotalBytes: 256 * 1024 * 1024,
+    })
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith('zip rejected:')) {
+      throw new OdfConvertError('unreadable')
+    }
+    return null
+  }
   let zip: JSZip
   try {
     zip = await JSZip.loadAsync(bytes)

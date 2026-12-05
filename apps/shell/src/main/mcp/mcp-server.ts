@@ -1,10 +1,11 @@
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { Socket } from 'node:net'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import type { ZodRawShape } from 'zod'
+import { verifyBearerToken } from './mcp-auth'
 
 /**
  * Local MCP server for GenOffice.
@@ -41,6 +42,8 @@ export interface McpServerOptions {
   logger?: (message: string) => void
   /** reported to clients in the initialize handshake; defaults to the app version when wired */
   version?: string
+  /** Bearer token required on MCP/SSE routes; a random 256-bit token is generated if omitted */
+  authToken?: string
   /** EADDRINUSE retry tuning (exposed so tests do not wait out the backoff) */
   maxListenAttempts?: number
   listenRetryDelayMs?: number
@@ -57,6 +60,7 @@ export class McpServerService {
   private readonly version: string
   private readonly maxListenAttempts: number
   private readonly listenRetryDelayMs: number
+  private readonly authToken: string
   private httpServer?: Server
   private port: number
   private running = false
@@ -78,6 +82,14 @@ export class McpServerService {
     this.version = options.version ?? '0.1.0'
     this.maxListenAttempts = options.maxListenAttempts ?? 5
     this.listenRetryDelayMs = options.listenRetryDelayMs ?? LISTEN_RETRY_DELAY_MS
+    this.authToken =
+      options.authToken && options.authToken.length > 0
+        ? options.authToken
+        : randomBytes(32).toString('hex')
+  }
+
+  getAuthToken(): string {
+    return this.authToken
   }
 
   isRunning(): boolean {
@@ -126,6 +138,11 @@ export class McpServerService {
 
   // ── request handling ──────────────────────────────────────────────────────
 
+  /** Dispatch one HTTP request through host, origin, and Bearer auth guards. */
+  async handleHttpRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    await this.route(req, res)
+  }
+
   private handleRequest = (req: IncomingMessage, res: ServerResponse): void => {
     void this.route(req, res).catch((error) => {
       this.logger(`[mcp] unhandled request error: ${String(error)}`)
@@ -139,8 +156,7 @@ export class McpServerService {
 
   private async route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${this.port}`)
-    // DNS-rebinding defense: the server has no auth, so only loopback host
-    // headers are accepted. Requests without an Origin (curl, local CLI) pass.
+    // DNS-rebinding defense + Bearer token auth on MCP/SSE routes.
     if (!this.checkHost(req, res) || !this.checkOrigin(req, res)) return
 
     if (url.pathname === '/health' && req.method === 'GET') {
@@ -151,6 +167,8 @@ export class McpServerService {
         port: this.port,
       })
     }
+
+    if (!this.checkAuth(req, res)) return
 
     if (url.pathname === '/mcp') return this.handleStreamable(req, res)
 
@@ -364,6 +382,14 @@ export class McpServerService {
     }
     this.logger(`[mcp] rejected invalid Origin header: ${origin}`)
     this.json(res, 403, { error: 'Invalid origin' })
+    return false
+  }
+
+  private checkAuth(req: IncomingMessage, res: ServerResponse): boolean {
+    if (verifyBearerToken(req.headers.authorization, this.authToken)) return true
+    this.logger('[mcp] rejected unauthorized request')
+    res.setHeader('WWW-Authenticate', 'Bearer')
+    this.json(res, 401, { error: 'Unauthorized' })
     return false
   }
 

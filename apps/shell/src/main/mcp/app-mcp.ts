@@ -1,4 +1,6 @@
+import { randomBytes } from 'node:crypto'
 import { McpServerService, DEFAULT_MCP_PORT, type McpToolDefinition } from './mcp-server'
+import { loadOrCreateMcpToken } from './mcp-auth'
 import { McpLogger } from './mcp-logger'
 import type { CliRunner } from './cli-runner'
 import { createDocumentTools, documentDriver, type DocsControl } from './tools/document-tools'
@@ -51,6 +53,8 @@ export interface McpRuntimeDeps {
   resolveTarget?: TargetResolver
   /** where the MCP log file lives (userData); logging is unavailable without it */
   logFilePath?: string
+  /** where the `0600` MCP Bearer token file lives (userData); falls back to an in-memory random token in tests */
+  tokenFilePath?: string
 }
 
 export interface McpSettings {
@@ -71,11 +75,15 @@ export interface McpStatus {
   url: string | null
   /** capability families the current build exposes (settings pane rows) */
   capabilities: string[]
+  /** Bearer token required to connect to /mcp, /sse, /messages */
+  token?: string
 }
 
 let deps: McpRuntimeDeps | null = null
 let service: McpServerService | null = null
 let logger: McpLogger | null = null
+let authToken: string | null = null
+let authTokenPath: string | null = null
 let currentSettings: McpSettings = {
   enabled: false,
   port: DEFAULT_MCP_PORT,
@@ -86,6 +94,20 @@ let currentSettings: McpSettings = {
 export function configureMcpRuntime(runtimeDeps: McpRuntimeDeps): void {
   deps = runtimeDeps
   logger = runtimeDeps.logFilePath ? new McpLogger(runtimeDeps.logFilePath) : null
+  const nextTokenPath = runtimeDeps.tokenFilePath ?? null
+  if (nextTokenPath !== authTokenPath || !authToken) {
+    authTokenPath = nextTokenPath
+    authToken = nextTokenPath ? loadOrCreateMcpToken(nextTokenPath) : randomBytes(32).toString('hex')
+  }
+}
+
+function currentAuthToken(): string {
+  if (!authToken) {
+    authToken = deps?.tokenFilePath
+      ? loadOrCreateMcpToken(deps.tokenFilePath)
+      : randomBytes(32).toString('hex')
+  }
+  return authToken
 }
 
 /** drops a line into the log ring + file when logging is on; no-op otherwise */
@@ -195,6 +217,7 @@ function ensureService(): McpServerService {
       toolsFactory: buildTools,
       logger: mcpLogger,
       version: deps.version,
+      authToken: currentAuthToken(),
     })
   }
   return service
@@ -261,6 +284,7 @@ export function mcpStatus(): McpStatus {
       // visible (read-only until the pdf editor is driven)
       'pdf',
     ],
+    token: service?.getAuthToken() ?? currentAuthToken(),
   }
 }
 

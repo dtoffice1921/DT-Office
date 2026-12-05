@@ -397,7 +397,11 @@
       ) {
         continue;
       }
-      const element = document.querySelector(`[data-h2d-id="${node.shotId}"]`);
+      const escapedShotId =
+        typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+          ? CSS.escape(String(node.shotId))
+          : String(node.shotId).replace(/[^A-Za-z0-9_-]/g, '\\$&');
+      const element = document.querySelector(`[data-h2d-id="${escapedShotId}"]`);
       if (!element) continue;
       const rect = element.getBoundingClientRect();
       if (

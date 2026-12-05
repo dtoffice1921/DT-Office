@@ -24,7 +24,10 @@
  *   }
  */
 
+const fs = require('node:fs')
 const http = require('node:http')
+const os = require('node:os')
+const path = require('node:path')
 const readline = require('node:readline')
 
 const DEFAULT_PORT = 3093
@@ -33,11 +36,58 @@ const DEFAULT_HOST = '127.0.0.1'
 function parseArgs(argv) {
   let port = Number(process.env.GENOFFICE_MCP_PORT) || DEFAULT_PORT
   let host = process.env.GENOFFICE_MCP_HOST || DEFAULT_HOST
+  let token = process.env.GENOFFICE_MCP_TOKEN || ''
+  let tokenFile = process.env.GENOFFICE_MCP_TOKEN_FILE || ''
   for (let i = 2; i < argv.length; i++) {
     if (argv[i] === '--port' && argv[i + 1]) port = parseInt(argv[++i], 10)
     else if (argv[i] === '--host' && argv[i + 1]) host = argv[++i]
+    else if (argv[i] === '--token' && argv[i + 1]) token = argv[++i]
+    else if (argv[i] === '--token-file' && argv[i + 1]) tokenFile = argv[++i]
   }
-  return { port, host }
+  return { port, host, token, tokenFile }
+}
+
+function candidateTokenFiles() {
+  const dirs = []
+  if (process.env.GENOFFICE_USER_DATA) dirs.push(process.env.GENOFFICE_USER_DATA)
+  const home = process.env.HOME || os.homedir()
+  const base =
+    process.platform === 'darwin'
+      ? path.join(home, 'Library', 'Application Support')
+      : process.platform === 'win32'
+        ? process.env.APPDATA || path.join(home, 'AppData', 'Roaming')
+        : process.env.XDG_CONFIG_HOME || path.join(home, '.config')
+  for (const name of [
+    'DT Office',
+    'DT Office-Dev',
+    'DT Office Dev',
+    'GenOffice',
+    'GenOffice-Dev',
+    'GenOffice Dev',
+    '@genoffice/shell',
+  ]) {
+    dirs.push(path.join(base, name))
+  }
+  return dirs.map((d) => path.join(d, 'mcp-token'))
+}
+
+function resolveAuthToken() {
+  if (config.token) return config.token
+  const candidates = config.tokenFile ? [config.tokenFile] : candidateTokenFiles()
+  for (const file of candidates) {
+    try {
+      const value = fs.readFileSync(file, 'utf8').trim()
+      if (value) return value
+    } catch {
+      // try next candidate
+    }
+  }
+  return ''
+}
+
+function authHeaders() {
+  const token = resolveAuthToken()
+  return token ? { Authorization: `Bearer ${token}` } : {}
 }
 
 const config = parseArgs(process.argv)
@@ -77,7 +127,11 @@ function httpRequest(method, path, body) {
         port: url.port,
         path: url.pathname + url.search,
         method,
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          ...authHeaders(),
+        },
       },
       (res) => {
         let data = ''
@@ -107,7 +161,7 @@ function connectSSE() {
     let sessionTimeout
 
     log(`connecting to ${url.href}`)
-    const req = http.get(url.href, (res) => {
+    const req = http.get(url.href, { headers: authHeaders() }, (res) => {
       if (res.statusCode !== 200) {
         res.resume()
         settled = true

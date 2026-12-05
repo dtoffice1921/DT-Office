@@ -1,6 +1,6 @@
 import dotenv from 'dotenv'
 import { existsSync, appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
-import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { homedir } from 'node:os'
 const docHome = homedir()
 const isPackagedBuild = Boolean(
@@ -3710,6 +3710,49 @@ export function uniquePathIn(dir: string, fileName: string): string {
   return candidate
 }
 
+const WINDOWS_RESERVED_DOC_NAME_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
+
+/**
+ * Sanitize an untrusted `defaultName` passed to `docs:save-new` so it cannot
+ * escape `defaultSaveDir()` via separators / `..` or use control characters
+ * or Windows reserved device names.
+ */
+export function sanitizeNewDocFileName(defaultName: unknown): string {
+  const raw = typeof defaultName === 'string' ? defaultName : ''
+  if (!raw || raw.endsWith('/') || raw.endsWith('\\')) return 'Untitled.docx'
+  // Normalize backslashes before basename so Windows-style traversal is stripped on POSIX too.
+  const base = basename(raw.replace(/\\/g, '/')).trim()
+  if (!base || base === '.' || base === '..') return 'Untitled.docx'
+  const cleaned = base
+    // eslint-disable-next-line no-control-regex -- intentionally stripping control characters
+    .replace(/[\u0000-\u001f\u007f]/g, '_')
+    .replace(/[<>:"/\\|?*]/g, '_')
+    .replace(/\.\.+/g, '_')
+    .trim()
+    .replace(/^\.+/, '')
+    .replace(/[\s.]+$/, '')
+  const stem = (cleaned.split('.')[0] ?? '').trim()
+  if (!cleaned || cleaned === '.' || cleaned === '..' || WINDOWS_RESERVED_DOC_NAME_RE.test(stem)) {
+    return 'Untitled.docx'
+  }
+  return cleaned.length > 200 ? cleaned.slice(0, 200).replace(/[\s.]+$/, '') || 'Untitled.docx' : cleaned
+}
+
+/**
+ * Resolve a non-colliding file path strictly inside `dir` for a newly created
+ * document. Throws if the resolved target escapes `dir`.
+ */
+export function safeNewDocPathIn(dir: string, defaultName: unknown): string {
+  const root = resolve(dir)
+  const fileName = sanitizeNewDocFileName(defaultName)
+  const candidate = resolve(uniquePathIn(root, fileName))
+  const rel = relative(root, candidate)
+  if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+    throw new Error(`Refusing to save outside target directory: ${candidate}`)
+  }
+  return candidate
+}
+
 /**
  * An encrypted file the window holds no password for does not become a
  * document yet: loadDocx hands back a password marker with no side effects and
@@ -5705,7 +5748,7 @@ export function registerDocsIpc(): void {
       // a discarded draft in an orphaned renderer must not silently persist
       // itself to the default folder after the user chose Don't Save
       if (tornDownWcIds.has(event.sender.id)) return { ok: false }
-      const filePath = uniquePathIn(defaultSaveDir(), defaultName)
+      const filePath = safeNewDocPathIn(defaultSaveDir(), defaultName)
       const passwordState = snapshotDocPassword(event.sender.id, null)
       const { bytes: plain, hashes } = await materializeLazyDocx(
         Buffer.from(data),

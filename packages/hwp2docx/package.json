@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@genoffice/docx-engine": "*",
+    "@genoffice/zip-gate": "*",
     "@rhwp/core": "0.8.7",
     "fast-xml-parser": "^5.3.4",
     "jszip": "^3.10.1"

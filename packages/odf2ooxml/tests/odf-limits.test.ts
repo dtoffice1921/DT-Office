@@ -129,4 +129,16 @@ describe('oversized zip entries', () => {
   it('refuses the same archive on the presentation route', async () => {
     await expect(convertOdpToPptx(await buildOdp(true))).rejects.toThrow(OdfConvertError)
   })
+
+  it('rejects a lying small entry before JSZip inflates it', async () => {
+    const zip = new JSZip()
+    zip.file(
+      'content.xml',
+      `<?xml version="1.0" encoding="UTF-8"?><office:document-content ${NAMESPACES} office:version="1.2"><office:body><office:text>${PARAGRAPH}</office:text></office:body></office:document-content>`,
+    )
+    zip.file('Pictures/bomb.bin', new Uint8Array(64 * 1024))
+    const archive = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
+    const lying = forgeDeclaredSize(archive, 'Pictures/bomb.bin', 16)
+    await expect(convertOdtToDocx(lying)).rejects.toThrow(OdfConvertError)
+  })
 })

@@ -17,6 +17,11 @@
  * Embedded credentials are refused outright: they would end up in request logs
  * and error messages, and the api key field is the supported place for them.
  */
+function isLoopbackHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase()
+  return lower === 'localhost' || lower === '127.0.0.1' || lower === '[::1]' || lower === '::1'
+}
+
 export function normalizeBaseUrl(raw: string | undefined, fallback: string): string {
   const candidate = (raw ?? fallback).trim()
   if (candidate === '' || candidate.length > 2048) {
@@ -30,6 +35,9 @@ export function normalizeBaseUrl(raw: string | undefined, fallback: string): str
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error('Base URL must use http or https')
+  }
+  if (parsed.protocol === 'http:' && !isLoopbackHost(parsed.hostname)) {
+    throw new Error('Base URL must use https for remote hosts (http is only allowed for localhost)')
   }
   if (parsed.username || parsed.password) {
     throw new Error('Base URL must not embed credentials; put the key in the API key field')

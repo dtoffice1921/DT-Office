@@ -12,9 +12,16 @@ import type { TFunc } from './locale'
  * mcp.json snippet a client needs to reach the local server. Named apart from
  * the stdio `genoffice` entry (part A) so both can live in one config file.
  */
-export function mcpConfigExample(port: string): string {
+export function mcpConfigExample(port: string, token?: string): string {
   return JSON.stringify(
-    { mcpServers: { 'genoffice-editor': { url: `http://127.0.0.1:${port}/mcp` } } },
+    {
+      mcpServers: {
+        'genoffice-editor': {
+          url: `http://127.0.0.1:${port}/mcp`,
+          ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
+        },
+      },
+    },
     null,
     2,
   )
@@ -72,6 +79,7 @@ export function McpServerSection({ t }: { t: TFunc }) {
   const [saving, setSaving] = useState(false)
   const [background, setBackground] = useState(false)
   const [logging, setLogging] = useState(false)
+  const [token, setToken] = useState<string | undefined>(undefined)
   const [logs, setLogs] = useState<string[]>([])
   const logViewRef = useRef<HTMLPreElement | null>(null)
 
@@ -82,6 +90,7 @@ export function McpServerSection({ t }: { t: TFunc }) {
     savedPort.current = String(s.port)
     setBackground(s.background)
     setLogging(s.logging)
+    setToken(s.token)
     setError(s.error ?? '')
   }
 
@@ -218,9 +227,9 @@ export function McpServerSection({ t }: { t: TFunc }) {
             <div className="set-field-label">{t('setMcpConfig')}</div>
             <div className="set-field-desc">{t('setMcpConfigDesc')}</div>
           </div>
-          <CopyTextButton t={t} text={mcpConfigExample(port)} />
+          <CopyTextButton t={t} text={mcpConfigExample(port, token)} />
         </div>
-        <pre className="set-code">{mcpConfigExample(port)}</pre>
+        <pre className="set-code">{mcpConfigExample(port, token)}</pre>
       </div>
 
       <details className="set-intg-details set-mcp-advanced">

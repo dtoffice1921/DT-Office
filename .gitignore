@@ -7,6 +7,7 @@ release/
 .refs/
 .env
 .env.*
+!.env.example
 electron-builder.env
 ~$*
 
@@ -40,4 +41,7 @@ __pycache__/
 
 # One-off verification tests kept while chasing a fix; promote to a real test
 # file (or delete) instead of committing them under this name.
+# Native Rust build cache (previously only in local .git/info/exclude)
+apps/sheets/native/xlsx-engine/target/
+
 _scratch-*

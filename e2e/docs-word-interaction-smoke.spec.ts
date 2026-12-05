@@ -435,9 +435,9 @@ test.describe.serial('docs Word interaction smoke', () => {
   })
 
   test('5 font and size boxes: type-ahead, Esc, stepping past 72, mixed selection', async () => {
-    const fontBox = editor.locator('input.rb-font-family')
-    const sizeBox = editor.locator('input.rb-font-size')
-    const menu = editor.locator('.rb-font-family-menu')
+    const fontBox = editor.locator('.rb-font-group input.rb-font-family')
+    const sizeBox = editor.locator('.rb-font-group input.rb-font-size')
+    const menu = editor.locator('.rb-font-group .rb-font-family-menu')
     await selectText(editor, 'alpha')
     const shownFont = await fontBox.inputValue()
     const shownSize = await sizeBox.inputValue()

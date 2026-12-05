@@ -44,9 +44,9 @@ test.describe('docs font and size combos', () => {
       await editorPage.keyboard.type('combo text', { delay: 10 })
       await editorPage.keyboard.press('ControlOrMeta+a')
 
-      const fontBox = editorPage.locator('input.rb-font-family')
-      const sizeBox = editorPage.locator('input.rb-font-size')
-      const menu = editorPage.locator('.rb-font-family-menu')
+      const fontBox = editorPage.locator('.rb-font-group input.rb-font-family')
+      const sizeBox = editorPage.locator('.rb-font-group input.rb-font-size')
+      const menu = editorPage.locator('.rb-font-group .rb-font-family-menu')
       const shownFont = await fontBox.inputValue()
       const shownSize = await sizeBox.inputValue()
       expect(shownFont).not.toBe('')

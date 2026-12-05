@@ -79,8 +79,10 @@ test.describe('docs measurement unit preference', () => {
         await expect(dialog).toBeHidden()
       }
 
-      await page.locator('.ribbon-tab', { hasText: /^View$/ }).click()
-      await page.getByRole('button', { name: 'Ruler', exact: true }).click()
+      if (!(await page.locator('.ruler').isVisible())) {
+        await page.locator('.ribbon-tab', { hasText: /^View$/ }).click()
+        await page.getByRole('button', { name: 'Ruler', exact: true }).click()
+      }
       await expect(page.locator('.ruler')).toBeVisible()
 
       // inches: numbered from the left margin, one label per inch on both sides

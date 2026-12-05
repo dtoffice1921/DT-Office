@@ -5,9 +5,9 @@ import { homedir } from 'node:os'
 const sheetHome = homedir()
 const isPackagedBuild = Boolean(
   process.resourcesPath &&
-    !process.defaultApp &&
-    !process.env.VITEST &&
-    existsSync(join(process.resourcesPath, 'app.asar')),
+  !process.defaultApp &&
+  !process.env.VITEST &&
+  existsSync(join(process.resourcesPath, 'app.asar')),
 )
 const envCandidates = isPackagedBuild
   ? [join(sheetHome, 'Library', 'Application Support', 'DT Office', '.env')]
@@ -4509,11 +4509,12 @@ export function registerSheetsAiIpc(): void {
     if (!config || (provider !== 'codex' && !config.apiKey)) {
       return {
         ok: false,
-        error: provider === 'gemini'
-          ? 'Vui lòng cấu hình GEMINI_API_KEY trong tệp .env'
-          : provider === 'genspark'
-            ? tm('errGskNotLoggedIn')
-            : tm('errNoApiKey', { provider }),
+        error:
+          provider === 'gemini'
+            ? 'Vui lòng cấu hình GEMINI_API_KEY trong tệp .env'
+            : provider === 'genspark'
+              ? tm('errGskNotLoggedIn')
+              : tm('errNoApiKey', { provider }),
       }
     }
     if (provider !== 'codex' && !config.model) return { ok: false, error: tm('errNoModel') }
@@ -4581,11 +4582,12 @@ export function registerSheetsAiIpc(): void {
       send({
         requestId,
         type: 'error',
-        error: provider === 'gemini'
-          ? 'Vui lòng cấu hình GEMINI_API_KEY trong tệp .env'
-          : provider === 'genspark'
-            ? tm('errGskNotLoggedIn')
-            : tm('errNoApiKey', { provider }),
+        error:
+          provider === 'gemini'
+            ? 'Vui lòng cấu hình GEMINI_API_KEY trong tệp .env'
+            : provider === 'genspark'
+              ? tm('errGskNotLoggedIn')
+              : tm('errNoApiKey', { provider }),
       })
       return
     }
@@ -5131,6 +5133,7 @@ async function writeWorkbookTo(
   const plainTargetPath = encryptedSaveTempDir
     ? join(encryptedSaveTempDir, 'workbook.xlsx')
     : targetPath
+  await mkdir(dirname(targetPath), { recursive: true })
   let mutation: Awaited<ReturnType<typeof saveWorkbookViaSidecar>>
   try {
     mutation = await saveWorkbookViaSidecar({

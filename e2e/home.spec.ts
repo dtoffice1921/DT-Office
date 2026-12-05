@@ -7,8 +7,8 @@ test.describe('home screen', () => {
     const { page } = launched
     try {
       await expect(page.locator('.home-hero')).toBeVisible()
-      // six AI quick-create cards plus the "Open file" browse card
-      await expect(page.locator('.quick-card')).toHaveCount(7)
+      // six AI quick-create cards, the Pdf2w conversion card, plus the "Open file" browse card
+      await expect(page.locator('.quick-card')).toHaveCount(8)
       await expect(page.locator('.quick-card').first()).toContainText('AI Docs')
       await expect(page.locator('.quick-card').nth(1)).toContainText('AI Sheets')
       await expect(page.locator('.quick-card').nth(2)).toContainText('AI Slides')

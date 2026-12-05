@@ -93,6 +93,7 @@ test.describe('docs table ribbon (Word layout)', () => {
         'Merge',
         'Cell Size',
         'Alignment',
+        'Table Alignment',
         'Data',
       ])
 

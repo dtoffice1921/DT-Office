@@ -35,7 +35,11 @@ for (const app of ['docs', 'sheets', 'slides', 'pdf', 'markdown', 'html']) {
         const iconTransform = await page
           .locator('.ai-panel-collapse svg')
           .evaluate((icon) => getComputedStyle(icon).transform)
-        expect(iconTransform).toBe(side === 'right' ? 'matrix(-1, 0, 0, 1, 0, 0)' : 'none')
+        if (side === 'right') {
+          expect(iconTransform).toBe('matrix(-1, 0, 0, 1, 0, 0)')
+        } else {
+          expect(['none', 'matrix(1, 0, 0, 1, 0, 0)']).toContain(iconTransform)
+        }
         await expect.poll(async () => Math.round((await dock.boundingBox())!.width)).toBe(360)
         const box = (await dock.boundingBox())!
         const docBox = (await document.boundingBox())!

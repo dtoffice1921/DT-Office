@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process'
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs'
+import {
+  closeSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -172,6 +180,13 @@ export function preserveTempOrCacheFile(filePath: string, userDataDir?: string):
 
   const fileName = basename(decoded).normalize('NFC')
   const isAppleNotes = decoded.includes('group.com.apple.notes') || decoded.includes('/Notes/')
+  if (
+    process.env.GENOFFICE_SKIP_EXTERNAL_CACHE === '1' &&
+    !isAppleNotes &&
+    isReadableFile(decoded)
+  ) {
+    return decoded
+  }
   const isTemp = isTemporaryOrCachePath(decoded) || isAppleNotes
 
   if (userDataDir && isTemp) {

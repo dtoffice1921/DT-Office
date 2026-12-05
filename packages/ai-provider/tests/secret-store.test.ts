@@ -13,11 +13,14 @@ import {
   encryptAiSettingsSecrets,
   encryptSecret,
   getRegisteredSecretCipher,
+  getResolvedAiSettingsFromFile,
   isEncryptedSecret,
   migrateLegacyPlaintextSecrets,
   prepareAiSettingsForSave,
   prepareKeyRecordForSave,
+  readDecryptedAiSettingsFile,
   registerSecretCipher,
+  saveSanitizedAiSettingsToFile,
   setSafeStorageForTests,
   tryDecryptSecret,
   type SafeStorageLike,
@@ -493,5 +496,76 @@ describe('secret-store', () => {
     expect(savedKeys.openrouter).toBe(oldKeyBlob)
     expect(decryptSecret(savedKeys.openai)).toBe('sk-fs')
     expect(decryptSecret(savedKeys.tavily)).toBe('tv-new')
+  })
+
+  it('keeps unreadable enc:v1 key on disk intact when standalone getResolvedAiSettingsFromFile + saveSanitizedAiSettingsToFile saves another setting', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'genoffice-standalone-settings-'))
+    const filePath = join(dir, 'ai-settings.json')
+    const unreadableBlob = `${ENCRYPTED_SECRET_PREFIX}${Buffer.from('OTHER_SIGNER:secret').toString('base64')}`
+
+    const currentCipher: SecretCipher = {
+      isAvailable: () => true,
+      encryptString: (p) => Buffer.from(`CUR:${p}`, 'utf8'),
+      decryptString: (b) => {
+        const s = b.toString('utf8')
+        if (!s.startsWith('CUR:')) throw new Error('SECRET_DECRYPT_FAILED')
+        return s.slice(4)
+      },
+    }
+    registerSecretCipher(currentCipher)
+
+    writeFileSync(
+      filePath,
+      JSON.stringify({
+        provider: 'gemini',
+        maxOutputTokens: 4096,
+        providers: {
+          gemini: { apiKey: unreadableBlob, model: 'gemini-3.5-flash' },
+        },
+      }),
+      { mode: 0o600 },
+    )
+
+    try {
+      const readReport = readDecryptedAiSettingsFile(filePath)
+      expect(readReport.failedSlots).toEqual(['providers.gemini'])
+
+      // Simulate standalone UI reading settings (unreadable key becomes empty string in UI)
+      const resolved = getResolvedAiSettingsFromFile(filePath)
+      expect(resolved.providers.gemini.apiKey).toBe('')
+
+      // User changes an unrelated field (maxOutputTokens) and saves through standalone handler helper
+      const saveRes = saveSanitizedAiSettingsToFile(filePath, {
+        ...resolved,
+        maxOutputTokens: 16384,
+      })
+      expect(saveRes.ok).toBe(true)
+
+      const persisted = JSON.parse(readFileSync(filePath, 'utf8')) as {
+        maxOutputTokens: number
+        providers: { gemini: { apiKey: string; model: string } }
+      }
+      expect(persisted.maxOutputTokens).toBe(16384)
+      expect(persisted.providers.gemini.apiKey).toBe(unreadableBlob)
+      if (process.platform !== 'win32') {
+        expect(statSync(filePath).mode & 0o777).toBe(0o600)
+      }
+
+      // Now user explicitly enters a replacement key
+      const replaced = saveSanitizedAiSettingsToFile(filePath, {
+        ...resolved,
+        providers: {
+          ...resolved.providers,
+          gemini: { ...resolved.providers.gemini, apiKey: 'AIza-new-key' },
+        },
+      })
+      expect(replaced.ok).toBe(true)
+      const encryptedAfter = JSON.parse(readFileSync(filePath, 'utf8')).providers.gemini.apiKey as string
+      expect(encryptedAfter.startsWith(ENCRYPTED_SECRET_PREFIX)).toBe(true)
+      expect(encryptedAfter).not.toBe(unreadableBlob)
+      expect(decryptSecret(encryptedAfter)).toBe('AIza-new-key')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

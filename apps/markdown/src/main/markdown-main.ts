@@ -12,9 +12,14 @@ import {
   protocol,
   safeStorage,
   shell,
+  webContents,
 } from 'electron'
 import type { WebContents } from 'electron'
-import { registerSecretCipher } from '@genoffice/ai-provider'
+import {
+  getResolvedAiSettingsFromFile,
+  registerSecretCipher,
+  saveSanitizedAiSettingsToFile,
+} from '@genoffice/ai-provider'
 import {
   MAX_REMOTE_IMAGE_BYTES,
   configuredDefaultSaveDir,
@@ -59,7 +64,7 @@ import {
 } from './asset-lifecycle'
 import { createMarkdownConversionSession, writeMarkdownConversion } from './conversion-lifecycle'
 import { normalizeMarkdownTheme, type MarkdownTheme } from '../shared/markdown-theme'
-import { MARKDOWN_CHANNELS, MAX_PASTED_IMAGE_BYTES } from '../shared/ipc'
+import { AI_CHANNELS, MARKDOWN_CHANNELS, MAX_PASTED_IMAGE_BYTES } from '../shared/ipc'
 import type {
   ImageHostConfig,
   WikiBacklink,
@@ -1445,6 +1450,25 @@ export async function exportMarkdownPdfHeadless(
   }
 }
 
+let standaloneAiSettingsIpcRegistered = false
+
+function registerMarkdownStandaloneAiSettingsIpc(): void {
+  if (standaloneAiSettingsIpcRegistered) return
+  standaloneAiSettingsIpcRegistered = true
+  const settingsPath = () => join(app.getPath('userData'), 'ai-settings.json')
+  ipcMain.handle(AI_CHANNELS.getSettings, () => getResolvedAiSettingsFromFile(settingsPath()))
+  ipcMain.handle(AI_CHANNELS.setSettings, (_event, settings: unknown) => {
+    const saved = saveSanitizedAiSettingsToFile(settingsPath(), settings)
+    if (!saved.ok) {
+      console.warn('[markdown-ai] rejected invalid ai:set-settings payload')
+      return
+    }
+    for (const wc of webContents.getAllWebContents()) {
+      if (!wc.isDestroyed()) wc.send(AI_CHANNELS.settingsChanged)
+    }
+  })
+}
+
 export function createMarkdownView(openPath?: string | null): WebContentsView {
   registerMarkdownIpc()
   const view = new WebContentsView({
@@ -1478,6 +1502,7 @@ export function startMarkdownStandalone(): void {
     })
     installRendererProtocol({ markdown: join(__dirname, '../renderer') })
     registerMarkdownIpc()
+    registerMarkdownStandaloneAiSettingsIpc()
     const win = new BrowserWindow({
       width: 1200,
       height: 850,

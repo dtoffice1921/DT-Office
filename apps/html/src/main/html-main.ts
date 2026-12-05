@@ -26,7 +26,11 @@ import {
   webFrameMain,
 } from 'electron'
 import type { WebContents } from 'electron'
-import { registerSecretCipher } from '@genoffice/ai-provider'
+import {
+  getResolvedAiSettingsFromFile,
+  registerSecretCipher,
+  saveSanitizedAiSettingsToFile,
+} from '@genoffice/ai-provider'
 import {
   buildStrictPrintCsp,
   configuredDefaultSaveDir,
@@ -91,7 +95,7 @@ import {
   registerPrivilegedSchemes,
   registerPreviewProtocol,
 } from './preview-protocol'
-import { ATTACHMENT_IMAGE_EXTS, HTML_CHANNELS } from '../shared/ipc'
+import { AI_CHANNELS, ATTACHMENT_IMAGE_EXTS, HTML_CHANNELS } from '../shared/ipc'
 import { stripUnsafeSnapshotMarkup } from '../shared/snapshot-sanitize'
 import type {
   AttachmentAddResult,
@@ -2173,6 +2177,25 @@ export async function exportHtmlHeadless(
   }
 }
 
+let standaloneAiSettingsIpcRegistered = false
+
+function registerHtmlStandaloneAiSettingsIpc(): void {
+  if (standaloneAiSettingsIpcRegistered) return
+  standaloneAiSettingsIpcRegistered = true
+  const settingsPath = () => join(app.getPath('userData'), 'ai-settings.json')
+  ipcMain.handle(AI_CHANNELS.getSettings, () => getResolvedAiSettingsFromFile(settingsPath()))
+  ipcMain.handle(AI_CHANNELS.setSettings, (_event, settings: unknown) => {
+    const saved = saveSanitizedAiSettingsToFile(settingsPath(), settings)
+    if (!saved.ok) {
+      console.warn('[html-ai] rejected invalid ai:set-settings payload')
+      return
+    }
+    for (const wc of webContents.getAllWebContents()) {
+      if (!wc.isDestroyed()) wc.send(AI_CHANNELS.settingsChanged)
+    }
+  })
+}
+
 export function createHtmlView(openPath?: string | null): WebContentsView {
   registerHtmlIpc()
   const view = new WebContentsView({
@@ -2208,6 +2231,7 @@ export function startHtmlStandalone(): void {
     registerHtmlIpc()
     // shell mode leaves the shared ai:* search channels to docs-main registerAiIpc
     registerHtmlAiSearchIpc()
+    registerHtmlStandaloneAiSettingsIpc()
     const win = new BrowserWindow({
       width: 1200,
       height: 850,

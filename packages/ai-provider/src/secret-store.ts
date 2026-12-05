@@ -1,6 +1,10 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
+import { sanitizeAiSettings } from './ai-settings-guard'
+import { activeProvider, defaultAiSettings, resolveAiSettings } from './providers'
+import type { AiSettings, LegacyAiSettings } from './types'
+
 export const ENCRYPTED_SECRET_PREFIX = 'enc:v1:'
 
 /** Host-provided cipher (e.g. Electron safeStorage) registered once after app.whenReady(). */
@@ -738,6 +742,94 @@ export function hardenSettingsFilePermissions(filePath: string): void {
   try {
     if (existsSync(filePath)) chmodSync(filePath, 0o600)
   } catch {}
+}
+
+/**
+ * Safely read JSON object from `filePath` and decrypt secrets while returning
+ * any unreadable encrypted slot paths.
+ */
+export function readDecryptedAiSettingsFile(
+  filePath: string,
+  storage: SafeStorageLike | SecretCipher | null = registeredCipher,
+): { raw: Record<string, unknown>; decrypted: Record<string, unknown>; failedSlots: string[] } {
+  let raw: Record<string, unknown> = {}
+  if (existsSync(filePath)) {
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(filePath, 'utf8'))
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        raw = parsed as Record<string, unknown>
+      }
+    } catch {
+      raw = {}
+    }
+  }
+  const report = decryptAiSettingsSecretsWithReport(raw, storage)
+  return { raw, decrypted: report.value, failedSlots: report.failedSlots }
+}
+
+/**
+ * Persist sanitized AI settings to `filePath` with 0600 permissions while
+ * preserving any undecryptable `enc:v1:...` secrets already on disk.
+ */
+export function writeProtectedAiSettingsFile<T>(
+  filePath: string,
+  sanitizedSettings: T,
+  storage: SafeStorageLike | SecretCipher | null = registeredCipher,
+): T {
+  const { raw } = readDecryptedAiSettingsFile(filePath, storage)
+  const toWrite = prepareAiSettingsForSave(sanitizedSettings, raw, storage)
+  writeRestrictedJsonAtomic(filePath, toWrite)
+  hardenSettingsFilePermissions(filePath)
+  return toWrite
+}
+
+/**
+ * Read, decrypt, normalize, and resolve `ai-settings.json` from `filePath`.
+ * Shared by standalone apps so `ai:get-settings` behaves identically to shell/docs.
+ */
+export function getResolvedAiSettingsFromFile(
+  filePath: string,
+  storage: SafeStorageLike | SecretCipher | null = registeredCipher,
+): AiSettings {
+  const cipher = normalizeCipher(storage)
+  const { raw, decrypted, failedSlots } = readDecryptedAiSettingsFile(filePath, cipher)
+  const stored = decrypted as Partial<AiSettings> & LegacyAiSettings
+  if (
+    (stored.provider ?? 'genspark') === 'genspark' &&
+    stored.gskToolsEnabled === false &&
+    failedSlots.length === 0
+  ) {
+    stored.gskToolsEnabled = true
+    writeRestrictedJsonAtomic(
+      filePath,
+      prepareAiSettingsForSave({ ...raw, gskToolsEnabled: true }, raw, cipher),
+    )
+    hardenSettingsFilePermissions(filePath)
+  }
+  const settings = resolveAiSettings(stored, defaultAiSettings())
+  settings.provider = activeProvider(settings)
+  return settings
+}
+
+/**
+ * Schema-validate `rawInput` and persist encrypted AI settings to `filePath`,
+ * preserving any undecryptable `enc:v1:...` entries already stored on disk.
+ */
+export function saveSanitizedAiSettingsToFile(
+  filePath: string,
+  rawInput: unknown,
+  storage: SafeStorageLike | SecretCipher | null = registeredCipher,
+): { ok: true; settings: AiSettings } | { ok: false } {
+  const sanitized = sanitizeAiSettings(rawInput)
+  if (!sanitized) return { ok: false }
+  if (sanitized.providers?.gemini?.apiKey?.trim()) {
+    process.env.GEMINI_API_KEY = sanitized.providers.gemini.apiKey.trim()
+  }
+  if (sanitized.providers?.gemini?.model?.trim()) {
+    process.env.GEMINI_MODEL = sanitized.providers.gemini.model.trim()
+  }
+  writeProtectedAiSettingsFile(filePath, sanitized, storage)
+  return { ok: true, settings: sanitized }
 }
 
 export function defaultUserConfigRoots(homeDir: string, platform = process.platform): {

@@ -2597,6 +2597,9 @@ export async function createSheetsWindow(
   const client = sidecar ?? new XlsxSidecarClient(resolveSidecarPath())
   sidecar = client
   client.start()
+  registerSheetsIpc()
+  if (options.includeAiHandlers ?? true) registerSheetsAiIpc()
+  if (options.includeAiHandlers ?? true) registerProjectIpc()
   const window = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -2615,9 +2618,6 @@ export async function createSheetsWindow(
     },
   })
   mainWindow = window
-  registerSheetsIpc()
-  if (options.includeAiHandlers ?? true) registerSheetsAiIpc()
-  if (options.includeAiHandlers ?? true) registerProjectIpc()
   registerSheetsSession(window.webContents, client)
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', (event) => event.preventDefault())
@@ -2727,6 +2727,8 @@ export function createSheetsView(
   const client = sidecar ?? new XlsxSidecarClient(resolveSidecarPath())
   sidecar = client
   client.start()
+  registerSheetsIpc()
+  if (options.includeAiHandlers ?? true) registerSheetsAiIpc()
   const view = new WebContentsView({
     webPreferences: {
       preload: runtime.preloadPath,
@@ -2736,8 +2738,6 @@ export function createSheetsView(
       backgroundThrottling: false,
     },
   })
-  registerSheetsIpc()
-  if (options.includeAiHandlers ?? true) registerSheetsAiIpc()
   registerSheetsSession(view.webContents, client)
   view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   view.webContents.on('will-navigate', (event) => event.preventDefault())
@@ -5854,6 +5854,9 @@ export function startSheetsStandalone(): void {
     app.setAccessibilitySupportEnabled(true)
     installApplicationMenu()
     startCaptureServer()
+    registerSheetsIpc()
+    registerSheetsAiIpc()
+    registerProjectIpc()
     return createSheetsWindow()
   })
   app.on('window-all-closed', () => {

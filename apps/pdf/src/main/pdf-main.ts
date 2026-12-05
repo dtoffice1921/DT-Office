@@ -12,9 +12,13 @@ import {
 import { randomUUID } from 'node:crypto'
 import { open, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
-import { BrowserWindow, WebContentsView, app, dialog, ipcMain, safeStorage, shell } from 'electron'
+import { BrowserWindow, WebContentsView, app, dialog, ipcMain, safeStorage, shell, webContents } from 'electron'
 import type { WebContents } from 'electron'
-import { registerSecretCipher } from '@genoffice/ai-provider'
+import {
+  getResolvedAiSettingsFromFile,
+  registerSecretCipher,
+  saveSanitizedAiSettingsToFile,
+} from '@genoffice/ai-provider'
 import {
   buildPrintableHtml,
   configuredAuthorName,
@@ -31,7 +35,7 @@ import {
 } from '@genoffice/electron-utils'
 import { createI18n, getUiLang } from '@genoffice/i18n'
 import { generateImageTool, documentMediaRoots } from '@genoffice/ai-search'
-import { PDF_CHANNELS, PDF_READ_CHUNK_BYTES } from '../shared/ipc'
+import { AI_CHANNELS, PDF_CHANNELS, PDF_READ_CHUNK_BYTES } from '../shared/ipc'
 import { printJobOptions, printOutcome, resolveCupsDuplexJob } from '@genoffice/electron-utils/print-job'
 import { listSystemPrinters } from '@genoffice/electron-utils/print-printers'
 import {
@@ -2376,6 +2380,25 @@ function grantAndTrack(wc: WebContents, openPath?: string | null): void {
   })
 }
 
+let standaloneAiSettingsIpcRegistered = false
+
+function registerPdfStandaloneAiSettingsIpc(): void {
+  if (standaloneAiSettingsIpcRegistered) return
+  standaloneAiSettingsIpcRegistered = true
+  const settingsPath = () => join(app.getPath('userData'), 'ai-settings.json')
+  ipcMain.handle(AI_CHANNELS.getSettings, () => getResolvedAiSettingsFromFile(settingsPath()))
+  ipcMain.handle(AI_CHANNELS.setSettings, (_event, settings: unknown) => {
+    const saved = saveSanitizedAiSettingsToFile(settingsPath(), settings)
+    if (!saved.ok) {
+      console.warn('[pdf-ai] rejected invalid ai:set-settings payload')
+      return
+    }
+    for (const wc of webContents.getAllWebContents()) {
+      if (!wc.isDestroyed()) wc.send(AI_CHANNELS.settingsChanged)
+    }
+  })
+}
+
 export function createPdfView(openPath?: string | null): WebContentsView {
   registerPdfIpc()
   const view = new WebContentsView({
@@ -2410,6 +2433,7 @@ export function startPdfStandalone(): void {
     })
     installRendererProtocol({ pdf: join(__dirname, '../renderer') })
     registerPdfIpc()
+    registerPdfStandaloneAiSettingsIpc()
     const win = new BrowserWindow({
       width: 1200,
       height: 850,

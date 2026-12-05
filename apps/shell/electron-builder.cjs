@@ -30,7 +30,7 @@
 // inside a vm sandbox (the packaging tests) that has no Buffer global.
 const { Buffer } = require('node:buffer')
 const { execFileSync } = require('node:child_process')
-const { closeSync, existsSync, openSync, readFileSync, readSync, rmSync } = require('node:fs')
+const { closeSync, existsSync, openSync, readFileSync, readSync, renameSync, rmSync } = require('node:fs')
 const { join } = require('node:path')
 
 function normalizeHttpsBaseUrl(name, value) {
@@ -917,7 +917,56 @@ const config = {
   dmg: {
     sign: true,
   },
+  // Dual-arch universal branch leaves target binary fat for both x64 and arm64.
+  // Arm64-only builds thin the packaged copy inside appOutDir so dead x86_64
+  // slices (~10.5 MiB) never ship in mac-arm64 installers, then ad-hoc sign and verify.
+  afterPack: async (context) => {
+    thinMacSidecarIfArm64Only(context)
+  },
   afterAllArtifactBuild: 'build/notarize-dmg.js',
+}
+
+function thinMacSidecarIfArm64Only(context) {
+  if (context.electronPlatformName !== 'darwin' || includeMacX64) return
+  const appName = context?.packager?.appInfo?.productFilename ?? config.productName
+  const packedSidecar = join(
+    context.appOutDir,
+    `${appName}.app`,
+    'Contents',
+    'Resources',
+    'native',
+    'xlsx-sidecar',
+  )
+  if (!existsSync(packedSidecar)) return
+  const archs = execFileSync('lipo', ['-archs', packedSidecar], { encoding: 'utf8' })
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+  if (archs.length <= 1) {
+    if (archs.length === 1 && archs[0] !== 'arm64') {
+      throw new Error(
+        `mac-arm64 package shipped unexpected xlsx-sidecar arch: [${archs.join(', ')}]`,
+      )
+    }
+    return
+  }
+  if (!archs.includes('arm64')) {
+    throw new Error(`xlsx-sidecar is [${archs.join(', ')}] and cannot be thinned to arm64`)
+  }
+  const thinnedTmp = `${packedSidecar}.arm64`
+  try {
+    execFileSync('lipo', ['-thin', 'arm64', packedSidecar, '-output', thinnedTmp], {
+      stdio: 'inherit',
+    })
+    renameSync(thinnedTmp, packedSidecar)
+  } catch (err) {
+    rmSync(thinnedTmp, { force: true })
+    throw err
+  }
+  // Thinning changes Mach-O headers/slices and invalidates prior ad-hoc signatures;
+  // re-sign ad-hoc + verify immediately (Developer ID signing still overrides later).
+  execFileSync('codesign', ['--force', '--sign', '-', packedSidecar], { stdio: 'inherit' })
+  execFileSync('codesign', ['--verify', '--strict', packedSidecar], { stdio: 'inherit' })
 }
 
 // Windows code signing: if GENOFFICE_WIN_SIGN_MODE is explicitly requested, fail

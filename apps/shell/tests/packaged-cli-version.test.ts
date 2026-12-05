@@ -33,12 +33,19 @@ function elfHeader(machine: number): Buffer {
  * CLI bundle: `rebuiltWith` is the version the fake rebuild bakes in, so the hook
  * sees exactly what a real GENOFFICE_APP_VERSION rebuild would leave behind.
  */
+interface ExecCall {
+  file: string
+  args: string[]
+}
+
 function loadConfig(opts: {
   baked: string
   extraMetadataVersion?: string
   rebuildApplies?: boolean
   /** e_machine the fake linux sidecar reports (defaults to x86_64). */
   sidecarMachine?: number
+  /** Architecture list `lipo -archs` returns for packed darwin sidecar. */
+  sidecarArchs?: string
   /** Extra env for the packaged config, e.g. GENOFFICE_LINUX_ARM64=1. */
   env?: Record<string, string>
   /** Whether the fake linux sidecar exists at all (false → missing source). */
@@ -46,11 +53,20 @@ function loadConfig(opts: {
 }): {
   config: {
     beforePack: (context: { electronPlatformName: string }) => Promise<void>
+    afterPack: (context: {
+      electronPlatformName: string
+      appOutDir: string
+      packager?: { appInfo?: { productFilename?: string } }
+    }) => Promise<void>
+    extraMetadata?: { version?: string }
+    extraResources: Array<{ from: string; to: string }>
     linux?: { target?: Array<{ target: string; arch: string[] }> }
   }
   rebuilds: Rebuild[]
+  execCalls: ExecCall[]
 } {
   const rebuilds: Rebuild[] = []
+  const execCalls: ExecCall[] = []
   let baked = opts.baked
   const configModule = { exports: {} as Record<string, unknown> }
   runInNewContext(readFileSync(resolve(shellRoot, 'electron-builder.cjs'), 'utf8'), {
@@ -66,9 +82,15 @@ function loadConfig(opts: {
       if (id === './package.json') return shellPackage
       if (id === 'node:child_process') {
         return {
-          execFileSync: (_file: string, args: string[], runOpts: { env?: NodeJS.ProcessEnv }) => {
-            rebuilds.push({ script: args[0], appVersion: runOpts.env?.GENOFFICE_APP_VERSION })
-            if (opts.rebuildApplies !== false) baked = runOpts.env?.GENOFFICE_APP_VERSION ?? baked
+          execFileSync: (file: string, args: string[], runOpts: { env?: NodeJS.ProcessEnv }) => {
+            execCalls.push({ file, args })
+            if (file === 'lipo' && args[0] === '-archs') {
+              return opts.sidecarArchs ?? 'x86_64 arm64\n'
+            }
+            if (file === 'node' || String(args[0] ?? '').endsWith('build.mjs')) {
+              rebuilds.push({ script: args[0], appVersion: runOpts.env?.GENOFFICE_APP_VERSION })
+              if (opts.rebuildApplies !== false) baked = runOpts.env?.GENOFFICE_APP_VERSION ?? baked
+            }
             return Buffer.from('')
           },
         }
@@ -76,6 +98,7 @@ function loadConfig(opts: {
       if (id === 'node:fs') {
         return {
           ...require(id),
+          renameSync: () => undefined,
           existsSync: (path: string) =>
             String(path).endsWith('xlsx-sidecar') || String(path).endsWith('xlsx-sidecar.exe')
               ? opts.sidecarExists !== false
@@ -108,13 +131,19 @@ function loadConfig(opts: {
   })
   const config = configModule.exports as {
     beforePack: (context: { electronPlatformName: string }) => Promise<void>
+    afterPack: (context: {
+      electronPlatformName: string
+      appOutDir: string
+      packager?: { appInfo?: { productFilename?: string } }
+    }) => Promise<void>
     extraMetadata?: { version?: string }
+    extraResources: Array<{ from: string; to: string }>
     linux?: { target?: Array<{ target: string; arch: string[] }> }
   }
   if (opts.extraMetadataVersion) {
     config.extraMetadata = { ...(config.extraMetadata ?? {}), version: opts.extraMetadataVersion }
   }
-  return { config, rebuilds }
+  return { config, rebuilds, execCalls }
 }
 
 describe('packaged CLI version agreement', () => {
@@ -242,5 +271,63 @@ describe('linux sidecar architecture guard', () => {
     await expect(config.beforePack({ electronPlatformName: 'darwin' })).rejects.toThrow(
       /darwin extraResources source missing:.*xlsx-sidecar/,
     )
+  })
+
+  it('thins fat xlsx-sidecar to arm64 and re-signs ad-hoc on arm64-only darwin builds (leaving universal builds untouched)', async () => {
+    const { config, execCalls } = loadConfig({
+      baked: shellPackage.version,
+      sidecarArchs: 'x86_64 arm64',
+    })
+    await config.afterPack({
+      electronPlatformName: 'darwin',
+      appOutDir: '/tmp/mac-arm64',
+      packager: { appInfo: { productFilename: 'DT Office' } },
+    })
+    expect(execCalls).toEqual([
+      {
+        file: 'lipo',
+        args: ['-archs', '/tmp/mac-arm64/DT Office.app/Contents/Resources/native/xlsx-sidecar'],
+      },
+      {
+        file: 'lipo',
+        args: [
+          '-thin',
+          'arm64',
+          '/tmp/mac-arm64/DT Office.app/Contents/Resources/native/xlsx-sidecar',
+          '-output',
+          '/tmp/mac-arm64/DT Office.app/Contents/Resources/native/xlsx-sidecar.arm64',
+        ],
+      },
+      {
+        file: 'codesign',
+        args: [
+          '--force',
+          '--sign',
+          '-',
+          '/tmp/mac-arm64/DT Office.app/Contents/Resources/native/xlsx-sidecar',
+        ],
+      },
+      {
+        file: 'codesign',
+        args: [
+          '--verify',
+          '--strict',
+          '/tmp/mac-arm64/DT Office.app/Contents/Resources/native/xlsx-sidecar',
+        ],
+      },
+    ])
+
+    // Universal mac builds (GENOFFICE_MAC_X64=1) must NOT run lipo -thin
+    const universal = loadConfig({
+      baked: shellPackage.version,
+      sidecarArchs: 'x86_64 arm64',
+      env: { GENOFFICE_MAC_X64: '1' },
+    })
+    await universal.config.afterPack({
+      electronPlatformName: 'darwin',
+      appOutDir: '/tmp/mac-universal',
+      packager: { appInfo: { productFilename: 'DT Office' } },
+    })
+    expect(universal.execCalls).toEqual([])
   })
 })

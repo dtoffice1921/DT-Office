@@ -2,8 +2,23 @@ import { normalizeCustomProfile } from './custom-profile'
 import { resolveCustomEndpoints } from './custom-endpoints'
 import { defaultAiMediaSettings, resolveAiMediaSettings } from './media'
 import { defaultAiSearchSettings, resolveAiSearchSettings } from './search-settings'
-import { getGeminiApiKey } from './geminiService'
 import type { AiProviderId, AiProviderMeta, AiSettings, LegacyAiSettings } from './types'
+
+// Registered by Node-only runtime modules (geminiService.ts) so browser
+// renderer bundles never pull Node fs/secret-store code through @genoffice/ai-provider/browser.
+let fallbackGeminiKeyResolver: ((explicitKey?: string) => string) | null = null
+
+export function registerFallbackGeminiKeyResolver(
+  resolver: ((explicitKey?: string) => string) | null,
+): void {
+  fallbackGeminiKeyResolver = resolver
+}
+
+export function resolveFallbackGeminiKey(explicitKey?: string): string {
+  if (fallbackGeminiKeyResolver) return fallbackGeminiKeyResolver(explicitKey)
+  if (explicitKey !== undefined) return explicitKey.trim()
+  return typeof process !== 'undefined' ? (process.env.GEMINI_API_KEY ?? '').trim() : ''
+}
 
 /**
  * Genspark server-side LLM proxy endpoints. All three protocols share the
@@ -755,7 +770,7 @@ export function resolveAiSettings(stored: unknown, defaults: AiSettings): AiSett
   )
   if (mergedProviders.gemini) {
     if (!mergedProviders.gemini.apiKey) {
-      mergedProviders.gemini.apiKey = getGeminiApiKey()
+      mergedProviders.gemini.apiKey = resolveFallbackGeminiKey()
     }
     if ((!mergedProviders.gemini.model || mergedProviders.gemini.model === 'gemini-2.5-flash') && process.env.GEMINI_MODEL) {
       mergedProviders.gemini.model = process.env.GEMINI_MODEL

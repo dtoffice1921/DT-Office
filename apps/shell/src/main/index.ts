@@ -48,6 +48,7 @@ import {
   ipcMain,
   nativeImage,
   nativeTheme,
+  safeStorage,
   screen,
   session,
   shell,
@@ -171,6 +172,7 @@ import {
   encryptKeyRecord,
   hardenSettingsFilePermissions,
   migrateLegacyPlaintextSecrets,
+  registerSecretCipher,
 } from '@genoffice/ai-provider'
 import {
   genofficeLogout,
@@ -7286,6 +7288,11 @@ async function runHeadlessExportEntry(
 
 app.whenReady().then(async () => {
   installSessionPermissionGuard(session.defaultSession, { isDev: !app.isPackaged })
+  registerSecretCipher({
+    isAvailable: () => safeStorage.isEncryptionAvailable(),
+    encryptString: (plain) => safeStorage.encryptString(plain),
+    decryptString: (buf) => safeStorage.decryptString(buf),
+  })
   if (!process.env.VITEST) {
     const cfgRoots = defaultUserConfigRoots(home)
     migrateLegacyPlaintextSecrets({

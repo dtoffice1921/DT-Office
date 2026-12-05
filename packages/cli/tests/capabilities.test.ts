@@ -142,4 +142,36 @@ describe('genoffice capabilities', () => {
     expect(r.json().detail.search).toEqual({ available: true, via: 'parallel' })
     expect(r.json().detail.image_search).toEqual({ available: false, via: null })
   })
+
+  it('surfaces a clear encrypted-key message with SECRET_CIPHER_UNREGISTERED when CLI runs standalone against enc:v1 keys', async () => {
+    const dir = tempDir()
+    const settings = settingsFile(dir, {
+      provider: 'gemini',
+      providers: {
+        gemini: { apiKey: 'enc:v1:AAAA', model: 'gemini-3.8-flash' },
+      },
+      search: {
+        provider: 'serper',
+        providers: { serper: { apiKey: 'enc:v1:BBBB' } },
+      },
+    })
+    const cap = await run(['capabilities', '--json'], {
+      env: { ...process.env, GENOFFICE_AI_SETTINGS: settings, GENOFFICE_APP_BIN: '' },
+    })
+    expect(cap.code).toBe(0)
+    expect(cap.json().summary).toContain('SECRET_CIPHER_UNREGISTERED')
+    expect(cap.json().summary).toContain(
+      'khóa API được mã hóa bởi DT Office; hãy đặt biến môi trường GEMINI_API_KEY hoặc chạy qua DT Office',
+    )
+    expect(cap.json().detail.encrypted_keys_code).toBe('SECRET_CIPHER_UNREGISTERED')
+
+    const srch = await run(['search', 'hello', '--json'], {
+      env: { ...process.env, GENOFFICE_AI_SETTINGS: settings },
+    })
+    expect(srch.code).toBe(4)
+    expect(srch.json().message).toContain('SECRET_CIPHER_UNREGISTERED')
+    expect(srch.json().message).toContain(
+      'khóa API được mã hóa bởi DT Office; hãy đặt biến môi trường GEMINI_API_KEY hoặc chạy qua DT Office',
+    )
+  })
 })

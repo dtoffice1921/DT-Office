@@ -70,6 +70,7 @@ import {
   ipcMain,
   Menu,
   net,
+  safeStorage,
   screen,
   session as electronSession,
   shell,
@@ -137,6 +138,7 @@ import {
   encryptAiSettingsSecrets,
   getGeminiApiKey,
   hardenSettingsFilePermissions,
+  registerSecretCipher,
   maxOutputTokensOf,
   resolveAiSettings,
   setAiUserAgent,
@@ -5839,6 +5841,11 @@ export function startSheetsStandalone(): void {
   }
   void applyMainProcessProxy()
   app.whenReady().then(() => {
+    registerSecretCipher({
+      isAvailable: () => safeStorage.isEncryptionAvailable(),
+      encryptString: (plain) => safeStorage.encryptString(plain),
+      decryptString: (buf) => safeStorage.decryptString(buf),
+    })
     installRendererProtocol({ sheets: join(__dirname, '../renderer') })
     setUiLang(normalizeLang(process.env.GENOFFICE_LANG ?? app.getLocale()))
     app.setAccessibilitySupportEnabled(true)

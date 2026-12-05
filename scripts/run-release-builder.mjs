@@ -65,6 +65,7 @@ if (publishing && (buildingMac || buildingWin)) {
     process.exit(1)
   }
   env.GENOFFICE_REQUIRE_UPDATE_SIG = '1'
+  env.GENOFFICE_RELEASE_PUBLISH = '1'
 }
 
 if (publishing) {

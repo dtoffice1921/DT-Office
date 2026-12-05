@@ -3,35 +3,86 @@ import { dirname, join } from 'node:path'
 
 export const ENCRYPTED_SECRET_PREFIX = 'enc:v1:'
 
+/** Host-provided cipher (e.g. Electron safeStorage) registered once after app.whenReady(). */
+export interface SecretCipher {
+  isAvailable(): boolean
+  encryptString(plainText: string): Buffer
+  decryptString(encrypted: Buffer): string
+}
+
 export interface SafeStorageLike {
   isEncryptionAvailable(): boolean
   encryptString(plainText: string): Buffer
   decryptString(encrypted: Buffer): string
 }
 
-let testSafeStorageOverride: SafeStorageLike | null | undefined
+export type SecretDecryptErrorCode =
+  | 'SECRET_CIPHER_UNREGISTERED'
+  | 'SECRET_CIPHER_UNAVAILABLE'
+  | 'SECRET_DECRYPT_FAILED'
+  | 'SECRET_INVALID_RESULT'
+
+export class SecretCipherError extends Error {
+  readonly code: SecretDecryptErrorCode
+
+  constructor(code: SecretDecryptErrorCode, message: string, options?: { cause?: unknown }) {
+    super(message, options)
+    this.name = 'SecretCipherError'
+    this.code = code
+  }
+}
+
+export interface DecryptSecretResult {
+  ok: boolean
+  value: string
+  encrypted: boolean
+  code?: SecretDecryptErrorCode
+  error?: SecretCipherError
+}
+
+export const CLI_ENCRYPTED_KEY_HINT =
+  'khóa API được mã hóa bởi DT Office; hãy đặt biến môi trường GEMINI_API_KEY hoặc chạy qua DT Office'
+
+let registeredCipher: SafeStorageLike | null = null
 let warnedFallback = false
 
-export function setSafeStorageForTests(storage: SafeStorageLike | null | undefined): void {
-  testSafeStorageOverride = storage
+function normalizeCipher(
+  cipher: SecretCipher | SafeStorageLike | null | undefined,
+): SafeStorageLike | null {
+  if (!cipher) return null
+  if ('isAvailable' in cipher && typeof cipher.isAvailable === 'function') {
+    return {
+      isEncryptionAvailable: () => {
+        try {
+          return Boolean(cipher.isAvailable())
+        } catch {
+          return false
+        }
+      },
+      encryptString: (plainText: string) => cipher.encryptString(plainText),
+      decryptString: (encrypted: Buffer) => cipher.decryptString(encrypted),
+    }
+  }
+  if ('isEncryptionAvailable' in cipher && typeof cipher.isEncryptionAvailable === 'function') {
+    return cipher
+  }
+  return null
+}
+
+/** Register the process-wide secret cipher backend (pass null to clear). */
+export function registerSecretCipher(cipher: SecretCipher | SafeStorageLike | null): void {
+  registeredCipher = normalizeCipher(cipher)
   warnedFallback = false
 }
 
-export function resolveElectronSafeStorage(): SafeStorageLike | null {
-  if (testSafeStorageOverride !== undefined) return testSafeStorageOverride
-  if (typeof process === 'undefined' || !process.versions?.electron) return null
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const electron = require('electron') as {
-      app?: { isReady?: () => boolean }
-      safeStorage?: SafeStorageLike
-    }
-    // Never touch Electron safeStorage before app.whenReady()
-    if (electron?.app?.isReady && !electron.app.isReady()) return null
-    return electron?.safeStorage ?? null
-  } catch {
-    return null
-  }
+export function setSafeStorageForTests(
+  storage: SafeStorageLike | SecretCipher | null | undefined,
+): void {
+  registerSecretCipher(storage ?? null)
+}
+
+export function getRegisteredSecretCipher(): SafeStorageLike | null {
+  return registeredCipher
 }
 
 export function isEncryptedSecret(value: unknown): value is string {
@@ -40,37 +91,105 @@ export function isEncryptedSecret(value: unknown): value is string {
 
 export function encryptSecret(
   plaintext: string,
-  storage: SafeStorageLike | null = resolveElectronSafeStorage(),
+  storage: SafeStorageLike | SecretCipher | null = registeredCipher,
 ): string {
   if (!plaintext) return ''
   if (isEncryptedSecret(plaintext)) return plaintext
-  if (storage?.isEncryptionAvailable()) {
+  const cipher = normalizeCipher(storage)
+  if (cipher?.isEncryptionAvailable()) {
     try {
-      return `${ENCRYPTED_SECRET_PREFIX}${storage.encryptString(plaintext).toString('base64')}`
+      const encrypted = cipher.encryptString(plaintext)
+      if (Buffer.isBuffer(encrypted) && encrypted.length > 0) {
+        return `${ENCRYPTED_SECRET_PREFIX}${encrypted.toString('base64')}`
+      }
     } catch {
       /* fall through to fallback */
     }
   }
-  if (!warnedFallback && typeof process !== 'undefined' && process.versions?.electron) {
+  if (!warnedFallback && cipher !== null) {
     warnedFallback = true
-    console.warn('[secret-store] electron.safeStorage unavailable; using restricted 0600 fallback')
+    console.warn('[secret-store] secret cipher unavailable; using restricted 0600 fallback')
   }
   return plaintext
 }
 
-export function decryptSecret(
+/**
+ * Decrypt a stored secret string without throwing, returning an explicit error
+ * code (`SECRET_CIPHER_UNREGISTERED`, `SECRET_CIPHER_UNAVAILABLE`,
+ * `SECRET_DECRYPT_FAILED`, or `SECRET_INVALID_RESULT`) when an `enc:v1:...`
+ * payload cannot be decrypted.
+ */
+export function tryDecryptSecret(
   stored: unknown,
-  storage: SafeStorageLike | null = resolveElectronSafeStorage(),
-): string {
-  if (typeof stored !== 'string' || !stored) return ''
-  if (!isEncryptedSecret(stored)) return stored
-  if (!storage?.isEncryptionAvailable()) return ''
+  storage: SafeStorageLike | SecretCipher | null = registeredCipher,
+): DecryptSecretResult {
+  if (typeof stored !== 'string' || !stored) {
+    return { ok: true, value: '', encrypted: false }
+  }
+  if (!isEncryptedSecret(stored)) {
+    return { ok: true, value: stored, encrypted: false }
+  }
+  const cipher = normalizeCipher(storage)
+  if (!cipher) {
+    return {
+      ok: false,
+      value: '',
+      encrypted: true,
+      code: 'SECRET_CIPHER_UNREGISTERED',
+      error: new SecretCipherError(
+        'SECRET_CIPHER_UNREGISTERED',
+        `[SECRET_CIPHER_UNREGISTERED] ${CLI_ENCRYPTED_KEY_HINT}`,
+      ),
+    }
+  }
+  if (!cipher.isEncryptionAvailable()) {
+    return {
+      ok: false,
+      value: '',
+      encrypted: true,
+      code: 'SECRET_CIPHER_UNAVAILABLE',
+      error: new SecretCipherError(
+        'SECRET_CIPHER_UNAVAILABLE',
+        `[SECRET_CIPHER_UNAVAILABLE] ${CLI_ENCRYPTED_KEY_HINT}`,
+      ),
+    }
+  }
   try {
     const buf = Buffer.from(stored.slice(ENCRYPTED_SECRET_PREFIX.length), 'base64')
-    return storage.decryptString(buf)
-  } catch {
-    return ''
+    const decrypted = cipher.decryptString(buf)
+    if (typeof decrypted !== 'string' || decrypted.length === 0) {
+      return {
+        ok: false,
+        value: '',
+        encrypted: true,
+        code: 'SECRET_INVALID_RESULT',
+        error: new SecretCipherError(
+          'SECRET_INVALID_RESULT',
+          'Secret cipher returned an empty or non-string value.',
+        ),
+      }
+    }
+    return { ok: true, value: decrypted, encrypted: true }
+  } catch (err) {
+    return {
+      ok: false,
+      value: '',
+      encrypted: true,
+      code: 'SECRET_DECRYPT_FAILED',
+      error: new SecretCipherError(
+        'SECRET_DECRYPT_FAILED',
+        `Secret cipher failed to decrypt value: ${err instanceof Error ? err.message : String(err)}`,
+        { cause: err },
+      ),
+    }
   }
+}
+
+export function decryptSecret(
+  stored: unknown,
+  storage: SafeStorageLike | SecretCipher | null = registeredCipher,
+): string {
+  return tryDecryptSecret(stored, storage).value
 }
 
 function writeRestrictedJsonAtomic(filePath: string, data: unknown): void {
@@ -158,22 +277,39 @@ function transformAiSettingsObject<T>(
 
 export function encryptAiSettingsSecrets<T>(
   raw: T,
-  storage: SafeStorageLike | null = resolveElectronSafeStorage(),
+  storage: SafeStorageLike | SecretCipher | null = registeredCipher,
 ): T {
-  return transformAiSettingsObject(raw, (v) => encryptSecret(v, storage)).value
+  const cipher = normalizeCipher(storage)
+  return transformAiSettingsObject(raw, (v) => encryptSecret(v, cipher)).value
 }
 
 export function decryptAiSettingsSecrets<T>(
   raw: T,
-  storage: SafeStorageLike | null = resolveElectronSafeStorage(),
+  storage: SafeStorageLike | SecretCipher | null = registeredCipher,
 ): T {
-  return transformAiSettingsObject(raw, (v) => decryptSecret(v, storage)).value
+  const cipher = normalizeCipher(storage)
+  return transformAiSettingsObject(raw, (v) => decryptSecret(v, cipher)).value
+}
+
+export function decryptAiSettingsSecretsWithReport<T>(
+  raw: T,
+  storage: SafeStorageLike | SecretCipher | null = registeredCipher,
+): { value: T; errors: SecretCipherError[] } {
+  const cipher = normalizeCipher(storage)
+  const errors: SecretCipherError[] = []
+  const { value } = transformAiSettingsObject(raw, (v) => {
+    const res = tryDecryptSecret(v, cipher)
+    if (!res.ok && res.error) errors.push(res.error)
+    return res.value
+  })
+  return { value, errors }
 }
 
 export function encryptKeyRecord(
   keys: Record<string, unknown> | undefined | null,
-  storage: SafeStorageLike | null = resolveElectronSafeStorage(),
+  storage: SafeStorageLike | SecretCipher | null = registeredCipher,
 ): { changed: boolean; next: Record<string, string> } {
+  const cipher = normalizeCipher(storage)
   const next: Record<string, string> = {}
   let changed = false
   if (!keys || typeof keys !== 'object') return { changed: false, next }
@@ -184,7 +320,7 @@ export function encryptKeyRecord(
       next[k] = ''
       continue
     }
-    const enc = encryptSecret(trimmed, storage)
+    const enc = encryptSecret(trimmed, cipher)
     if (enc !== v) changed = true
     next[k] = enc
   }
@@ -193,13 +329,14 @@ export function encryptKeyRecord(
 
 export function decryptKeyRecord(
   keys: Record<string, unknown> | undefined | null,
-  storage: SafeStorageLike | null = resolveElectronSafeStorage(),
+  storage: SafeStorageLike | SecretCipher | null = registeredCipher,
 ): Record<string, string> {
+  const cipher = normalizeCipher(storage)
   const next: Record<string, string> = {}
   if (!keys || typeof keys !== 'object') return next
   for (const [k, v] of Object.entries(keys)) {
     if (typeof v !== 'string') continue
-    next[k] = decryptSecret(v.trim(), storage)
+    next[k] = decryptSecret(v.trim(), cipher)
   }
   return next
 }
@@ -244,7 +381,7 @@ export interface MigrateSecretsOptions {
   primaryAiSettingsPath: string
   legacyConfigPath?: string
   envPaths?: readonly string[]
-  storage?: SafeStorageLike | null
+  storage?: SafeStorageLike | SecretCipher | null
 }
 
 export interface MigrateSecretsSummary {
@@ -264,7 +401,7 @@ export interface MigrateSecretsSummary {
 export function migrateLegacyPlaintextSecrets(
   options: MigrateSecretsOptions,
 ): MigrateSecretsSummary {
-  const storage = options.storage ?? resolveElectronSafeStorage()
+  const storage = normalizeCipher(options.storage !== undefined ? options.storage : registeredCipher)
   const summary: MigrateSecretsSummary = {
     encryptedAvailable: Boolean(storage?.isEncryptionAvailable()),
     migratedAiSettings: 0,
@@ -364,6 +501,7 @@ export function migrateLegacyPlaintextSecrets(
         providers.gemini && typeof providers.gemini === 'object' && !Array.isArray(providers.gemini)
           ? { ...(providers.gemini as Record<string, unknown>) }
           : {}
+      if (!verifyCanRoundTrip(cleanKey)) return false
       const hadExistingKey = typeof gemini.apiKey === 'string' && gemini.apiKey.trim().length > 0
       if (!hadExistingKey) {
         const encrypted = encryptSecret(cleanKey, storage)

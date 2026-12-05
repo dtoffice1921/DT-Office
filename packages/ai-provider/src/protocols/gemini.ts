@@ -1,8 +1,7 @@
 import type { AgentMessage, AgentToolCall, AgentToolDef } from '@genoffice/agent-core'
 import { aiFetch } from '../fetch'
 import { httpBodyDetail } from '../http-error'
-import { opencodeSessionHeaders } from '../providers'
-import { getGeminiApiKey } from '../geminiService'
+import { opencodeSessionHeaders, resolveFallbackGeminiKey } from '../providers'
 import type { AiChatResponse, AiProviderConfig, AiTokenUsage } from '../types'
 import { createStreamWatchdog, type StreamWatchdog } from '../watchdog'
 import { toGeminiSchema } from './gemini-schema'
@@ -217,7 +216,7 @@ async function geminiTurn(
     wd.touch()
     cb.onActivity?.()
   }
-  const apiKey = getGeminiApiKey(config.apiKey?.trim() ? config.apiKey : undefined)
+  const apiKey = resolveFallbackGeminiKey(config.apiKey?.trim() ? config.apiKey : undefined)
   if (!apiKey) {
     throw new Error('Vui lòng cấu hình GEMINI_API_KEY trong tệp .env')
   }
@@ -370,7 +369,7 @@ export async function chatGemini(
   baseUrl = GEMINI_BASE_URL,
   options: GeminiRequestOptions = {},
 ): Promise<AiChatResponse> {
-  const apiKey = getGeminiApiKey(config.apiKey?.trim() ? config.apiKey : undefined)
+  const apiKey = resolveFallbackGeminiKey(config.apiKey?.trim() ? config.apiKey : undefined)
   if (!apiKey) {
     return {
       ok: false,

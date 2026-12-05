@@ -12,14 +12,16 @@ import { basename, dirname, extname, sep } from 'node:path'
 import {
   activeMediaConfig,
   analyzeMediaWithProvider,
+  CLI_ENCRYPTED_KEY_HINT,
   cloudToolsEnabled,
-  decryptAiSettingsSecrets,
+  decryptAiSettingsSecretsWithReport,
   defaultAiSettings,
   generateImageWithProvider,
   resolveAiSettings,
   type AiSettings,
   type LegacyAiSettings,
   type MediaBlob,
+  type SecretCipherError,
 } from '@genoffice/ai-provider'
 // deep imports: the package root re-exports Electron-bound modules, and this file also runs in the genoffice CLI
 import { readGeneratedImage, storeGeneratedImage } from '@genoffice/electron-utils/generated-images'
@@ -106,16 +108,35 @@ function dataUrlDecodedSize(ref: string): number {
   return Math.floor((b64.length * 3) / 4)
 }
 
-export function readAiSettingsFile(path: string): AiSettings {
+export function readAiSettingsWithSecretStatus(path: string): {
+  settings: AiSettings
+  secretErrors: SecretCipherError[]
+} {
   let stored: Partial<AiSettings> & LegacyAiSettings = {}
+  let secretErrors: SecretCipherError[] = []
   try {
     if (existsSync(path)) {
-      stored = decryptAiSettingsSecrets(JSON.parse(readFileSync(path, 'utf-8')))
+      const report = decryptAiSettingsSecretsWithReport(JSON.parse(readFileSync(path, 'utf-8')))
+      stored = report.value
+      secretErrors = report.errors
     }
   } catch {
     /* corrupted settings file: defaults */
   }
-  return resolveAiSettings(stored, defaultAiSettings())
+  return {
+    settings: resolveAiSettings(stored, defaultAiSettings()),
+    secretErrors,
+  }
+}
+
+export function readAiSettingsFile(path: string): AiSettings {
+  return readAiSettingsWithSecretStatus(path).settings
+}
+
+export function formatEncryptedSettingsHint(errors: readonly SecretCipherError[]): string | null {
+  const first = errors[0]
+  if (!first) return null
+  return `${first.code}: ${CLI_ENCRYPTED_KEY_HINT}`
 }
 
 type Gate = { error: string } | null
@@ -386,10 +407,12 @@ export async function generateImageTool(
   const prompt = String(op.prompt ?? '').trim()
   if (!prompt) return { error: 'prompt must not be empty' }
   const mediaRoots = options.mediaRoots ?? NO_MEDIA_ROOTS
-  const settings = readAiSettingsFile(settingsPath)
+  const { settings, secretErrors } = readAiSettingsWithSecretStatus(settingsPath)
   const byok = activeMediaConfig(settings, 'image')
   try {
     if (!byok) {
+      const encryptedHint = !hasGskAuth() ? formatEncryptedSettingsHint(secretErrors) : null
+      if (encryptedHint) return { error: encryptedHint }
       const gate = gskGate(settings, options.notLoggedInError ?? GSK_NOT_LOGGED_IN_ERROR)
       if (gate) return gate
       // gskGenerateImage hands the references straight to the CLI argv, so this route
@@ -437,11 +460,13 @@ export async function analyzeMediaTool(
   if (!mediaUrls.length) return { error: 'mediaUrls must not be empty' }
   if (!requirements) return { error: 'requirements must not be empty' }
   const mediaRoots = options.mediaRoots ?? NO_MEDIA_ROOTS
-  const settings = readAiSettingsFile(settingsPath)
+  const { settings, secretErrors } = readAiSettingsWithSecretStatus(settingsPath)
   const imageByok = activeMediaConfig(settings, 'analysis')
   const videoByok = activeMediaConfig(settings, 'video')
   try {
     const viaGsk = async () => {
+      const encryptedHint = !hasGskAuth() ? formatEncryptedSettingsHint(secretErrors) : null
+      if (encryptedHint) return { error: encryptedHint }
       const gate = gskGate(settings, options.notLoggedInError ?? GSK_NOT_LOGGED_IN_ERROR)
       if (gate) return gate
       // gskAnalyzeMedia spreads the URLs straight into the CLI argv, so this route

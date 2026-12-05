@@ -130,22 +130,30 @@ export {
 } from './watchdog'
 export type { StreamWatchdog } from './watchdog'
 export {
+  CLI_ENCRYPTED_KEY_HINT,
   ENCRYPTED_SECRET_PREFIX,
+  SecretCipherError,
   decryptAiSettingsSecrets,
+  decryptAiSettingsSecretsWithReport,
   decryptKeyRecord,
   decryptSecret,
   defaultUserConfigRoots,
   encryptAiSettingsSecrets,
   encryptKeyRecord,
   encryptSecret,
+  getRegisteredSecretCipher,
   hardenSettingsFilePermissions,
   isEncryptedSecret,
   migrateLegacyPlaintextSecrets,
-  resolveElectronSafeStorage,
+  registerSecretCipher,
   setSafeStorageForTests,
+  tryDecryptSecret,
+  type DecryptSecretResult,
   type MigrateSecretsOptions,
   type MigrateSecretsSummary,
   type SafeStorageLike,
+  type SecretCipher,
+  type SecretDecryptErrorCode,
 } from './secret-store'
 export * from './geminiService'
 

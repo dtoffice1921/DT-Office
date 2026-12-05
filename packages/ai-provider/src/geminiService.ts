@@ -1,8 +1,12 @@
 import { GoogleGenerativeAI } from '@google/generative-ai'
+import { registerFallbackGeminiKeyResolver } from './providers'
 import {
-  decryptSecret,
+  CLI_ENCRYPTED_KEY_HINT,
+  SecretCipherError,
   defaultUserConfigRoots,
+  getRegisteredSecretCipher,
   migrateLegacyPlaintextSecrets,
+  tryDecryptSecret,
 } from './secret-store'
 
 // Helper to parse key-value lines from a .env file without external dependencies
@@ -29,10 +33,27 @@ function parseEnvContent(content: string): void {
 
 let envLoaded = false
 let cachedEnvApiKey = ''
+let lastEncryptedSecretError: SecretCipherError | null = null
 
 export function resetGeminiEnvCache(): void {
   envLoaded = false
   cachedEnvApiKey = ''
+  lastEncryptedSecretError = null
+}
+
+export function getLastEncryptedSecretError(): SecretCipherError | null {
+  return lastEncryptedSecretError
+}
+
+function buildMissingGeminiKeyError(): Error {
+  if (lastEncryptedSecretError) {
+    return new SecretCipherError(
+      lastEncryptedSecretError.code,
+      `${CLI_ENCRYPTED_KEY_HINT} (${lastEncryptedSecretError.code})`,
+      { cause: lastEncryptedSecretError },
+    )
+  }
+  return new Error('Vui lòng cấu hình GEMINI_API_KEY trong tệp .env')
 }
 
 // Load .env from common locations (cached after first execution unless forced)
@@ -57,7 +78,8 @@ export function loadEnv(force = false): void {
     const roots = defaultUserConfigRoots(home)
     const appDataBase = roots.appDataBase
 
-    if (process.versions?.electron && !process.env.VITEST) {
+    const cipher = getRegisteredSecretCipher()
+    if (cipher?.isEncryptionAvailable() && !process.env.VITEST) {
       migrateLegacyPlaintextSecrets({
         aiSettingsPaths: roots.aiSettingsPaths,
         appSettingsPaths: roots.appSettingsPaths,
@@ -71,13 +93,18 @@ export function loadEnv(force = false): void {
       })
     }
 
-    // 1. Prioritize DT Office Settings (ai-settings.json, decrypting safeStorage values)
+    // 1. Prioritize DT Office Settings (ai-settings.json, decrypting cipher-sealed values)
     for (const p of roots.aiSettingsPaths) {
       if (fs.existsSync(p)) {
         try {
           const raw = JSON.parse(fs.readFileSync(p, 'utf8'))
-          const k = decryptSecret(raw?.providers?.gemini?.apiKey)
+          const decrypted = tryDecryptSecret(raw?.providers?.gemini?.apiKey)
+          if (!decrypted.ok && decrypted.error && !lastEncryptedSecretError) {
+            lastEncryptedSecretError = decrypted.error
+          }
+          const k = decrypted.value
           if (k && typeof k === 'string' && k.trim()) {
+            lastEncryptedSecretError = null
             process.env.GEMINI_API_KEY = k.trim()
             if (raw?.providers?.gemini?.model) {
               process.env.GEMINI_MODEL = raw.providers.gemini.model
@@ -174,7 +201,7 @@ export function getGeminiApiKey(explicitKey?: string): string {
 export function getGeminiClient(explicitKey?: string): GoogleGenerativeAI {
   const key = getGeminiApiKey(explicitKey)
   if (!key) {
-    throw new Error('Vui lòng cấu hình GEMINI_API_KEY trong tệp .env')
+    throw buildMissingGeminiKeyError()
   }
   return new GoogleGenerativeAI(key)
 }
@@ -238,7 +265,7 @@ export async function generateStreamingContent(options: GeminiStreamOptions): Pr
   try {
     const key = getGeminiApiKey(apiKey)
     if (!key) {
-      const err = new Error('Vui lòng cấu hình GEMINI_API_KEY trong tệp .env')
+      const err = buildMissingGeminiKeyError()
       onError?.(err)
       throw err
     }
@@ -315,7 +342,7 @@ export async function generateContent(options: GeminiContentOptions): Promise<st
   try {
     const key = getGeminiApiKey(apiKey)
     if (!key) {
-      throw new Error('Vui lòng cấu hình GEMINI_API_KEY trong tệp .env')
+      throw buildMissingGeminiKeyError()
     }
 
     const genAI = getGeminiClient(key)
@@ -350,3 +377,5 @@ export async function generateContent(options: GeminiContentOptions): Promise<st
     throw formatGeminiError(rawError)
   }
 }
+
+registerFallbackGeminiKeyResolver(getGeminiApiKey)

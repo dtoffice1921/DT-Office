@@ -1,4 +1,10 @@
-import { imageSearchTool, webSearchTool } from '@genoffice/ai-search'
+import {
+  formatEncryptedSettingsHint,
+  hasGskAuth,
+  imageSearchTool,
+  readAiSettingsWithSecretStatus,
+  webSearchTool,
+} from '@genoffice/ai-search'
 import { flagBool, flagString } from '../args'
 import { aiSettingsPath, prepareCloud } from '../cloud'
 import type { CommandDef } from '../registry'
@@ -20,6 +26,11 @@ export const searchCommand: CommandDef = {
     const max = resultCount(flagString(args, 'max'))
     await prepareCloud(ctx.env)
     const settings = aiSettingsPath(ctx.env)
+    const { secretErrors } = readAiSettingsWithSecretStatus(settings)
+    const encryptedHint = !hasGskAuth() ? formatEncryptedSettingsHint(secretErrors) : null
+    if (encryptedHint) {
+      throw new CliError(EXIT.app, encryptedHint, { code: secretErrors[0]!.code })
+    }
     if (flagBool(args, 'images')) {
       const r = await imageSearchTool(settings, query, max ?? 8)
       if (r.method === 'error') throw new CliError(EXIT.app, r.error ?? 'image search failed')

@@ -58,6 +58,7 @@ import {
   ipcMain,
   nativeImage,
   net,
+  safeStorage,
   session,
   shell,
   webContents,
@@ -126,13 +127,14 @@ import {
   isAiOverloadedError,
   isAiRegionBlockedError,
   chatForProvider,
-  decryptAiSettingsSecrets,
   defaultAiSettings,
   activeProvider,
   testMediaProvider,
+  decryptAiSettingsSecretsWithReport,
   encryptAiSettingsSecrets,
   getGeminiApiKey,
   hardenSettingsFilePermissions,
+  registerSecretCipher,
   type AiMediaProviderConfig,
   type AiMediaProviderId,
   type AiSearchProviderId,
@@ -4638,15 +4640,19 @@ export function registerAiIpc(): void {
   app.once('before-quit', shutdownCodexAppServers)
   ipcMain.handle('ai:get-settings', async (): Promise<AiSettings> => {
     const rawStored = readJson<Partial<AiSettings> & LegacyAiSettings>(SETTINGS_PATH(), {})
-    const stored = decryptAiSettingsSecrets(rawStored)
+    const { value: stored, errors } = decryptAiSettingsSecretsWithReport(rawStored)
     // pre-lock legacy file: genspark selected with cloud tools opted out. The
     // settings UI locks the tools switch on with genspark and apps read this
     // file live, so heal the stored flag once. Judged on the *stored* provider
     // — never the activeProvider fallback below, which must not leak into the
     // file and clobber a saved (half-configured) BYOK selection.
-    if ((stored.provider ?? 'genspark') === 'genspark' && stored.gskToolsEnabled === false) {
+    if (
+      (stored.provider ?? 'genspark') === 'genspark' &&
+      stored.gskToolsEnabled === false &&
+      errors.length === 0
+    ) {
       stored.gskToolsEnabled = true
-      writeJsonAtomic(SETTINGS_PATH(), encryptAiSettingsSecrets(stored))
+      writeJsonAtomic(SETTINGS_PATH(), encryptAiSettingsSecrets({ ...rawStored, gskToolsEnabled: true }))
       hardenSettingsFilePermissions(SETTINGS_PATH())
     }
     const settings = resolveAiSettings(stored, defaultAiSettings())
@@ -7359,6 +7365,11 @@ export function startDocsStandalone(): void {
   registerDocsIpc()
 
   app.whenReady().then(() => {
+    registerSecretCipher({
+      isAvailable: () => safeStorage.isEncryptionAvailable(),
+      encryptString: (plain) => safeStorage.encryptString(plain),
+      decryptString: (buf) => safeStorage.decryptString(buf),
+    })
     installRendererProtocol({ docs: join(__dirname, '../renderer') })
     setUiLang(normalizeLang(process.env.GENOFFICE_LANG ?? app.getLocale()))
     // packaged builds get the Dock icon from icon.icns; dev shows Electron's default

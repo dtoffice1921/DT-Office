@@ -5,7 +5,7 @@ import {
   imageGenerationAvailable,
   mediaAnalysisAvailable,
 } from '@genoffice/ai-provider'
-import { hasGskAuth, readAiSettingsFile } from '@genoffice/ai-search'
+import { formatEncryptedSettingsHint, hasGskAuth, readAiSettingsWithSecretStatus } from '@genoffice/ai-search'
 import { aiSettingsPath, prepareCloud } from '../cloud'
 import type { CommandDef } from '../registry'
 import { appLaunch } from '../resources'
@@ -24,7 +24,8 @@ export const capabilitiesCommand: CommandDef = {
   usage: 'capabilities',
   async run(_args, ctx) {
     await prepareCloud(ctx.env)
-    const settings = readAiSettingsFile(aiSettingsPath(ctx.env))
+    const { settings, secretErrors } = readAiSettingsWithSecretStatus(aiSettingsPath(ctx.env))
+    const encryptedHint = formatEncryptedSettingsHint(secretErrors)
     const gsk = hasGskAuth() && cloudToolsEnabled(settings)
     const searchProvider = activeSearchProvider(settings)
     const gskSearch = gsk && searchProvider === 'genspark'
@@ -55,14 +56,30 @@ export const capabilitiesCommand: CommandDef = {
       },
       app: { available: appLaunch(ctx.env) !== null },
       settings_path: aiSettingsPath(ctx.env),
+      ...(encryptedHint
+        ? {
+            encrypted_keys_code: secretErrors[0]!.code,
+            encrypted_keys_hint: encryptedHint,
+          }
+        : {}),
     }
     const on = Object.entries(detail)
-      .filter(([k, v]) => k !== 'settings_path' && (v as { available: boolean }).available)
+      .filter(
+        ([k, v]) =>
+          k !== 'settings_path' &&
+          k !== 'encrypted_keys_code' &&
+          k !== 'encrypted_keys_hint' &&
+          typeof v === 'object' &&
+          v !== null &&
+          (v as { available: boolean }).available,
+      )
       .map(([k]) => k)
     return {
       summary: on.length
-        ? `configured: ${on.join(', ')}`
-        : 'no cloud feature configured; the app is not installed',
+        ? encryptedHint
+          ? `configured: ${on.join(', ')} (${encryptedHint})`
+          : `configured: ${on.join(', ')}`
+        : (encryptedHint ?? 'no cloud feature configured; the app is not installed'),
       detail,
     }
   },

@@ -11,6 +11,8 @@ import {
   verifyMacAppBundle,
   verifyWinUnpacked,
 } from '../../../scripts/release-verify.mjs'
+// @ts-expect-error -- plain CommonJS afterAllArtifactBuild hook
+import { buildReleaseVerifyInvocations, isReleasePublishBuild } from '../build/notarize-dmg.js'
 import { UPDATE_MANIFEST_DOMAIN_V1 } from '../src/shared/update-signing'
 
 const tempDirs: string[] = []
@@ -277,5 +279,74 @@ describe('scripts/release-verify.mjs (verifyWinUnpacked)', () => {
         publicKeys: [badSig.publicKey],
       }),
     ).rejects.toThrow(/verification failed/i)
+  })
+})
+
+describe('build/notarize-dmg.js release* / --publish always guard', () => {
+  it('never passes --allow-unsigned when releasing (--publish always / GENOFFICE_RELEASE_PUBLISH / GENOFFICE_REQUIRE_UPDATE_SIG)', () => {
+    const outDir = '/tmp/release-out'
+    const exePath = `${outDir}/DT Office Setup 1.0.7.exe`
+    const macAppPath = `${outDir}/mac-arm64/DT Office.app`
+    const winUnpacked = `${outDir}/win-unpacked`
+    const dmgPath = `${outDir}/DT Office-1.0.7-arm64.dmg`
+    const existing = new Set([winUnpacked, macAppPath, '/verify.mjs'])
+    const existsFn = (p: string) => existing.has(p)
+
+    const releaseSignals = [
+      { env: { GENOFFICE_REQUIRE_UPDATE_SIG: '1' }, argv: [], packager: undefined },
+      { env: { GENOFFICE_RELEASE_PUBLISH: '1' }, argv: [], packager: undefined },
+      { env: {}, argv: ['node', 'electron-builder', '--mac', '--publish', 'always'], packager: undefined },
+      { env: {}, argv: ['node', 'electron-builder', '--win', '--publish=always'], packager: undefined },
+      { env: {}, argv: [], packager: { packagerOptions: { publish: 'always' }, appInfo: { version: '1.0.7', productFilename: 'DT Office' } } },
+    ]
+
+    for (const sig of releaseSignals) {
+      const result = {
+        outDir,
+        artifactPaths: [dmgPath, exePath],
+        packager: sig.packager ?? { appInfo: { version: '1.0.7', productFilename: 'DT Office' } },
+      }
+      expect(isReleasePublishBuild(result, sig.env, sig.argv)).toBe(true)
+      const invocations = buildReleaseVerifyInvocations({
+        result,
+        env: sig.env,
+        argv: sig.argv,
+        platform: 'darwin',
+        verifyScript: '/verify.mjs',
+        existsFn,
+      })
+      expect(invocations).toHaveLength(2)
+      for (const args of invocations) {
+        expect(args).not.toContain('--allow-unsigned')
+      }
+      expect(invocations[0]).toContain('--sig')
+    }
+  })
+
+  it('passes --allow-unsigned only for unsigned local contributor builds (dist:mac / dist:win)', () => {
+    const outDir = '/tmp/dist-out'
+    const exePath = `${outDir}/DT Office Setup 1.0.7.exe`
+    const macAppPath = `${outDir}/mac-arm64/DT Office.app`
+    const winUnpacked = `${outDir}/win-unpacked`
+    const existing = new Set([winUnpacked, macAppPath, '/verify.mjs'])
+    const existsFn = (p: string) => existing.has(p)
+
+    const result = {
+      outDir,
+      artifactPaths: [`${outDir}/DT Office-1.0.7-arm64.dmg`, exePath],
+      packager: { appInfo: { version: '1.0.7', productFilename: 'DT Office' } },
+    }
+    expect(isReleasePublishBuild(result, {}, ['node', 'electron-builder', '--mac'])).toBe(false)
+    const invocations = buildReleaseVerifyInvocations({
+      result,
+      env: {},
+      argv: ['node', 'electron-builder', '--mac'],
+      platform: 'darwin',
+      verifyScript: '/verify.mjs',
+      existsFn,
+    })
+    expect(invocations).toHaveLength(2)
+    expect(invocations[0]).toContain('--allow-unsigned')
+    expect(invocations[1]).toContain('--allow-unsigned')
   })
 })

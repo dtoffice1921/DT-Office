@@ -142,3 +142,15 @@ npm run dist:mac && npm run dist:win
 GENOFFICE_BUILD_COMPRESSION=maximum GENOFFICE_DMG_FORMAT=ULFO npm run dist:mac
 GENOFFICE_BUILD_COMPRESSION=maximum npm run dist:win
 ```
+
+---
+
+## 8. Mandatory CLI Bundle Check (`npm run check:build`)
+
+Before every release or packaging check, run:
+
+```bash
+npm run check:build
+```
+
+This builds `@genoffice/cli` (`dist/genoffice.cjs` + `dist/node_modules`) and fails immediately if any bundled module references `electron` (`findElectronRequires`). You can also verify the isolated CLI runtime end-to-end with `node scripts/smoke-cli-dist.mjs`.

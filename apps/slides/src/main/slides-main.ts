@@ -38,6 +38,7 @@ import {
   ipcMain,
   Menu,
   nativeImage,
+  safeStorage,
   session as electronSession,
   shell,
   systemPreferences,
@@ -337,6 +338,7 @@ import {
   type Session,
 } from './session-state'
 import { registerAiIpc, registerSlidesOnlyAiIpc } from './ai-ipc'
+import { registerSecretCipher } from '@genoffice/ai-provider'
 import {
   cleanupEmbeddedFontsDir,
   listPrivateFontFaces,
@@ -5513,6 +5515,11 @@ export function startSlidesStandalone(): void {
   if (argPath && existsSync(argPath)) pendingOpenPath = argPath
 
   app.whenReady().then(async () => {
+    registerSecretCipher({
+      isAvailable: () => safeStorage.isEncryptionAvailable(),
+      encryptString: (plain) => safeStorage.encryptString(plain),
+      decryptString: (buf) => safeStorage.decryptString(buf),
+    })
     installRendererProtocol({ slides: join(__dirname, '../renderer') })
     setUiLang(normalizeLang(process.env.GENOFFICE_LANG ?? app.getLocale()))
     registerSlidesIpc()

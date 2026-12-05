@@ -35,44 +35,61 @@ function render(state: UpdateUiState): void {
       desc.textContent = s.desc
       progress.style.display = 'none'
       action.style.display = 'none'
+      action.disabled = true
       break
     case 'available':
       desc.textContent = s.desc
       progress.style.display = 'none'
       action.style.display = ''
+      action.disabled = false
       action.textContent = s.download
       break
     case 'downloading': {
       desc.textContent = s.desc
       progress.style.display = 'flex'
       action.style.display = 'none'
+      action.disabled = true
       const pct = Math.max(0, Math.min(100, Math.round(state.percent)))
       bar.style.width = `${pct}%`
       progressText.textContent = s.downloading
       percentText.textContent = `${pct}%`
       break
     }
+    case 'verifying':
+      desc.textContent = s.verifying || s.downloading
+      progress.style.display = 'flex'
+      bar.style.width = '100%'
+      progressText.textContent = s.verifying || s.downloading
+      percentText.textContent = '100%'
+      action.style.display = ''
+      action.disabled = true
+      action.textContent = s.install
+      break
     case 'downloaded':
       desc.textContent = s.desc
       progress.style.display = 'none'
       action.style.display = ''
+      action.disabled = false
       action.textContent = s.install
       break
     case 'up-to-date':
       desc.textContent = s.desc
       progress.style.display = 'none'
       action.style.display = 'none'
+      action.disabled = true
       break
     case 'error':
       desc.textContent = state.error || s.failed
       progress.style.display = 'none'
       action.style.display = ''
+      action.disabled = false
       action.textContent = s.retry
       break
     case 'manual':
       desc.textContent = state.error ? `${s.manualDesc} (${state.error})` : s.manualDesc
       progress.style.display = 'none'
       action.style.display = ''
+      action.disabled = false
       action.textContent = s.openDownload
       break
   }

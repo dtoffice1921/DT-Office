@@ -51,11 +51,20 @@ const plaintextEnvPath = join(shellDir, 'electron-builder.env')
 const hasUpdateSigningKey = Boolean(
   env.UPDATE_SIGNING_KEY_PATH?.trim() || env.UPDATE_SIGNING_KEY?.trim(),
 )
-if (publishing && (buildingMac || buildingWin) && !hasUpdateSigningKey) {
-  console.error(
-    '[release] Missing Ed25519 update signing key for macOS/Windows release. Set UPDATE_SIGNING_KEY_PATH (path to private PEM outside repo) or UPDATE_SIGNING_KEY (PEM secret). See docs/updater-signing.md.',
-  )
-  process.exit(1)
+if (publishing && (buildingMac || buildingWin)) {
+  if (!hasUpdateSigningKey) {
+    console.error(
+      '[release] Missing Ed25519 update signing key for macOS/Windows release. Set UPDATE_SIGNING_KEY_PATH (path to private PEM outside repo) or UPDATE_SIGNING_KEY (PEM secret). See docs/updater-signing.md.',
+    )
+    process.exit(1)
+  }
+  const guardScript = join(here, 'release-signing-guard.mjs')
+  try {
+    execFileSync(process.execPath, [guardScript, '--check-key'], { env, stdio: 'inherit' })
+  } catch {
+    process.exit(1)
+  }
+  env.GENOFFICE_REQUIRE_UPDATE_SIG = '1'
 }
 
 if (publishing) {

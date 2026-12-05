@@ -1,6 +1,6 @@
 # Signing Auto-Updates (Ed25519 Detached Signatures & Platform Code Signing)
 
-DT Office verifies downloaded update artifacts on both **macOS (`.zip` fallback)** and **Windows (NSIS `.exe`)** using **detached Ed25519 signatures (`.sig`)** checked against the hardcoded SPKI public key list **`UPDATE_PUBLIC_KEYS`** in [`apps/shell/src/main/mac-zip-updater.ts`](../apps/shell/src/main/mac-zip-updater.ts).
+DT Office verifies downloaded update artifacts on both **macOS (`.zip` fallback)** and **Windows (NSIS `.exe`)** using **detached Ed25519 signatures (`.sig`)** checked against the hardcoded SPKI public key list **`UPDATE_PUBLIC_KEYS`** in [`apps/shell/src/shared/update-signing.ts`](../apps/shell/src/shared/update-signing.ts) (re-exported by [`apps/shell/src/main/mac-zip-updater.ts`](../apps/shell/src/main/mac-zip-updater.ts)).
 
 Until a valid public key is embedded in `UPDATE_PUBLIC_KEYS`, update verification fails closed and refuses installation.
 
@@ -15,7 +15,7 @@ node scripts/gen-update-key.mjs --out ~/.secrets/dt-office-update-ed25519.pem
 ```
 
 1. Store `~/.secrets/dt-office-update-ed25519.pem` in your offline password manager / CI secret store (`UPDATE_SIGNING_KEY` or `UPDATE_SIGNING_KEY_PATH`). **Never commit it.**
-2. Copy the `BEGIN PUBLIC KEY ... END PUBLIC KEY` output printed to stdout into `UPDATE_PUBLIC_KEYS` in [`apps/shell/src/main/mac-zip-updater.ts`](../apps/shell/src/main/mac-zip-updater.ts).
+2. Copy the `BEGIN PUBLIC KEY ... END PUBLIC KEY` output printed to stdout into `UPDATE_PUBLIC_KEYS` in [`apps/shell/src/shared/update-signing.ts`](../apps/shell/src/shared/update-signing.ts).
 
 ---
 
@@ -31,7 +31,7 @@ npm run release -w @genoffice/shell        # macOS
 npm run release:win -w @genoffice/shell    # Windows
 ```
 
-`run-release-builder.mjs` blocks publishing `--mac` or `--win` releases when the Ed25519 signing key is missing. In `afterAllArtifactBuild` ([`apps/shell/build/notarize-dmg.js`](../apps/shell/build/notarize-dmg.js)), after packaging and any platform code-signing completes, every `.zip` and `.exe` artifact is signed with `scripts/sign-update.mjs`, producing `<artifact>.sig` on the exact final bytes uploaded to GitHub Releases.
+`run-release-builder.mjs` + `release-signing-guard.mjs` block publishing `--mac` or `--win` releases when `UPDATE_SIGNING_KEY_PATH`/`UPDATE_SIGNING_KEY` is missing, when `UPDATE_PUBLIC_KEYS` is empty, or when the private signing key's derived public key does not match `UPDATE_PUBLIC_KEYS`. In `afterAllArtifactBuild` ([`apps/shell/build/notarize-dmg.js`](../apps/shell/build/notarize-dmg.js)), after packaging and any platform code-signing completes, every `.zip` and `.exe` artifact is signed with `scripts/sign-update.mjs` and immediately re-verified using the app's own `verifyFileEd25519Signature` + exact filename check before `electron-builder` uploads both `<artifact>` and `<artifact>.sig` to GitHub Releases.
 
 ### Manual Signing (`scripts/sign-update.mjs`)
 
@@ -53,7 +53,7 @@ Upload both the installer (`.zip` / `.exe`) and its matching `.sig` to GitHub Re
 
 - **Primary Ed25519 gate in `updater.ts` (Windows) & `mac-zip-updater.ts` (macOS):**
   - Verifies `<artifact>.sig` against `UPDATE_PUBLIC_KEYS` using `crypto.verify` before running any installer or `ditto` extraction. SHA-512 remains a secondary check.
-  - On Windows (`win32`), `autoInstallOnAppQuit` stays `false` until verification completes, and verification runs **both (i) immediately after download/cache-hit** in `update-downloaded` and **(ii) immediately before every `quitAndInstall`** (protecting against cached `.exe` tampering between sessions). Failed checks delete the cached `.exe`/`.sig`.
+  - On Windows (`win32`), `autoInstallOnAppQuit` stays `false` permanently (`BaseUpdater.addQuitHandler()` is never armed with a synchronous unverified quit handler). Updates verify **(i) immediately after download/cache-hit** in `update-downloaded` (UI locks the **Restart & Install** button in a `'verifying'` state until verification completes) and **(ii) immediately before every `quitAndInstall`**. Silent auto-install-on-quit is intentionally disabled on Windows — include in release notes that users click **Restart & Install** so every install passes pre-execution Ed25519 verification. Failed checks delete cached `.exe`/`.sig`/`update-info.json`.
   - Never rely on `NsisUpdater.verifyUpdateCodeSignature` alone (`electron-updater@6.8.9` skips that hook whenever `app-update.yml` has `publisherName == null`), and **never set or spoof `publisherName`** without a real Authenticode certificate (otherwise `electron-updater` rejects valid unsigned installers).
 - **Anti-downgrade:** `isStrictlyNewerVersion` rejects any version `<=` the running app version on both macOS and Windows.
 - **Origin & size bounds:** Allows downloads and `.sig` fetches (max `4 KiB`) only over `https://` from GitHub Releases hosts (or the explicit baked `https://` feed host in `app-update.yml`), capped at `1 GiB` (`MAX_UPDATE_ARCHIVE_BYTES`).

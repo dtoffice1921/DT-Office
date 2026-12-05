@@ -23,6 +23,7 @@ export type UpdatePhase =
   | 'checking'
   | 'available'
   | 'downloading'
+  | 'verifying'
   | 'downloaded'
   | 'up-to-date'
   | 'error'
@@ -53,6 +54,7 @@ export interface UpdateUiStrings {
   later: string
   install: string
   downloading: string
+  verifying?: string
   failed: string
   retry: string
   manualDesc: string

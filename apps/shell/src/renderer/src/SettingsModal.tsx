@@ -2501,11 +2501,14 @@ export function SettingsModal({
                           <label className="set-field-label">
                             {updateState.phase === 'error' || updateState.phase === 'manual'
                               ? t('setUpdateErrorTitle')
-                              : updateState.phase === 'downloaded'
-                                ? t('setUpdateReadyTitle', { version: updateState.version })
-                                : t('setUpdateAvailableLabel')}
+                              : updateState.phase === 'verifying'
+                                ? updateState.strings.verifying || 'Verifying update signature…'
+                                : updateState.phase === 'downloaded'
+                                  ? t('setUpdateReadyTitle', { version: updateState.version })
+                                  : t('setUpdateAvailableLabel')}
                           </label>
                           {(updateState.phase === 'available' ||
+                            updateState.phase === 'verifying' ||
                             updateState.phase === 'downloaded') && (
                             <span className="set-field-desc">
                               v{updateState.currentVersion} → v{updateState.version}
@@ -2541,13 +2544,13 @@ export function SettingsModal({
                       </div>
                       {updateState.phase === 'downloading' ? (
                         <span className="set-field-value">{Math.round(updateState.percent)}%</span>
-                      ) : updateState.phase === 'downloaded' ? (
+                      ) : updateState.phase === 'downloaded' || updateState.phase === 'verifying' ? (
                         <button
                           type="button"
                           className="set-update-btn"
-                          disabled={installingUpdate}
+                          disabled={installingUpdate || updateState.phase === 'verifying'}
                           onClick={() => {
-                            if (installingUpdateRef.current) return
+                            if (installingUpdateRef.current || updateState.phase !== 'downloaded') return
                             installingUpdateRef.current = true
                             setInstallingUpdate(true)
                             void Promise.resolve(window.aiOffice.installUpdate?.())

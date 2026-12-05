@@ -19,17 +19,30 @@ exports.default = function (result) {
   const hasSigningKey = Boolean(
     process.env.UPDATE_SIGNING_KEY_PATH?.trim() || process.env.UPDATE_SIGNING_KEY?.trim(),
   )
+  const requireUpdateSig = process.env.GENOFFICE_REQUIRE_UPDATE_SIG === '1'
   const signScript = resolve(__dirname, '../../../scripts/sign-update.mjs')
+  const guardScript = resolve(__dirname, '../../../scripts/release-signing-guard.mjs')
   const signableArtifacts = result.artifactPaths.filter((p) => {
     const lower = p.toLowerCase()
     return lower.endsWith('.zip') || lower.endsWith('.exe')
   })
-  if (hasSigningKey && existsSync(signScript)) {
+  if (signableArtifacts.length > 0 && hasSigningKey && existsSync(signScript)) {
+    if (!existsSync(guardScript)) {
+      throw new Error(`Release signing guard missing: ${guardScript}`)
+    }
+    execFileSync(process.execPath, [guardScript, '--check-key'], { stdio: 'inherit' })
     for (const artifactPath of signableArtifacts) {
       execFileSync(process.execPath, [signScript, '--file', artifactPath], { stdio: 'inherit' })
       const sigPath = `${artifactPath}.sig`
-      if (existsSync(sigPath)) extraArtifacts.push(sigPath)
+      execFileSync(process.execPath, [guardScript, '--verify', artifactPath, '--sig', sigPath], {
+        stdio: 'inherit',
+      })
+      extraArtifacts.push(sigPath)
     }
+  } else if (signableArtifacts.length > 0 && requireUpdateSig) {
+    throw new Error(
+      '[sign-update] Release signing required (GENOFFICE_REQUIRE_UPDATE_SIG=1) but signing key or script is unavailable.',
+    )
   } else if (signableArtifacts.length > 0) {
     console.warn(
       '[sign-update] UPDATE_SIGNING_KEY_PATH / UPDATE_SIGNING_KEY not set — update artifacts left without .sig',

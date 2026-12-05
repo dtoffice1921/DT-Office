@@ -11,12 +11,13 @@ import {
   MAX_UPDATE_ARCHIVE_BYTES,
   prepareAndInstallMacZipUpdate,
   resolveDownloadedUpdateFile,
+  resolveFeedAssetUrl,
   UPDATE_PUBLIC_KEYS,
   verifySignedUpdateArtifact,
 } from './mac-zip-updater'
 import { installResumeDownload } from './update-resume'
 import type { UpdateInfo } from 'electron-updater'
-import { createI18n, getUiLang, htmlLang } from '@genoffice/i18n'
+import { createI18n, getUiLang, htmlLang, type Lang } from '@genoffice/i18n'
 import type {
   UpdateChannel,
   UpdateCheckResult,
@@ -441,40 +442,62 @@ const MANUAL_FALLBACK_AFTER = 2
 // Fallback GitHub Releases URL when app-update.yml does not specify a custom GitHub owner/repo.
 const DEFAULT_DOWNLOAD_PAGE_URL = 'https://github.com/dtoffice1921/DT-Office/releases/latest'
 
-function githubReleasesUrlFromConfig(): string {
+interface AppUpdateConfigInfo {
+  provider: string | null
+  feedBase: string | null
+  releasesBaseUrl: string
+  vPrefixedTagName: boolean
+}
+
+function readAppUpdateConfig(): AppUpdateConfigInfo {
   try {
     const yml = readFileSync(path.join(process.resourcesPath, 'app-update.yml'), 'utf8')
-    const provider = /^provider:\s*['"]?([^'"\s]+)/m.exec(yml)?.[1]
+    const provider = /^provider:\s*['"]?([^'"\s]+)/m.exec(yml)?.[1] ?? null
+    const rawUrl = /^url:\s*['"]?([^'"\s]+)/m.exec(yml)?.[1]
+    let feedBase: string | null = null
+    if (rawUrl) {
+      try {
+        const parsed = new URL(rawUrl)
+        if (parsed.protocol === 'https:' && !parsed.username && !parsed.password) {
+          parsed.pathname = `${parsed.pathname.replace(/\/+$/, '')}/`
+          parsed.search = ''
+          parsed.hash = ''
+          feedBase = parsed.toString()
+        }
+      } catch {
+        // ignore invalid feed url
+      }
+    }
+    let releasesBaseUrl = DEFAULT_DOWNLOAD_PAGE_URL
     if (provider === 'github') {
       const owner = /^owner:\s*['"]?([^'"\s]+)/m.exec(yml)?.[1]
       const repo = /^repo:\s*['"]?([^'"\s]+)/m.exec(yml)?.[1]
       if (owner && repo && owner !== 'YOUR_GITHUB_USERNAME' && repo !== 'YOUR_GITHUB_REPO') {
-        return `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/releases/latest`
+        releasesBaseUrl = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/releases/latest`
       }
     }
+    const vPrefixRaw = /^vPrefixedTagName:\s*(true|false)/im.exec(yml)?.[1]
+    const vPrefixedTagName = vPrefixRaw ? vPrefixRaw.toLowerCase() !== 'false' : true
+    return { provider, feedBase, releasesBaseUrl, vPrefixedTagName }
   } catch {
-    // ignore missing or unreadable app-update.yml
+    return {
+      provider: null,
+      feedBase: null,
+      releasesBaseUrl: DEFAULT_DOWNLOAD_PAGE_URL,
+      vPrefixedTagName: true,
+    }
   }
-  return DEFAULT_DOWNLOAD_PAGE_URL
+}
+
+function githubReleasesUrlFromConfig(): string {
+  return readAppUpdateConfig().releasesBaseUrl
 }
 
 /// Trusted HTTPS base URL baked into resources/app-update.yml. Manual download
 /// links are always rebuilt from this base rather than trusting URLs supplied
 /// by remotely fetched update metadata.
 function updateFeedBaseUrl(): string | null {
-  try {
-    const yml = readFileSync(path.join(process.resourcesPath, 'app-update.yml'), 'utf8')
-    const value = /^url:\s*['"]?([^'"\s]+)/m.exec(yml)?.[1]
-    if (!value) return null
-    const url = new URL(value)
-    if (url.protocol !== 'https:' || url.username || url.password) return null
-    url.pathname = `${url.pathname.replace(/\/+$/, '')}/`
-    url.search = ''
-    url.hash = ''
-    return url.toString()
-  } catch {
-    return null
-  }
+  return readAppUpdateConfig().feedBase
 }
 
 /// Picks the manual-install artifact for this platform/arch from the update
@@ -549,6 +572,18 @@ function log(...args: unknown[]): void {
   console.log('[updater]', ...args)
 }
 
+const VERIFYING_LABELS: Partial<Record<Lang, string>> = {
+  zh: '正在验证更新签名…',
+  'zh-TW': '正在驗證更新簽章…',
+  en: 'Verifying update signature…',
+  vi: 'Đang xác minh chữ ký bản cập nhật…',
+  ja: 'アップデートの署名を検証中…',
+  ko: '업데이트 서명 확인 중…',
+  fr: 'Vérification de la signature…',
+  de: 'Updatesignatur wird überprüft…',
+  es: 'Verificando la firma de la actualización…',
+}
+
 function uiStrings(): UpdateUiStrings {
   const lang = getUiLang()
   return {
@@ -559,6 +594,7 @@ function uiStrings(): UpdateUiStrings {
     later: tUpd(lang, 'updLater'),
     install: tUpd(lang, 'updInstall'),
     downloading: tUpd(lang, 'updDownloading'),
+    verifying: VERIFYING_LABELS[lang] ?? VERIFYING_LABELS.en!,
     failed: tUpd(lang, 'updFailed'),
     retry: tUpd(lang, 'updRetry'),
     manualDesc: tUpd(lang, 'updManual'),
@@ -803,25 +839,43 @@ export function initAutoUpdater(
   let downloadedFilePath: string | null = null
   let downloadedExpectedSha512: string | null = null
   let downloadedArchiveUrl: string | null = null
+  let downloadedSigUrl: string | null = null
   let macSquirrelReady = false
   let macSquirrelError: string | null = null
 
-  const resolvedAssetUrlForInfo = (info: UpdateInfo): string | null => {
+  const resolvedAssetUrlForInfo = (info: UpdateInfo, filePath?: string | null): string | null => {
     const files = Array.isArray(info.files) ? info.files : []
+    const fileBase = filePath ? path.basename(filePath) : null
+    const normalizedBase = fileBase ? fileBase.replace(/\s+/g, '.') : null
     const targetExt = process.platform === 'win32' ? '.exe' : '.zip'
     const assetFile =
+      (fileBase
+        ? files.find((f) => {
+            try {
+              const p = new URL(f.url, 'https://metadata.invalid/').pathname
+              const seg = decodeURIComponent(p.slice(p.lastIndexOf('/') + 1))
+              return seg === fileBase || seg.replace(/\s+/g, '.') === normalizedBase
+            } catch {
+              return f.url === fileBase || f.url.replace(/\s+/g, '.') === normalizedBase
+            }
+          })
+        : undefined) ??
       files.find((f) => f.url.toLowerCase().endsWith(targetExt)) ??
       files.find((f) => {
         const lower = f.url.toLowerCase()
         return lower.endsWith('.zip') || lower.endsWith('.exe')
       }) ??
       files[0]
-    if (!assetFile?.url) return null
-    if (/^[a-z][a-z0-9+.-]*:/i.test(assetFile.url)) return assetFile.url
-    const base = updateFeedBaseUrl()
-    if (base) return new URL(encodeURIComponent(assetFile.url), base).toString()
-    const releasesBase = githubReleasesUrlFromConfig().replace(/\/latest$/, '')
-    return `${releasesBase}/download/v${encodeURIComponent(info.version)}/${encodeURIComponent(assetFile.url)}`
+    const rawEntry = assetFile?.url ?? (info as { path?: string }).path
+    if (!rawEntry) return null
+    const cfg = readAppUpdateConfig()
+    return resolveFeedAssetUrl(
+      rawEntry,
+      info.version,
+      cfg.feedBase,
+      cfg.releasesBaseUrl,
+      cfg.vPrefixedTagName,
+    )
   }
 
   // Secondary hook only (NsisUpdater skips it when publisherName == null, and cache hits
@@ -900,6 +954,7 @@ export function initAutoUpdater(
     downloadedFilePath = null
     downloadedExpectedSha512 = null
     downloadedArchiveUrl = null
+    downloadedSigUrl = null
     macSquirrelReady = false
     macSquirrelError = null
   }
@@ -950,6 +1005,7 @@ export function initAutoUpdater(
       expectedVersion: versionToVerify,
       currentVersion: app.getVersion(),
       downloadUrl: downloadedArchiveUrl,
+      sigUrl: downloadedSigUrl,
       allowedDownloadHosts: feedHost,
       publicKeys: testHooks?.publicKeys ?? UPDATE_PUBLIC_KEYS,
       fetchSignature: testHooks?.fetchSignature,
@@ -991,7 +1047,7 @@ export function initAutoUpdater(
 
   /** Download the version on offer (used for retries or manual trigger). */
   const startDownload = (): void => {
-    if (downloadInFlight || phase === 'downloaded') return
+    if (downloadInFlight || phase === 'verifying' || phase === 'downloaded') return
     if (latestSeenVersion === null) {
       void checkForUpdatesNow({ fromSettings: true })
       return
@@ -1029,6 +1085,7 @@ export function initAutoUpdater(
           expectedVersion: versionToInstall,
           currentVersion: app.getVersion(),
           downloadUrl: downloadedArchiveUrl,
+          sigUrl: downloadedSigUrl,
           allowedDownloadHosts: feedHost,
         })
         if (outcome.ok) {
@@ -1084,7 +1141,7 @@ export function initAutoUpdater(
   const actions = {
     onDownload: startDownload,
     onInstall: (): void | Promise<void> => {
-      if (installInFlight) return
+      if (installInFlight || phase !== 'downloaded') return
       if (latestSeenVersion === null) {
         closeUpdateWindow()
         return
@@ -1122,7 +1179,7 @@ export function initAutoUpdater(
   activeActions = actions
 
   autoUpdater.on('checking-for-update', () => {
-    if (downloadInFlight || phase === 'downloaded') return
+    if (downloadInFlight || phase === 'verifying' || phase === 'downloaded') return
     if (manualCheckInFlight) {
       syncUpdateState({ ...initialState(app.getVersion()), phase: 'checking' }, actions)
     }
@@ -1165,7 +1222,7 @@ export function initAutoUpdater(
       return
     }
     const sameVersionRecheck = info.version === latestSeenVersion
-    if (!sameVersionRecheck && (downloadInFlight || phase === 'downloaded')) {
+    if (!sameVersionRecheck && (downloadInFlight || phase === 'verifying' || phase === 'downloaded')) {
       log('update available:', info.version, 'ignored while', latestSeenVersion, 'is', phase)
       if (manualCheckInFlight && !isUpdateWindowOpen() && !isHomeVisible()) {
         const version = latestSeenVersion ?? info.version
@@ -1181,7 +1238,7 @@ export function initAutoUpdater(
     }
     latestSeenVersion = info.version
     manualDownloadUrl = manualDownloadUrlFor(info)
-    if (autoUpdater.autoDownload && phase !== 'downloaded') {
+    if (autoUpdater.autoDownload && phase !== 'verifying' && phase !== 'downloaded') {
       // electron-updater starts downloading automatically right after update-available
       downloadInFlight = true
     }
@@ -1200,7 +1257,7 @@ export function initAutoUpdater(
   })
 
   autoUpdater.on('update-not-available', (info?: UpdateInfo) => {
-    if (downloadInFlight || phase === 'downloaded') return
+    if (downloadInFlight || phase === 'verifying' || phase === 'downloaded') return
     if (manualCheckInFlight) {
       syncUpdateState(
         {
@@ -1214,7 +1271,7 @@ export function initAutoUpdater(
   })
 
   autoUpdater.on('download-progress', (progress) => {
-    if (latestSeenVersion === null || phase === 'downloaded') return
+    if (latestSeenVersion === null || phase === 'verifying' || phase === 'downloaded') return
     downloadInFlight = true
     setPhase({
       phase: 'downloading',
@@ -1252,7 +1309,7 @@ export function initAutoUpdater(
       failToErrorOrManual('Downloaded update exceeds the maximum allowed size.')
       return
     }
-    const resolvedUrl = resolved.downloadUrl ?? resolvedAssetUrlForInfo(info)
+    const resolvedUrl = resolved.downloadUrl ?? resolvedAssetUrlForInfo(info, resolved.filePath)
     if (resolvedUrl && !isAllowedUpdateDownloadUrl(resolvedUrl, feedHost)) {
       log('downloaded update rejected (untrusted host):', resolvedUrl)
       if (process.platform === 'win32') {
@@ -1266,21 +1323,26 @@ export function initAutoUpdater(
     downloadedFilePath = resolved.filePath
     downloadedExpectedSha512 = resolved.expectedSha512
     downloadedArchiveUrl = resolvedUrl
+    downloadedSigUrl = resolved.sigUrl ?? null
     macSquirrelError = null
 
     if (process.platform === 'win32') {
+      // BaseUpdater calls addQuitHandler() synchronously right after emitting
+      // 'update-downloaded'. Keep autoInstallOnAppQuit off permanently on Windows so
+      // shutdown never invokes BaseUpdater's sync install() bypassing pre-install
+      // Ed25519 verification; users trigger verified install via Restart & Install.
       autoUpdater.autoInstallOnAppQuit = false
+      setPhase({ phase: 'verifying', percent: 100 })
       const gen = downloadGen
       return (async () => {
         const winVerified = await verifyWindowsDownloadedUpdate('download')
         if (gen !== downloadGen || info.version !== latestSeenVersion) return
         downloadInFlight = false
+        autoUpdater.autoInstallOnAppQuit = false
         if (!winVerified.ok) {
-          autoUpdater.autoInstallOnAppQuit = false
           failToErrorOrManual(winVerified.error)
           return
         }
-        autoUpdater.autoInstallOnAppQuit = true
         failedAttempts = 0
         setPhase({ phase: 'downloaded', percent: 100 })
         if (!(quietCheck && silentInstallEnabled()) && !isHomeVisible()) {

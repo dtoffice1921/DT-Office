@@ -51,6 +51,8 @@ export function UpdateToast() {
   let title = t('setUpdateFoundTitle', { version: state.version })
   if (state.phase === 'downloading') {
     title = t('setUpdateDownloadingTitle', { version: state.version })
+  } else if (state.phase === 'verifying') {
+    title = state.strings.verifying || 'Verifying update signature…'
   } else if (state.phase === 'downloaded') {
     title = t('setUpdateReadyTitle', { version: state.version })
   } else if (state.phase === 'error' || state.phase === 'manual') {
@@ -108,18 +110,20 @@ export function UpdateToast() {
         </button>
       </div>
 
-      {state.phase === 'downloading' && (
+      {(state.phase === 'downloading' || state.phase === 'verifying') && (
         <div className="upd-toast-progress">
           <div className="upd-toast-track">
-            <div className="upd-toast-bar" style={{ width: `${pct}%` }} />
+            <div className="upd-toast-bar" style={{ width: `${state.phase === 'verifying' ? 100 : pct}%` }} />
           </div>
           <div className="upd-toast-meta">
             <span>
-              {hasTransferStats
-                ? `${formatMb(state.transferred!)} / ${formatMb(state.total!)}`
-                : t('setUpdateDownloading', { percent: pct })}
+              {state.phase === 'verifying'
+                ? state.strings.verifying || 'Verifying update signature…'
+                : hasTransferStats
+                  ? `${formatMb(state.transferred!)} / ${formatMb(state.total!)}`
+                  : t('setUpdateDownloading', { percent: pct })}
             </span>
-            <span>{pct}%</span>
+            <span>{state.phase === 'verifying' ? '100%' : `${pct}%`}</span>
           </div>
         </div>
       )}
@@ -142,13 +146,13 @@ export function UpdateToast() {
             {t('setUpdateDownloadNow')}
           </button>
         )}
-        {state.phase === 'downloaded' && (
+        {(state.phase === 'downloaded' || state.phase === 'verifying') && (
           <button
             type="button"
             className="upd-toast-btn upd-toast-btn-primary"
-            disabled={installing}
+            disabled={installing || state.phase === 'verifying'}
             onClick={() => {
-              if (installing) return
+              if (installing || state.phase !== 'downloaded') return
               setInstalling(true)
               void Promise.resolve(window.aiOffice.installUpdate?.())
                 .catch(() => {})

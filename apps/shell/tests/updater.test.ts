@@ -398,6 +398,7 @@ describe('initAutoUpdater', () => {
     const { initAutoUpdater } = await loadUpdater()
     initAutoUpdater(() => null)
     updaterState.listeners.get('update-available')!({ version: '0.2.0' })
+    updaterState.listeners.get('update-downloaded')!({ version: '0.2.0' })
     lastSyncedActions().onInstall()
     expect(closeUpdateWindow).toHaveBeenCalledTimes(1)
     expect(quitAndInstall).not.toHaveBeenCalled()
@@ -654,7 +655,7 @@ describe('checkForUpdatesNow (Settings & Help manual check)', () => {
       files,
       downloadedFile: fixture.exeFile,
     })
-    expect(updaterState.autoInstallOnAppQuit).toBe(true)
+    expect(updaterState.autoInstallOnAppQuit).toBe(false)
 
     await lastSyncedActions().onInstall()
     vi.advanceTimersByTime(0)
@@ -690,17 +691,23 @@ describe('checkForUpdatesNow (Settings & Help manual check)', () => {
 
     const files = [{ url: 'DT-Office-Setup-1.0.1.exe', sha512: fixture.sha512 }]
     updaterState.listeners.get('update-available')!({ version: '1.0.1', files })
-    await updaterState.listeners.get('update-downloaded')!({
+    const downloadPromise = updaterState.listeners.get('update-downloaded')!({
       version: '1.0.1',
       files,
       downloadedFile: fixture.exeFile,
     })
+    // Immediately enters 'verifying' and locks Restart & Install until check (i) completes.
+    expect(pushUpdateState).toHaveBeenLastCalledWith({ phase: 'verifying', percent: 100 })
+    await lastSyncedActions().onInstall()
+    expect(quitAndInstall).not.toHaveBeenCalled()
+
+    await downloadPromise
 
     expect(fetchSig).toHaveBeenCalledWith(
       'https://github.com/dtoffice1921/DT-Office/releases/download/v1.0.1/DT-Office-Setup-1.0.1.exe.sig',
       [],
     )
-    expect(updaterState.autoInstallOnAppQuit).toBe(true)
+    expect(updaterState.autoInstallOnAppQuit).toBe(false)
     expect(existsSync(fixture.sigFile)).toBe(true)
     expect(readFileSync(fixture.sigFile, 'utf8')).toBe(fixture.sigB64)
     expect(pushUpdateState).toHaveBeenLastCalledWith({ phase: 'downloaded', percent: 100 })
@@ -708,6 +715,55 @@ describe('checkForUpdatesNow (Settings & Help manual check)', () => {
     await lastSyncedActions().onInstall()
     vi.advanceTimersByTime(0)
     expect(quitAndInstall).toHaveBeenCalledWith(true, true)
+  })
+
+  it('derives .sig URLs from app-update.yml/latest.yml handling spaces, dots, %20, and GitHub dot normalization', async () => {
+    setPlatform('win32')
+    appState.exePath = 'C:\\Program Files\\DT Office\\DT Office.exe'
+    readFileSyncMock.mockImplementation(() =>
+      [
+        'provider: github',
+        'owner: acme',
+        'repo: dt-office',
+      ].join('\n'),
+    )
+    const fixture = createSignedFakeExe({ withSig: false })
+    const requestedUrls: string[] = []
+    const fetchSig = vi.fn(async (url: string) => {
+      requestedUrls.push(url)
+      // Return valid .sig only on GitHub dot-normalized URL
+      if (url.endsWith('/DT.Office.Setup.1.0.1.exe.sig')) return fixture.sigB64
+      return null
+    })
+    const { initAutoUpdater } = await loadUpdater()
+    initAutoUpdater(
+      () => null,
+      'stable',
+      () => true,
+      () => false,
+      () => true,
+      undefined,
+      undefined,
+      {
+        publicKeys: [WIN_TEST_KEYS.publicKey],
+        fetchSignature: fetchSig,
+      },
+    )
+
+    // Pre-encoded %20 entry from latest.yml: must not double-encode to %2520, and tries dot fallback
+    const files = [{ url: 'DT%20Office%20Setup%201.0.1.exe', sha512: fixture.sha512 }]
+    updaterState.listeners.get('update-available')!({ version: '1.0.1', files })
+    await updaterState.listeners.get('update-downloaded')!({
+      version: '1.0.1',
+      files,
+      downloadedFile: fixture.exeFile,
+    })
+
+    expect(requestedUrls).toEqual([
+      'https://github.com/acme/dt-office/releases/download/v1.0.1/DT%20Office%20Setup%201.0.1.exe.sig',
+      'https://github.com/acme/dt-office/releases/download/v1.0.1/DT.Office.Setup.1.0.1.exe.sig',
+    ])
+    expect(pushUpdateState).toHaveBeenLastCalledWith({ phase: 'downloaded', percent: 100 })
   })
 
   it('fails closed on Windows when UPDATE_PUBLIC_KEYS is empty, signature is wrong, missing, or .exe is tampered by 1 byte', async () => {
@@ -862,7 +918,7 @@ describe('checkForUpdatesNow (Settings & Help manual check)', () => {
       files,
       downloadedFile: fixture.exeFile,
     })
-    expect(updaterState.autoInstallOnAppQuit).toBe(true)
+    expect(updaterState.autoInstallOnAppQuit).toBe(false)
 
     // Attacker modifies 1 byte in cached pending installer right before quitAndInstall
     const swapped = Buffer.from(fixture.payload)

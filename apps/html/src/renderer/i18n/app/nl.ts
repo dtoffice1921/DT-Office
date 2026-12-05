@@ -24,6 +24,8 @@ export const nl = {
   printFailed: 'Afdrukken mislukt: {error}',
   exportHtmlSkipped:
     'Geëxporteerd, maar {count} bron(nen) konden niet worden ingesloten (bijv. {first})',
+  exportPreviewRequired: 'Open Preview and wait for rendering to finish before exporting PDF or printing.',
+  exportTaintedCanvas: 'Exported, but {count} cross-origin canvas element(s) could not be captured.',
   viewPreview: 'Voorbeeld',
   viewSplit: 'Gesplitst',
   viewSource: 'Bron',

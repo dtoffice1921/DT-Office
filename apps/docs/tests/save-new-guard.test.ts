@@ -73,12 +73,19 @@ describe('docs:save-new filename & directory containment guard', () => {
     expect(sanitizeNewDocFileName('a/b/')).toBe('Untitled.docx')
     expect(sanitizeNewDocFileName('bad\x00\x1fname.docx')).toBe('bad__name.docx')
     expect(sanitizeNewDocFileName('CON')).toBe('Untitled.docx')
+    expect(sanitizeNewDocFileName('CON.txt')).toBe('Untitled.docx')
     expect(sanitizeNewDocFileName('con.docx')).toBe('Untitled.docx')
     expect(sanitizeNewDocFileName('PRN.txt')).toBe('Untitled.docx')
     expect(sanitizeNewDocFileName('AUX')).toBe('Untitled.docx')
     expect(sanitizeNewDocFileName('NUL.docx')).toBe('Untitled.docx')
     expect(sanitizeNewDocFileName('COM1.docx')).toBe('Untitled.docx')
     expect(sanitizeNewDocFileName('LPT9.docx')).toBe('Untitled.docx')
+    expect(sanitizeNewDocFileName('report.')).toBe('report')
+    expect(sanitizeNewDocFileName('report   ')).toBe('report')
+    expect(sanitizeNewDocFileName('report.docx . ')).toBe('report.docx')
+    expect(sanitizeNewDocFileName('   ')).toBe('Untitled.docx')
+    expect(sanitizeNewDocFileName('...')).toBe('Untitled.docx')
+    expect(sanitizeNewDocFileName(`${'a'.repeat(300)}.docx`)).toBe('a'.repeat(200))
     expect(sanitizeNewDocFileName('')).toBe('Untitled.docx')
     expect(sanitizeNewDocFileName(null)).toBe('Untitled.docx')
 
@@ -89,6 +96,10 @@ describe('docs:save-new filename & directory containment guard', () => {
       'C:\\Windows\\System32\\cmd.exe',
       'sub/../escape.docx',
       'CON.docx',
+      'CON.txt',
+      'trailing.',
+      'trailing   ',
+      `${'x'.repeat(260)}.docx`,
       '..',
     ]) {
       const target = safeNewDocPathIn(dir, payload)

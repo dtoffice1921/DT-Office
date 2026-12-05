@@ -4,7 +4,10 @@ import { app, dialog, shell } from 'electron'
 import type { BrowserWindow } from 'electron'
 import { autoUpdater, CancellationToken } from 'electron-updater'
 import {
+  isAllowedUpdateDownloadUrl,
   isSquirrelSignatureError,
+  isStrictlyNewerVersion,
+  MAX_UPDATE_ARCHIVE_BYTES,
   prepareAndInstallMacZipUpdate,
   resolveDownloadedUpdateFile,
 } from './mac-zip-updater'
@@ -742,6 +745,36 @@ export function initAutoUpdater(
   autoUpdater.disableDifferentialDownload = true
   installResumeDownload(autoUpdater as unknown as Parameters<typeof installResumeDownload>[0])
 
+  const feedHost = (() => {
+    const base = updateFeedBaseUrl()
+    if (!base) return []
+    try {
+      return [new URL(base).hostname.toLowerCase()]
+    } catch {
+      return []
+    }
+  })()
+
+  // Enforce HTTPS + approved GitHub Releases / baked feed host on every download request.
+  const dlExecutor = (
+    autoUpdater as unknown as {
+      httpExecutor?: {
+        download?: (url: URL, dest: string, opts: unknown) => Promise<string>
+      }
+    }
+  ).httpExecutor
+  if (dlExecutor && typeof dlExecutor.download === 'function') {
+    const origDownload = dlExecutor.download.bind(dlExecutor)
+    dlExecutor.download = (url, dest, opts) => {
+      if (!isAllowedUpdateDownloadUrl(url.toString(), feedHost)) {
+        return Promise.reject(
+          new Error(`Blocked update download from untrusted host or non-HTTPS URL: ${url.hostname}`),
+        )
+      }
+      return origDownload(url, dest, opts)
+    }
+  }
+
   let latestSeenVersion: string | null = null
   // Installer link for latestSeenVersion; null falls back to GitHub Releases.
   let manualDownloadUrl: string | null = null
@@ -754,8 +787,20 @@ export function initAutoUpdater(
   let downloadGen = 0
   let downloadedFilePath: string | null = null
   let downloadedExpectedSha512: string | null = null
+  let downloadedArchiveUrl: string | null = null
   let macSquirrelReady = false
   let macSquirrelError: string | null = null
+
+  const resolvedZipUrlForInfo = (info: UpdateInfo): string | null => {
+    const files = Array.isArray(info.files) ? info.files : []
+    const zipFile = files.find((f) => f.url.toLowerCase().endsWith('.zip')) ?? files[0]
+    if (!zipFile?.url) return null
+    if (/^[a-z][a-z0-9+.-]*:/i.test(zipFile.url)) return zipFile.url
+    const base = updateFeedBaseUrl()
+    if (base) return new URL(encodeURIComponent(zipFile.url), base).toString()
+    const releasesBase = githubReleasesUrlFromConfig().replace(/\/latest$/, '')
+    return `${releasesBase}/download/v${encodeURIComponent(info.version)}/${encodeURIComponent(zipFile.url)}`
+  }
 
   const nativeMacUpdater = (
     autoUpdater as unknown as {
@@ -800,6 +845,7 @@ export function initAutoUpdater(
   const clearDownloadedArtifact = (): void => {
     downloadedFilePath = null
     downloadedExpectedSha512 = null
+    downloadedArchiveUrl = null
     macSquirrelReady = false
     macSquirrelError = null
   }
@@ -860,6 +906,9 @@ export function initAutoUpdater(
           zipPath: downloadedFilePath,
           expectedSha512: downloadedExpectedSha512,
           expectedVersion: versionToInstall,
+          currentVersion: app.getVersion(),
+          downloadUrl: downloadedArchiveUrl,
+          allowedDownloadHosts: feedHost,
         })
         if (outcome.ok) {
           autoUpdater.autoInstallOnAppQuit = false
@@ -980,6 +1029,10 @@ export function initAutoUpdater(
   })
 
   autoUpdater.on('update-available', (info: UpdateInfo) => {
+    if (!isStrictlyNewerVersion(info.version, app.getVersion())) {
+      log('update rejected (anti-downgrade):', info.version, '<=', app.getVersion())
+      return
+    }
     const sameVersionRecheck = info.version === latestSeenVersion
     if (!sameVersionRecheck && (downloadInFlight || phase === 'downloaded')) {
       log('update available:', info.version, 'ignored while', latestSeenVersion, 'is', phase)
@@ -1047,9 +1100,32 @@ export function initAutoUpdater(
       return
     }
     log('downloaded:', info.version)
+    if (!isStrictlyNewerVersion(info.version, app.getVersion())) {
+      log('downloaded update rejected (anti-downgrade):', info.version, '<=', app.getVersion())
+      clearDownloadedArtifact()
+      downloadInFlight = false
+      failToErrorOrManual('Downloaded update version is not newer than installed version.')
+      return
+    }
     const resolved = resolveDownloadedUpdateFile(info, autoUpdater)
+    if (resolved.expectedSize !== null && resolved.expectedSize > MAX_UPDATE_ARCHIVE_BYTES) {
+      log('downloaded update rejected (oversized):', resolved.expectedSize)
+      clearDownloadedArtifact()
+      downloadInFlight = false
+      failToErrorOrManual('Downloaded update exceeds the maximum allowed size.')
+      return
+    }
+    const resolvedUrl = resolved.downloadUrl ?? resolvedZipUrlForInfo(info)
+    if (resolvedUrl && !isAllowedUpdateDownloadUrl(resolvedUrl, feedHost)) {
+      log('downloaded update rejected (untrusted host):', resolvedUrl)
+      clearDownloadedArtifact()
+      downloadInFlight = false
+      failToErrorOrManual('Downloaded update URL is not from an approved HTTPS release host.')
+      return
+    }
     downloadedFilePath = resolved.filePath
     downloadedExpectedSha512 = resolved.expectedSha512
+    downloadedArchiveUrl = resolvedUrl
     macSquirrelError = null
     autoUpdater.autoInstallOnAppQuit = true
     downloadInFlight = false

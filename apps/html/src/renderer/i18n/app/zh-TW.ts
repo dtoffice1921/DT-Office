@@ -23,6 +23,8 @@ export const zhTW = {
   exportFailed: '匯出失敗',
   printFailed: '列印失敗：{error}',
   exportHtmlSkipped: '已匯出，但有 {count} 個資源無法內嵌（如 {first}）',
+  exportPreviewRequired: 'Open Preview and wait for rendering to finish before exporting PDF or printing.',
+  exportTaintedCanvas: 'Exported, but {count} cross-origin canvas element(s) could not be captured.',
   viewPreview: '預覽',
   viewSplit: '分欄',
   viewSource: '原始碼',

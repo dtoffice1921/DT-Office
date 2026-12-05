@@ -23,6 +23,8 @@ export const th = {
   exportFailed: 'ส่งออกไม่สำเร็จ',
   printFailed: 'พิมพ์ไม่สำเร็จ: {error}',
   exportHtmlSkipped: 'ส่งออกแล้ว แต่ฝังทรัพยากรไม่ได้ {count} รายการ (เช่น {first})',
+  exportPreviewRequired: 'Open Preview and wait for rendering to finish before exporting PDF or printing.',
+  exportTaintedCanvas: 'Exported, but {count} cross-origin canvas element(s) could not be captured.',
   viewPreview: 'ตัวอย่าง',
   viewSplit: 'แบ่งหน้าจอ',
   viewSource: 'ซอร์ส',

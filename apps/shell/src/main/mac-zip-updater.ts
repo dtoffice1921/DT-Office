@@ -1,13 +1,45 @@
-import { createHash } from 'node:crypto'
+import { createHash, createPublicKey, verify } from 'node:crypto'
 import { execFile, spawn } from 'node:child_process'
-import { constants, createReadStream, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
-import { access } from 'node:fs/promises'
+import {
+  constants,
+  createReadStream,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from 'node:fs'
+import { access, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { UpdateInfo } from 'electron-updater'
 import { isEphemeralInstall } from './cli-link'
 import { macAppBundlePath } from './default-app'
 import { LSREGISTER_PATH, MAC_BUNDLE_ID } from './mac-install-maintenance'
+
+/**
+ * Embedded Ed25519 SPKI public keys (PEM) trusted for detached macOS update
+ * signatures (.sig). Generate a keypair outside the repo with
+ * `node scripts/gen-update-key.mjs --out <path>` and paste the public key here.
+ *
+ * Fail-closed when empty: unsigned or unconfigured builds refuse the fallback
+ * ZIP installer cleanly instead of trusting unsigned YAML hashes.
+ */
+export const MAC_UPDATE_PUBLIC_KEYS: readonly string[] = []
+
+/** Maximum accepted macOS update archive size (1 GiB). */
+export const MAX_UPDATE_ARCHIVE_BYTES = 1024 * 1024 * 1024
+/** Maximum accepted detached signature file size (4 KiB). */
+const MAX_SIGNATURE_BYTES = 4096
+
+/** Hosts allowed to serve update archives and detached .sig files over HTTPS. */
+export const ALLOWED_UPDATE_HOSTS = new Set([
+  'github.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com',
+  'github-releases.githubusercontent.com',
+])
 
 export interface MacZipUpdateDeps {
   platform: NodeJS.Platform
@@ -19,8 +51,32 @@ export interface MacZipUpdateDeps {
   zipPath: string | null
   expectedSha512: string | null
   expectedVersion: string
+  /** Currently installed app version; update must be strictly newer (anti-downgrade). */
+  currentVersion?: string | null
+  /** Explicit detached signature file path; defaults to `${zipPath}.sig`. */
+  sigPath?: string | null
+  /** Inline base64/raw Ed25519 signature (overrides sigPath/sigUrl). */
+  signature?: string | null
+  /** HTTPS download URL for the update archive (validated against allowed hosts). */
+  downloadUrl?: string | null
+  /** Optional explicit .sig download URL; defaults to `${downloadUrl}.sig`. */
+  sigUrl?: string | null
+  /** Additional exact HTTPS hostnames (e.g. generic update feed host from app-update.yml). */
+  allowedDownloadHosts?: readonly string[]
+  /** Override archive size cap in bytes (defaults to MAX_UPDATE_ARCHIVE_BYTES). */
+  maxArchiveBytes?: number
+  /** Trusted Ed25519 SPKI public key PEMs (defaults to MAC_UPDATE_PUBLIC_KEYS). */
+  publicKeys?: readonly string[]
   existsSync?: (path: string) => boolean
+  statSize?: (path: string) => number
+  readSignatureFile?: (path: string) => string
+  fetchSignature?: (url: string, allowedHosts?: readonly string[]) => Promise<string | null>
   canWritePath?: (path: string) => Promise<boolean>
+  verifyEd25519?: (
+    filePath: string,
+    signatureText: string,
+    publicKeyPems: readonly string[],
+  ) => Promise<boolean>
   verifySha512?: (filePath: string, expectedBase64: string) => Promise<boolean>
   run?: (cmd: string, args: string[]) => Promise<string>
   readDir?: (dir: string) => string[]
@@ -62,7 +118,12 @@ export function isSquirrelSignatureError(message: string): boolean {
 export function resolveDownloadedUpdateFile(
   info: UpdateInfo,
   updaterInstance?: unknown,
-): { filePath: string | null; expectedSha512: string | null } {
+): {
+  filePath: string | null
+  expectedSha512: string | null
+  downloadUrl: string | null
+  expectedSize: number | null
+} {
   const fromEvent = (info as { downloadedFile?: unknown }).downloadedFile
   const fromHelper = (
     updaterInstance as { downloadedUpdateHelper?: { file?: unknown } } | undefined
@@ -98,7 +159,162 @@ export function resolveDownloadedUpdateFile(
         ? directSha
         : null
 
-  return { filePath, expectedSha512 }
+  const rawUrl = typeof matched?.url === 'string' && matched.url.length > 0 ? matched.url : null
+  const downloadUrl = rawUrl && /^[a-z][a-z0-9+.-]*:/i.test(rawUrl) ? rawUrl : null
+  const expectedSize =
+    typeof (matched as { size?: unknown } | undefined)?.size === 'number' &&
+    Number.isFinite((matched as { size?: number }).size)
+      ? (matched as { size: number }).size
+      : null
+
+  return { filePath, expectedSha512, downloadUrl, expectedSize }
+}
+
+/** Validate that a remote update asset URL uses HTTPS and an approved host. */
+export function isAllowedUpdateDownloadUrl(
+  rawUrl: string,
+  extraAllowedHosts?: readonly string[],
+): boolean {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    return false
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return false
+  const host = parsed.hostname.toLowerCase()
+  if (ALLOWED_UPDATE_HOSTS.has(host)) return true
+  if (extraAllowedHosts?.some((allowed) => allowed.toLowerCase() === host)) return true
+  return false
+}
+
+interface ParsedSemver {
+  nums: number[]
+  prerelease: string[]
+}
+
+function parseSemver(raw: string): ParsedSemver | null {
+  const cleaned = raw.trim().replace(/^v/i, '').split('+')[0] ?? ''
+  if (!cleaned) return null
+  const dashIdx = cleaned.indexOf('-')
+  const core = dashIdx === -1 ? cleaned : cleaned.slice(0, dashIdx)
+  const pre = dashIdx === -1 ? '' : cleaned.slice(dashIdx + 1)
+  const parts = core.split('.')
+  if (parts.length === 0 || parts.some((p) => !/^\d+$/.test(p))) return null
+  return {
+    nums: parts.map((p) => Number(p)),
+    prerelease: pre ? pre.split('.').filter(Boolean) : [],
+  }
+}
+
+/** Returns >0 if a > b, <0 if a < b, 0 if equal (or NaN when unparseable). */
+export function compareVersions(a: string, b: string): number {
+  const pa = parseSemver(a)
+  const pb = parseSemver(b)
+  if (!pa || !pb) return Number.NaN
+  const len = Math.max(pa.nums.length, pb.nums.length)
+  for (let i = 0; i < len; i++) {
+    const na = pa.nums[i] ?? 0
+    const nb = pb.nums[i] ?? 0
+    if (na !== nb) return na > nb ? 1 : -1
+  }
+  // Release > pre-release for the same major.minor.patch
+  if (pa.prerelease.length === 0 && pb.prerelease.length > 0) return 1
+  if (pa.prerelease.length > 0 && pb.prerelease.length === 0) return -1
+  const preLen = Math.max(pa.prerelease.length, pb.prerelease.length)
+  for (let i = 0; i < preLen; i++) {
+    const xa = pa.prerelease[i]
+    const xb = pb.prerelease[i]
+    if (xa === undefined) return -1
+    if (xb === undefined) return 1
+    const aNum = /^\d+$/.test(xa)
+    const bNum = /^\d+$/.test(xb)
+    if (aNum && bNum) {
+      const diff = Number(xa) - Number(xb)
+      if (diff !== 0) return diff > 0 ? 1 : -1
+    } else if (aNum !== bNum) {
+      return aNum ? -1 : 1
+    } else if (xa !== xb) {
+      return xa > xb ? 1 : -1
+    }
+  }
+  return 0
+}
+
+/** True strictly when candidate is newer than current (anti-downgrade gate). */
+export function isStrictlyNewerVersion(candidate: string, current: string): boolean {
+  const cmp = compareVersions(candidate, current)
+  return !Number.isNaN(cmp) && cmp > 0
+}
+
+function decodeEd25519Signature(signatureText: string): Buffer | null {
+  const trimmed = signatureText.trim()
+  if (!trimmed || trimmed.length > MAX_SIGNATURE_BYTES) return null
+  if (!/^[A-Za-z0-9+/=]+$/.test(trimmed)) return null
+  const buf = Buffer.from(trimmed, 'base64')
+  return buf.length === 64 ? buf : null
+}
+
+/** Verify a detached Ed25519 base64 signature against one or more SPKI public keys. */
+export async function verifyFileEd25519Signature(
+  filePath: string,
+  signatureText: string,
+  publicKeyPems: readonly string[] = MAC_UPDATE_PUBLIC_KEYS,
+  maxArchiveBytes: number = MAX_UPDATE_ARCHIVE_BYTES,
+): Promise<boolean> {
+  if (!publicKeyPems.length) return false
+  const sig = decodeEd25519Signature(signatureText)
+  if (!sig) return false
+  let size: number
+  try {
+    size = statSync(filePath).size
+  } catch {
+    return false
+  }
+  if (size <= 0 || size > maxArchiveBytes) return false
+  let archiveBytes: Buffer
+  try {
+    archiveBytes = await readFile(filePath)
+  } catch {
+    return false
+  }
+  if (archiveBytes.length !== size) return false
+  for (const pem of publicKeyPems) {
+    const trimmedPem = pem.trim()
+    if (!trimmedPem) continue
+    try {
+      const key = createPublicKey(trimmedPem)
+      if (key.asymmetricKeyType !== 'ed25519') continue
+      if (verify(null, archiveBytes, key, sig)) return true
+    } catch {
+      // ignore malformed key and continue checking remaining trusted keys
+    }
+  }
+  return false
+}
+
+async function defaultFetchSignatureText(
+  rawUrl: string,
+  allowedHosts?: readonly string[],
+): Promise<string | null> {
+  let current = rawUrl
+  for (let hop = 0; hop < 5; hop++) {
+    if (!isAllowedUpdateDownloadUrl(current, allowedHosts)) return null
+    const res = await fetch(current, { redirect: 'manual' })
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location')
+      if (!location) return null
+      current = new URL(location, current).toString()
+      continue
+    }
+    if (!res.ok) return null
+    const lenHeader = res.headers.get('content-length')
+    if (lenHeader && Number(lenHeader) > MAX_SIGNATURE_BYTES) return null
+    const text = await res.text()
+    if (Buffer.byteLength(text, 'utf8') > MAX_SIGNATURE_BYTES) return null
+    return text
+  }
+  return null
 }
 
 export function verifyFileSha512(filePath: string, expectedBase64Sha512: string): Promise<boolean> {
@@ -240,6 +456,39 @@ export async function prepareAndInstallMacZipUpdate(
       error: 'Downloaded update archive was not found. Please retry the download.',
     }
   }
+  if (deps.downloadUrl && !isAllowedUpdateDownloadUrl(deps.downloadUrl, deps.allowedDownloadHosts)) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: 'Update download URL is not from an approved HTTPS release host.',
+    }
+  }
+  if (
+    deps.currentVersion &&
+    (!deps.expectedVersion || !isStrictlyNewerVersion(deps.expectedVersion, deps.currentVersion))
+  ) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: `Refusing update: version ${deps.expectedVersion || '(unknown)'} is not newer than ${deps.currentVersion}.`,
+    }
+  }
+
+  const maxArchiveBytes = deps.maxArchiveBytes ?? MAX_UPDATE_ARCHIVE_BYTES
+  let archiveSize: number
+  try {
+    archiveSize = deps.statSize ? deps.statSize(deps.zipPath) : statSync(deps.zipPath).size
+  } catch {
+    archiveSize = -1
+  }
+  if (!Number.isFinite(archiveSize) || archiveSize <= 0 || archiveSize > maxArchiveBytes) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: 'Downloaded update exceeds the maximum allowed archive size.',
+    }
+  }
+
   if (!deps.expectedSha512) {
     return {
       ok: false,
@@ -259,6 +508,65 @@ export async function prepareAndInstallMacZipUpdate(
     }
   }
 
+  // Resolve and verify detached Ed25519 signature BEFORE any extraction or xattr modification.
+  let signatureText: string | null =
+    typeof deps.signature === 'string' && deps.signature.trim().length > 0
+      ? deps.signature.trim()
+      : null
+  if (!signatureText) {
+    const candidateSigPath = deps.sigPath ?? `${deps.zipPath}.sig`
+    if (checkExists(candidateSigPath)) {
+      try {
+        signatureText = (
+          deps.readSignatureFile ?? ((p) => readFileSync(p, 'utf8'))
+        )(candidateSigPath).trim()
+      } catch {
+        signatureText = null
+      }
+    }
+  }
+  if (!signatureText) {
+    const sigUrl =
+      deps.sigUrl ?? (deps.downloadUrl ? `${deps.downloadUrl}.sig` : null)
+    if (sigUrl) {
+      if (!isAllowedUpdateDownloadUrl(sigUrl, deps.allowedDownloadHosts)) {
+        return {
+          ok: false,
+          reason: 'integrity-failed',
+          error: 'Update signature URL is not from an approved HTTPS release host.',
+        }
+      }
+      try {
+        signatureText = await (deps.fetchSignature ?? defaultFetchSignatureText)(
+          sigUrl,
+          deps.allowedDownloadHosts,
+        )
+      } catch {
+        signatureText = null
+      }
+    }
+  }
+  if (!signatureText) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: 'Update Ed25519 signature (.sig) is missing. Cannot verify package authenticity.',
+    }
+  }
+
+  const trustedKeys = deps.publicKeys ?? MAC_UPDATE_PUBLIC_KEYS
+  const verifyEd =
+    deps.verifyEd25519 ??
+    ((p, sig, keys) => verifyFileEd25519Signature(p, sig, keys, maxArchiveBytes))
+  if (!(await verifyEd(deps.zipPath, signatureText, trustedKeys))) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: 'Downloaded update failed Ed25519 signature verification. Please retry.',
+    }
+  }
+
+  // SHA-512 remains as a secondary archive integrity check.
   const verifySha = deps.verifySha512 ?? verifyFileSha512
   if (!(await verifySha(deps.zipPath, deps.expectedSha512))) {
     return {
@@ -291,6 +599,14 @@ export async function prepareAndInstallMacZipUpdate(
     if (deps.expectedVersion && plist.version && plist.version !== deps.expectedVersion) {
       throw new Error(
         `Update version mismatch (expected ${deps.expectedVersion}, got ${plist.version}).`,
+      )
+    }
+    if (
+      deps.currentVersion &&
+      (!plist.version || !isStrictlyNewerVersion(plist.version, deps.currentVersion))
+    ) {
+      throw new Error(
+        `Update version ${plist.version ?? '(missing)'} is not newer than installed ${deps.currentVersion}.`,
       )
     }
     if (!plist.executable || !checkExists(join(stagedApp, 'Contents', 'MacOS', plist.executable))) {

@@ -23,6 +23,8 @@ export const en = {
   exportFailed: 'Export failed',
   printFailed: 'Print failed: {error}',
   exportHtmlSkipped: 'Exported, but {count} asset(s) could not be inlined (e.g. {first})',
+  exportPreviewRequired: 'Open Preview and wait for rendering to finish before exporting PDF or printing.',
+  exportTaintedCanvas: 'Exported, but {count} cross-origin canvas element(s) could not be captured.',
   viewPreview: 'Preview',
   viewSplit: 'Split',
   viewSource: 'Source',

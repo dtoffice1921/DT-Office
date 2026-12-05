@@ -8,8 +8,15 @@ import {
 import { DraftPreview } from './DraftPreview'
 import { useI18n } from '../i18n/locale'
 
+export interface SnapshotResult {
+  html: string
+  taintedCanvasCount: number
+}
+
 export interface PreviewFrameHandle {
   post(msg: ToInspector): void
+  isSnapshotReady(): boolean
+  captureSnapshot(opts?: { waitMs?: number; timeoutMs?: number }): Promise<SnapshotResult | null>
 }
 
 interface Props {
@@ -42,6 +49,12 @@ export const PreviewFrame = forwardRef<PreviewFrameHandle, Props>(function Previ
 ) {
   const frameRef = useRef<HTMLIFrameElement>(null)
   const portRef = useRef<MessagePort | null>(null)
+  const pendingSnapshotsRef = useRef(
+    new Map<
+      string,
+      { resolve: (result: SnapshotResult | null) => void; timer: number }
+    >(),
+  )
   const tokenRef = useRef<string | null>(token)
   tokenRef.current = token
   const versionRef = useRef<number>(version)
@@ -51,8 +64,17 @@ export const PreviewFrame = forwardRef<PreviewFrameHandle, Props>(function Previ
   onMessageRef.current = onMessage
   const src = useMemo(() => (url ? `${url}?v=${nonce}` : 'about:blank'), [url, nonce])
 
+  const rejectPendingSnapshots = () => {
+    for (const entry of pendingSnapshotsRef.current.values()) {
+      window.clearTimeout(entry.timer)
+      entry.resolve(null)
+    }
+    pendingSnapshotsRef.current.clear()
+  }
+
   useEffect(() => {
     // Drop any previous frame's MessagePort whenever src changes.
+    rejectPendingSnapshots()
     if (portRef.current) {
       portRef.current.onmessage = null
       portRef.current.close()
@@ -79,6 +101,18 @@ export const PreviewFrame = forwardRef<PreviewFrameHandle, Props>(function Previ
         portRef.current = port
         port.onmessage = (portEvent: MessageEvent) => {
           if (isFromInspector(portEvent.data, tokenRef.current)) {
+            if (portEvent.data.type === 'gx:snapshot') {
+              const pending = pendingSnapshotsRef.current.get(portEvent.data.requestId)
+              if (pending) {
+                pendingSnapshotsRef.current.delete(portEvent.data.requestId)
+                window.clearTimeout(pending.timer)
+                pending.resolve({
+                  html: portEvent.data.html,
+                  taintedCanvasCount: portEvent.data.taintedCanvasCount ?? 0,
+                })
+              }
+              return
+            }
             onMessageRef.current(portEvent.data)
           }
         }
@@ -93,6 +127,7 @@ export const PreviewFrame = forwardRef<PreviewFrameHandle, Props>(function Previ
     window.addEventListener('message', listener)
     return () => {
       window.removeEventListener('message', listener)
+      rejectPendingSnapshots()
       if (portRef.current) {
         portRef.current.onmessage = null
         portRef.current.close()
@@ -110,6 +145,29 @@ export const PreviewFrame = forwardRef<PreviewFrameHandle, Props>(function Previ
       if (!tokenRef.current) {
         frameRef.current?.contentWindow?.postMessage(msg, '*')
       }
+    },
+    isSnapshotReady() {
+      return Boolean(portRef.current && url && src !== 'about:blank')
+    },
+    captureSnapshot(opts) {
+      const port = portRef.current
+      if (!port || !url || src === 'about:blank') {
+        return Promise.resolve(null)
+      }
+      const requestId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+      const waitMs = opts?.waitMs ?? 1200
+      const timeoutMs = Math.max(waitMs + 1000, opts?.timeoutMs ?? 4000)
+      return new Promise<SnapshotResult | null>((resolve) => {
+        const timer = window.setTimeout(() => {
+          pendingSnapshotsRef.current.delete(requestId)
+          resolve(null)
+        }, timeoutMs)
+        pendingSnapshotsRef.current.set(requestId, { resolve, timer })
+        port.postMessage({ type: 'gx:captureSnapshot', requestId, waitMs })
+      })
     },
   }))
 

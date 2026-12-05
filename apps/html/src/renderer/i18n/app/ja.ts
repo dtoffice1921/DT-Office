@@ -24,6 +24,8 @@ export const ja = {
   printFailed: '印刷に失敗しました: {error}',
   exportHtmlSkipped:
     'エクスポートしましたが、{count} 個のアセットを埋め込めませんでした（例: {first}）',
+  exportPreviewRequired: 'Open Preview and wait for rendering to finish before exporting PDF or printing.',
+  exportTaintedCanvas: 'Exported, but {count} cross-origin canvas element(s) could not be captured.',
   viewPreview: 'プレビュー',
   viewSplit: '分割',
   viewSource: 'ソース',

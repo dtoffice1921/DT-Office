@@ -23,6 +23,8 @@ export const ar = {
   exportFailed: 'فشل التصدير',
   printFailed: 'فشل الطباعة: {error}',
   exportHtmlSkipped: 'تم التصدير، لكن تعذّر تضمين {count} من الأصول (مثل {first})',
+  exportPreviewRequired: 'Open Preview and wait for rendering to finish before exporting PDF or printing.',
+  exportTaintedCanvas: 'Exported, but {count} cross-origin canvas element(s) could not be captured.',
   viewPreview: 'معاينة',
   viewSplit: 'مقسم',
   viewSource: 'المصدر',

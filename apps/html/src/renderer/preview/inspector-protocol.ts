@@ -22,6 +22,8 @@ export type ToInspector =
   | { type: 'gx:channel-ack'; version: number }
   /** keep inspector's parse-map version synchronized on non-reloading commits */
   | { type: 'gx:setVersion'; version: number }
+  /** wait for charts/animations to settle and return a script-free frozen DOM snapshot */
+  | { type: 'gx:captureSnapshot'; requestId: string; waitMs?: number }
 
 /** effective styles of the selected element (px numbers without unit, colours as #rrggbb, '' when transparent) */
 export interface ComputedSnapshot {
@@ -132,6 +134,8 @@ export type FromInspectorBody =
   | { type: 'gx:moveTo'; sid: number; position: 'before' | 'after'; ref_sid: number }
   /** a resize or reorder drag started / ended (the host hides its chrome meanwhile) */
   | { type: 'gx:drag'; active: boolean }
+  /** frozen DOM snapshot captured from the sandboxed preview frame */
+  | { type: 'gx:snapshot'; requestId: string; html: string; taintedCanvasCount?: number }
 
 /** Message tags the instrumented inspector can emit; anything else is forged. */
 const KNOWN_FROM_INSPECTOR = new Set([
@@ -151,6 +155,7 @@ const KNOWN_FROM_INSPECTOR = new Set([
   'gx:resize',
   'gx:moveTo',
   'gx:drag',
+  'gx:snapshot',
 ])
 
 export interface InspectorHandshake {

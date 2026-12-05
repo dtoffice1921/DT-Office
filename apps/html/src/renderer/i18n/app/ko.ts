@@ -23,6 +23,8 @@ export const ko = {
   exportFailed: '내보내기 실패',
   printFailed: '인쇄 실패: {error}',
   exportHtmlSkipped: '내보냈지만 {count}개의 자산을 인라인할 수 없습니다 (예: {first})',
+  exportPreviewRequired: 'Open Preview and wait for rendering to finish before exporting PDF or printing.',
+  exportTaintedCanvas: 'Exported, but {count} cross-origin canvas element(s) could not be captured.',
   viewPreview: '미리보기',
   viewSplit: '분할',
   viewSource: '소스',

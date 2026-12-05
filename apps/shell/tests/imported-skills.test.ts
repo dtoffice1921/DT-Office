@@ -382,6 +382,57 @@ describe('importSkillZip', () => {
     expect(existsSync(join(save, 'skills')) ? readdirSync(join(save, 'skills')) : []).toEqual([])
     cleanup()
   })
+
+  it('refuses an archive carrying an absolute POSIX or Windows path entry in the zip directory', async () => {
+    const { root, save, cleanup } = scaffold()
+    const { readFileSync: rf, writeFileSync: wf } = await import('node:fs')
+
+    // Patch matching-length relative path into POSIX absolute path in both local & central headers
+    const posixZip = await zipOf(
+      { 'tool/SKILL.md': SKILL('tool', 'docx'), 'x/evil.txt': 'escape' },
+      join(root, 'abs-posix.zip'),
+    )
+    const rawPosix = Buffer.from(rf(posixZip))
+    const targetName = Buffer.from('x/evil.txt')
+    const patchedPosix = Buffer.from('/evil.txta') // exact same 10-byte length as 'x/evil.txt'
+    for (let i = 0; i + targetName.length <= rawPosix.length; i += 1) {
+      if (rawPosix.subarray(i, i + targetName.length).equals(targetName)) {
+        patchedPosix.copy(rawPosix, i)
+      }
+    }
+    wf(posixZip, rawPosix)
+    await expect(importSkillZip(posixZip, save)).rejects.toThrow('unsafe entry name')
+
+    // Windows drive-letter absolute path
+    const winZip = await zipOf(
+      { 'tool/SKILL.md': SKILL('tool', 'docx'), 'ab/evil.txt': 'escape' },
+      join(root, 'abs-win.zip'),
+    )
+    const rawWin = Buffer.from(rf(winZip))
+    const fromWin = Buffer.from('ab/evil.txt')
+    const toWin = Buffer.from('C:/evil.txt') // exact 11-byte length
+    for (let i = 0; i + fromWin.length <= rawWin.length; i += 1) {
+      if (rawWin.subarray(i, i + fromWin.length).equals(fromWin)) {
+        toWin.copy(rawWin, i)
+      }
+    }
+    wf(winZip, rawWin)
+    await expect(importSkillZip(winZip, save)).rejects.toThrow('unsafe entry name')
+    expect(existsSync(join(save, 'skills', 'tool'))).toBe(false)
+    cleanup()
+  })
+
+  it('refuses a symlink directory entry', async () => {
+    const { root, save, cleanup } = scaffold()
+    const z = new JSZip()
+    z.file('tool/SKILL.md', SKILL('tool', 'docx'))
+    z.file('tool/subdir/', null, { dir: true, unixPermissions: 0o120777 })
+    const zip = join(root, 'dir-link.zip')
+    writeFileSync(zip, await z.generateAsync({ type: 'nodebuffer', platform: 'UNIX' }))
+    await expect(importSkillZip(zip, save)).rejects.toThrow('symlink')
+    expect(existsSync(join(save, 'skills', 'tool'))).toBe(false)
+    cleanup()
+  })
 })
 
 describe('isKnownSkillPath', () => {

@@ -23,6 +23,8 @@ export const ms = {
   exportFailed: 'Eksport gagal',
   printFailed: 'Gagal mencetak: {error}',
   exportHtmlSkipped: 'Dieksport, tetapi {count} aset tidak dapat disisipkan (cth. {first})',
+  exportPreviewRequired: 'Open Preview and wait for rendering to finish before exporting PDF or printing.',
+  exportTaintedCanvas: 'Exported, but {count} cross-origin canvas element(s) could not be captured.',
   viewPreview: 'Pratonton',
   viewSplit: 'Terbelah',
   viewSource: 'Sumber',

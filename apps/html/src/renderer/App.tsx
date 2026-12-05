@@ -25,6 +25,7 @@ import {
 } from './source/SourceEditor'
 import { PreviewFrame, type PreviewFrameHandle } from './preview/PreviewFrame'
 import { instrumentForPreview } from './preview/instrument'
+import { sanitizeSnapshotHtml } from './preview/snapshot'
 import type { ComputedSnapshot, ElementRect, FromInspector } from './preview/inspector-protocol'
 import { AiPanel, GensparkMark, type AiPreset, type HtmlAiDeps } from './ai/AiPanel'
 import { AiAskPopover, type AnchorRect, type AskMode } from './components/AiAskPopover'
@@ -134,6 +135,8 @@ export default function App() {
   const [savedText, setSavedText] = useState('')
   const [saveState, setSaveState] = useState<SaveState>('idle')
   const [view, setView] = useState<ViewMode>(readViewMode)
+  const viewRef = useRef<ViewMode>(view)
+  viewRef.current = view
   const [canvasMode, setCanvasModeState] = useState<CanvasMode>('edit')
   /** Present → Fullscreen: the presenting view also takes the whole screen */
   const [presentFull, setPresentFull] = useState(false)
@@ -1363,6 +1366,24 @@ export default function App() {
     if (canvasMode === 'present') closeFind()
   }, [canvasMode, closeFind])
 
+  const capturePreviewSnapshot = useCallback(async (waitForReadyMs = 0) => {
+    if (viewRef.current === 'source' && canvasModeRef.current !== 'present') {
+      return null
+    }
+    const deadline = Date.now() + waitForReadyMs
+    while (!previewRef.current?.isSnapshotReady() && Date.now() < deadline) {
+      await new Promise((resolve) => window.setTimeout(resolve, 50))
+    }
+    if (!previewRef.current?.isSnapshotReady()) {
+      return null
+    }
+    const raw = await previewRef.current.captureSnapshot({ waitMs: 1200, timeoutMs: 4500 })
+    if (!raw || !raw.html.trim()) return null
+    const html = sanitizeSnapshotHtml(raw.html)
+    if (!html.trim()) return null
+    return { html, taintedCanvasCount: raw.taintedCanvasCount }
+  }, [])
+
   const exportingRef = useRef(false)
   /** `outPath` (headless export only) skips the save dialog; resolves true when a file was written. */
   const runExport = useCallback(async (format: ExportFormat, outPath?: string) => {
@@ -1370,12 +1391,27 @@ export default function App() {
     exportingRef.current = true
     try {
       flushPending()
-      const html = textRef.current
+      const rawHtml = textRef.current
+      let exportHtmlPayload = rawHtml
+      let taintedCanvasCount = 0
+      if (format === 'pdf') {
+        const snap = await capturePreviewSnapshot(outPath ? 4000 : 0)
+        if (!snap) {
+          setNotice(t('exportPreviewRequired'))
+          return false
+        }
+        exportHtmlPayload = snap.html
+        taintedCanvasCount = snap.taintedCanvasCount
+      }
       const suggestedName =
         pathRef.current?.replace(/^.*[/\\]/, '').replace(/\.html?$/i, '') ||
-        deriveAutoFileName(html) ||
+        deriveAutoFileName(rawHtml) ||
         ''
-      const request = { html, suggestedName, ...(outPath ? { outPath } : {}) }
+      const request = {
+        html: exportHtmlPayload,
+        suggestedName,
+        ...(outPath ? { outPath } : {}),
+      }
       const result =
         format === 'pdf'
           ? await window.htmlApi.exportPdf(request)
@@ -1391,13 +1427,15 @@ export default function App() {
         setNotice(
           t('exportHtmlSkipped', { count: result.skipped.length, first: result.skipped[0]! }),
         )
+      } else if (taintedCanvasCount > 0 && !('canceled' in result && result.canceled)) {
+        setNotice(t('exportTaintedCanvas', { count: taintedCanvasCount }))
       }
       return !('canceled' in result)
     } finally {
       exportingRef.current = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- t is not referentially stable
-  }, [])
+  }, [capturePreviewSnapshot])
 
   const printingRef = useRef(false)
   const runPrint = useCallback(async () => {
@@ -1407,9 +1445,19 @@ export default function App() {
       async () => {
         // serialize inside the gate so a throw still releases the flag
         flushPending()
-        return window.htmlApi.printHtml({
-          html: serializeDocText({ text: textRef.current, envelope: envelopeRef.current }),
+        void serializeDocText({ text: textRef.current, envelope: envelopeRef.current })
+        const snap = await capturePreviewSnapshot()
+        if (!snap) {
+          setNotice(t('exportPreviewRequired'))
+          return { ok: true, canceled: true }
+        }
+        const outcome = await window.htmlApi.printHtml({
+          html: snap.html,
         })
+        if (snap.taintedCanvasCount > 0 && outcome.ok && !('canceled' in outcome && outcome.canceled)) {
+          setNotice(t('exportTaintedCanvas', { count: snap.taintedCanvasCount }))
+        }
+        return outcome
       },
       (error) => {
         console.error('[html] print failed:', error)
@@ -1417,7 +1465,7 @@ export default function App() {
       },
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps -- t is not referentially stable
-  }, [])
+  }, [capturePreviewSnapshot])
 
   // Headless export mode (--headless-export): this renderer lives in a hidden
   // window whose only job is to run the File menu's PDF or Word export against

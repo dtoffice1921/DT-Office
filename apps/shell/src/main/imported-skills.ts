@@ -258,6 +258,46 @@ const S_IFLNK = 0o120000
  * whole archive. Everything lands in a scratch dir first and is renamed into
  * place at the end, so a refusal half-way leaves nothing behind.
  */
+function assertRawZipEntriesSafe(raw: Buffer): void {
+  const minEnd = raw.length - 22
+  if (minEnd < 0) return
+  let eocd = -1
+  for (let i = minEnd; i >= Math.max(0, minEnd - 0xffff); i--) {
+    if (raw.readUInt32LE(i) === 0x06054b50) {
+      eocd = i
+      break
+    }
+  }
+  if (eocd < 0) return
+  const count = raw.readUInt16LE(eocd + 10)
+  const cdOffset = raw.readUInt32LE(eocd + 16)
+  let pos = cdOffset
+  for (let i = 0; i < count && pos + 46 <= raw.length; i++) {
+    if (raw.readUInt32LE(pos) !== 0x02014b50) break
+    const nameLen = raw.readUInt16LE(pos + 28)
+    const extraLen = raw.readUInt16LE(pos + 30)
+    const commentLen = raw.readUInt16LE(pos + 32)
+    const extAttrs = raw.readUInt32LE(pos + 38)
+    if (pos + 46 + nameLen > raw.length) break
+    const entryName = raw.subarray(pos + 46, pos + 46 + nameLen).toString('utf8')
+    const parts = entryName.split('/')
+    if (
+      isAbsolute(entryName) ||
+      entryName.startsWith('/') ||
+      entryName.startsWith('\\') ||
+      /^[A-Za-z]:/.test(entryName) ||
+      entryName.includes('\\') ||
+      parts.includes('..')
+    ) {
+      throw new Error(`the archive has an unsafe entry name: ${entryName}`)
+    }
+    if (((extAttrs >>> 16) & S_IFMT) === S_IFLNK) {
+      throw new Error('the archive contains a symlink, and imports refuse those')
+    }
+    pos += 46 + nameLen + extraLen + commentLen
+  }
+}
+
 export async function importSkillZip(zipPath: string, userDataDir: string): Promise<FoundSkill> {
   const raw = readFileSync(zipPath)
   try {
@@ -272,22 +312,31 @@ export async function importSkillZip(zipPath: string, userDataDir: string): Prom
     }
     throw new Error('the file is not a zip archive', { cause: err })
   }
+  assertRawZipEntriesSafe(raw)
   let zip: JSZip
   try {
     zip = await JSZip.loadAsync(raw)
-  } catch {
-    throw new Error('the file is not a zip archive')
+  } catch (err) {
+    throw new Error('the file is not a zip archive', { cause: err })
   }
-  const files = Object.values(zip.files).filter((f) => !f.dir && !f.name.startsWith('__MACOSX/'))
-  for (const f of files) {
-    const parts = f.name.split('/')
-    if (isAbsolute(f.name) || f.name.includes('\\') || parts.some((p) => p === '..' || p === '')) {
-      throw new Error(`the archive has an unsafe entry name: ${f.name}`)
+  for (const entry of Object.values(zip.files)) {
+    if (entry.name.startsWith('__MACOSX/')) continue
+    const trimmed = entry.dir && entry.name.endsWith('/') ? entry.name.slice(0, -1) : entry.name
+    const parts = trimmed ? trimmed.split('/') : []
+    if (
+      isAbsolute(entry.name) ||
+      entry.name.startsWith('/') ||
+      /^[A-Za-z]:/.test(entry.name) ||
+      entry.name.includes('\\') ||
+      parts.some((p) => p === '..' || p === '')
+    ) {
+      throw new Error(`the archive has an unsafe entry name: ${entry.name}`)
     }
-    if (f.unixPermissions != null && (Number(f.unixPermissions) & S_IFMT) === S_IFLNK) {
+    if (entry.unixPermissions != null && (Number(entry.unixPermissions) & S_IFMT) === S_IFLNK) {
       throw new Error('the archive contains a symlink, and imports refuse those')
     }
   }
+  const files = Object.values(zip.files).filter((f) => !f.dir && !f.name.startsWith('__MACOSX/'))
   const atRoot = files.find((f) => f.name === 'SKILL.md')
   const tops = new Set(files.map((f) => f.name.split('/')[0]))
   let prefix = ''

@@ -23,6 +23,8 @@ export const hi = {
   exportFailed: 'निर्यात विफल',
   printFailed: 'प्रिंट विफल: {error}',
   exportHtmlSkipped: 'निर्यात हो गया, लेकिन {count} संसाधन एम्बेड नहीं हो सके (जैसे {first})',
+  exportPreviewRequired: 'Open Preview and wait for rendering to finish before exporting PDF or printing.',
+  exportTaintedCanvas: 'Exported, but {count} cross-origin canvas element(s) could not be captured.',
   viewPreview: 'पूर्वावलोकन',
   viewSplit: 'विभाजित',
   viewSource: 'स्रोत',

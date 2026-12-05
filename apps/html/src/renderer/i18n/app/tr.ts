@@ -23,6 +23,8 @@ export const tr = {
   exportFailed: 'Dışa aktarma başarısız oldu',
   printFailed: 'Yazdırma başarısız oldu: {error}',
   exportHtmlSkipped: 'Dışa aktarıldı, ancak {count} varlık satır içine alınamadı (ör. {first})',
+  exportPreviewRequired: 'Open Preview and wait for rendering to finish before exporting PDF or printing.',
+  exportTaintedCanvas: 'Exported, but {count} cross-origin canvas element(s) could not be captured.',
   viewPreview: 'Önizleme',
   viewSplit: 'Bölünmüş',
   viewSource: 'Kaynak',

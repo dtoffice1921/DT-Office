@@ -23,6 +23,8 @@ export const id = {
   exportFailed: 'Ekspor gagal',
   printFailed: 'Gagal mencetak: {error}',
   exportHtmlSkipped: 'Diekspor, tetapi {count} aset tidak dapat disematkan (mis. {first})',
+  exportPreviewRequired: 'Open Preview and wait for rendering to finish before exporting PDF or printing.',
+  exportTaintedCanvas: 'Exported, but {count} cross-origin canvas element(s) could not be captured.',
   viewPreview: 'Pratinjau',
   viewSplit: 'Terpisah',
   viewSource: 'Sumber',

@@ -12,6 +12,8 @@ const here = dirname(fileURLToPath(import.meta.url))
 const shellDir = resolve(here, '../apps/shell')
 const args = ['--config', 'electron-builder.cjs', ...process.argv.slice(2)]
 const publishing = args.some((a) => a === '--publish' || a.startsWith('--publish='))
+const buildingMac =
+  args.includes('--mac') || args.includes('-m') || (process.platform === 'darwin' && !args.includes('--win') && !args.includes('--linux'))
 
 function tryCommand(bin, cmdArgs) {
   try {
@@ -43,6 +45,16 @@ function resolvePublishToken() {
 
 const env = { ...process.env }
 const plaintextEnvPath = join(shellDir, 'electron-builder.env')
+
+const hasUpdateSigningKey = Boolean(
+  env.UPDATE_SIGNING_KEY_PATH?.trim() || env.UPDATE_SIGNING_KEY?.trim(),
+)
+if (publishing && buildingMac && !hasUpdateSigningKey) {
+  console.error(
+    '[release] Missing Ed25519 update signing key for macOS release. Set UPDATE_SIGNING_KEY_PATH (path to private PEM outside repo) or UPDATE_SIGNING_KEY (PEM secret). See docs/updater-signing.md.',
+  )
+  process.exit(1)
+}
 
 if (publishing) {
   const token = resolvePublishToken()

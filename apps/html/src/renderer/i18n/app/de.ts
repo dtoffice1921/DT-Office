@@ -25,6 +25,8 @@ export const de = {
   printFailed: 'Druck fehlgeschlagen: {error}',
   exportHtmlSkipped:
     'Exportiert, aber {count} Ressource(n) konnten nicht eingebettet werden (z. B. {first})',
+  exportPreviewRequired: 'Open Preview and wait for rendering to finish before exporting PDF or printing.',
+  exportTaintedCanvas: 'Exported, but {count} cross-origin canvas element(s) could not be captured.',
   viewPreview: 'Vorschau',
   viewSplit: 'Geteilt',
   viewSource: 'Quelltext',

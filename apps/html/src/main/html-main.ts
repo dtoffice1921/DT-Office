@@ -90,6 +90,7 @@ import {
   registerPreviewProtocol,
 } from './preview-protocol'
 import { ATTACHMENT_IMAGE_EXTS, HTML_CHANNELS } from '../shared/ipc'
+import { stripUnsafeSnapshotMarkup } from '../shared/snapshot-sanitize'
 import type {
   AttachmentAddResult,
   AttachmentImageResult,
@@ -1010,7 +1011,7 @@ async function renderPrintPdf(
   try {
     ;({ tempDir } = await loadPrintHtml(
       printWin,
-      injectPrintCspMeta(buildPreviewDocument(html, base), HTML_PRINT_CSP),
+      injectPrintCspMeta(buildPreviewDocument(stripUnsafeSnapshotMarkup(html), base), HTML_PRINT_CSP),
       'print.html',
       'genoffice-html-pdf-',
       guard.updateTempDir,
@@ -1053,7 +1054,7 @@ function printHtml(html: string, docPath: string | undefined): Promise<PrintDial
     allowPublicHttps: true,
   })
   return printHtmlDocument({
-    html: injectPrintCspMeta(buildPreviewDocument(html, base), HTML_PRINT_CSP),
+    html: injectPrintCspMeta(buildPreviewDocument(stripUnsafeSnapshotMarkup(html), base), HTML_PRINT_CSP),
     window: win,
     fileName: 'print.html',
     dirPrefix: 'genoffice-html-print-',

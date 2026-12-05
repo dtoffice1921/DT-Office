@@ -1196,7 +1196,151 @@
         document.documentElement.style.setProperty('--gx-select', dark ? '#4a9eff' : '#0f7fff')
         document.documentElement.style.setProperty('--gx-hover', dark ? '#4a9eff' : '#0f7fff')
         break
+      case 'gx:captureSnapshot': {
+        const requestId = typeof msg.requestId === 'string' ? msg.requestId : ''
+        const maxWait = Math.min(Math.max(50, Number(msg.waitMs) || 1200), 5000)
+        void (async () => {
+          await waitForRenderReady(maxWait)
+          const snap = buildFrozenSnapshotHtml()
+          post({
+            type: 'gx:snapshot',
+            requestId,
+            html: snap.html,
+            taintedCanvasCount: snap.taintedCanvasCount,
+          })
+        })()
+        break
+      }
     }
+  }
+
+  function waitForRenderReady(maxWaitMs) {
+    return new Promise((resolve) => {
+      let settled = false
+      const done = () => {
+        if (settled) return
+        settled = true
+        resolve()
+      }
+      const timer = setTimeout(done, maxWaitMs)
+      const afterLoad = () => {
+        const fontsReady =
+          document.fonts && typeof document.fonts.ready?.then === 'function'
+            ? document.fonts.ready.catch(() => {})
+            : Promise.resolve()
+        void fontsReady.then(() => {
+          if (settled) return
+          const raf =
+            typeof window.requestAnimationFrame === 'function'
+              ? window.requestAnimationFrame.bind(window)
+              : (fn) => setTimeout(fn, 16)
+          raf(() => {
+            raf(() => {
+              if (typeof window.requestIdleCallback === 'function') {
+                window.requestIdleCallback(
+                  () => {
+                    clearTimeout(timer)
+                    done()
+                  },
+                  { timeout: 150 },
+                )
+              } else {
+                setTimeout(() => {
+                  clearTimeout(timer)
+                  done()
+                }, 30)
+              }
+            })
+          })
+        })
+      }
+      if (document.readyState === 'complete') {
+        afterLoad()
+      } else {
+        window.addEventListener('load', afterLoad, { once: true })
+      }
+    })
+  }
+
+  function isDangerousSnapshotUrl(raw) {
+    // eslint-disable-next-line no-control-regex -- strip control/whitespace obfuscation before checking scheme
+    const normalized = String(raw || '').replace(/[\u0000-\u0020]+/g, '').toLowerCase()
+    return (
+      normalized.startsWith('javascript:') ||
+      normalized.startsWith('vbscript:') ||
+      normalized.startsWith('data:text/html')
+    )
+  }
+
+  function buildFrozenSnapshotHtml() {
+    const liveCanvases = Array.from(document.querySelectorAll('canvas'))
+    let taintedCanvasCount = 0
+    const canvasData = liveCanvases.map((canvas) => {
+      try {
+        return { ok: true, dataUrl: canvas.toDataURL('image/png'), live: canvas }
+      } catch {
+        taintedCanvasCount += 1
+        return { ok: false, dataUrl: '', live: canvas }
+      }
+    })
+
+    const clone = document.documentElement.cloneNode(true)
+    const clonedCanvases = Array.from(clone.querySelectorAll('canvas'))
+    for (let i = 0; i < clonedCanvases.length; i += 1) {
+      const c = clonedCanvases[i]
+      const info = canvasData[i]
+      if (info && info.ok && info.dataUrl) {
+        const img = document.createElement('img')
+        img.setAttribute('src', info.dataUrl)
+        img.setAttribute('alt', c.getAttribute('aria-label') || '')
+        for (const attrName of ['id', 'class', 'style', 'width', 'height']) {
+          const val = c.getAttribute(attrName)
+          if (val !== null) img.setAttribute(attrName, val)
+        }
+        c.replaceWith(img)
+      } else {
+        const placeholder = document.createElement('div')
+        placeholder.setAttribute('data-gx-tainted-canvas', '1')
+        for (const attrName of ['id', 'class', 'style']) {
+          const val = c.getAttribute(attrName)
+          if (val !== null) placeholder.setAttribute(attrName, val)
+        }
+        const w = c.getAttribute('width')
+        const h = c.getAttribute('height')
+        if (w && !placeholder.style.width) placeholder.style.width = /^\d+$/.test(w) ? `${w}px` : w
+        if (h && !placeholder.style.height) placeholder.style.height = /^\d+$/.test(h) ? `${h}px` : h
+        c.replaceWith(placeholder)
+      }
+    }
+
+    for (const node of clone.querySelectorAll(
+      '[data-gx-inspector], #__gx_inspector_style__, script, meta[http-equiv="refresh" i]',
+    )) {
+      node.remove()
+    }
+    const urlAttrs = ['href', 'xlink:href', 'src', 'action', 'formaction', 'poster', 'data', 'background']
+    const all = [clone, ...clone.querySelectorAll('*')]
+    for (const el of all) {
+      el.removeAttribute(SID)
+      el.removeAttribute('data-gx-hovered')
+      el.removeAttribute('data-gx-selected')
+      if (el.getAttribute('data-gx-editing') !== null) {
+        el.removeAttribute('contenteditable')
+        el.removeAttribute('data-gx-editing')
+      }
+      for (const attr of Array.from(el.attributes)) {
+        const lower = attr.name.toLowerCase()
+        if (lower.startsWith('on')) {
+          el.removeAttribute(attr.name)
+          continue
+        }
+        if (urlAttrs.includes(lower) && isDangerousSnapshotUrl(attr.value)) {
+          if (lower === 'href') el.setAttribute(attr.name, '#')
+          else el.removeAttribute(attr.name)
+        }
+      }
+    }
+    return { html: `<!doctype html>\n${clone.outerHTML}`, taintedCanvasCount }
   }
 
   if (channel) {

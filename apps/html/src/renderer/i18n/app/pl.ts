@@ -23,6 +23,8 @@ export const pl = {
   exportFailed: 'Eksport nie powiódł się',
   printFailed: 'Drukowanie nie powiodło się: {error}',
   exportHtmlSkipped: 'Wyeksportowano, ale nie udało się osadzić {count} zasobów (np. {first})',
+  exportPreviewRequired: 'Open Preview and wait for rendering to finish before exporting PDF or printing.',
+  exportTaintedCanvas: 'Exported, but {count} cross-origin canvas element(s) could not be captured.',
   viewPreview: 'Podgląd',
   viewSplit: 'Podzielony',
   viewSource: 'Źródło',

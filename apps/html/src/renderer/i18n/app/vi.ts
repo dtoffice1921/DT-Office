@@ -23,6 +23,8 @@ export const vi = {
   exportFailed: 'Xuất thất bại',
   printFailed: 'In thất bại: {error}',
   exportHtmlSkipped: 'Đã xuất, nhưng {count} tài nguyên không thể nhúng (ví dụ {first})',
+  exportPreviewRequired: 'Vui lòng mở chế độ Xem trước và đợi trang hiển thị xong trước khi xuất PDF hoặc in.',
+  exportTaintedCanvas: 'Đã xuất, nhưng {count} canvas khác nguồn (tainted) không thể chụp ảnh.',
   viewPreview: 'Xem trước',
   viewSplit: 'Chia đôi',
   viewSource: 'Mã nguồn',

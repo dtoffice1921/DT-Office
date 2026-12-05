@@ -3722,7 +3722,7 @@ export function sanitizeNewDocFileName(defaultName: unknown): string {
   if (!raw || raw.endsWith('/') || raw.endsWith('\\')) return 'Untitled.docx'
   // Normalize backslashes before basename so Windows-style traversal is stripped on POSIX too.
   const base = basename(raw.replace(/\\/g, '/')).trim()
-  if (!base || base === '.' || base === '..') return 'Untitled.docx'
+  if (!base || /^[.\s]+$/.test(base)) return 'Untitled.docx'
   const cleaned = base
     // eslint-disable-next-line no-control-regex -- intentionally stripping control characters
     .replace(/[\u0000-\u001f\u007f]/g, '_')

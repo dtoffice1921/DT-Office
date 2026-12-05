@@ -25,6 +25,8 @@ export const it = {
   printFailed: 'Stampa non riuscita: {error}',
   exportHtmlSkipped:
     'Esportato, ma {count} risorsa/e non è stato possibile incorporarle (es. {first})',
+  exportPreviewRequired: 'Open Preview and wait for rendering to finish before exporting PDF or printing.',
+  exportTaintedCanvas: 'Exported, but {count} cross-origin canvas element(s) could not be captured.',
   viewPreview: 'Anteprima',
   viewSplit: 'Diviso',
   viewSource: 'Sorgente',

@@ -22,6 +22,8 @@ export const zh = {
   exportFailed: '导出失败',
   printFailed: '打印失败：{error}',
   exportHtmlSkipped: '已导出，但有 {count} 个资源无法内嵌（如 {first}）',
+  exportPreviewRequired: '请先打开“预览”并等待页面渲染完成，再导出 PDF 或打印。',
+  exportTaintedCanvas: '已导出，但有 {count} 个跨域画布无法截取，已保留占位框。',
   viewPreview: '预览',
   viewSplit: '分栏',
   viewSource: '源码',

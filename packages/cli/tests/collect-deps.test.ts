@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-// @ts-ignore -- plain ESM build helper
+// @ts-expect-error -- plain ESM build helper
 import { shouldCopyRuntimeDepEntry } from '../collect-deps.mjs'
 
 describe('cli collect-deps runtime filter', () => {

@@ -86,8 +86,48 @@ exports.default = function (result) {
 
   if (process.platform !== 'darwin') return extraArtifacts
 
-  const { APPLE_KEYCHAIN_PROFILE, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID } =
-    process.env
+  const {
+    APPLE_KEYCHAIN_PROFILE,
+    APPLE_ID,
+    APPLE_APP_SPECIFIC_PASSWORD,
+    APPLE_TEAM_ID,
+    CSC_LINK,
+    GENOFFICE_REQUIRE_APP_CODESIGN,
+  } = process.env
+  const verifyScript = resolve(__dirname, '../../../scripts/release-verify.mjs')
+  const macDistBuilt = result.artifactPaths.some(
+    (p) => p.endsWith('.dmg') || p.endsWith('.zip'),
+  )
+  if (macDistBuilt && existsSync(verifyScript)) {
+    const releaseOutDir = result?.outDir || resolve(__dirname, '../release')
+    const productName =
+      result?.packager?.appInfo?.productFilename ||
+      result?.configuration?.productName ||
+      'DT Office'
+    const hasMacSigning =
+      process.env.CSC_IDENTITY_AUTO_DISCOVERY !== 'false' &&
+      Boolean(
+        APPLE_KEYCHAIN_PROFILE ||
+          (APPLE_ID && APPLE_APP_SPECIFIC_PASSWORD && APPLE_TEAM_ID) ||
+          CSC_LINK ||
+          GENOFFICE_REQUIRE_APP_CODESIGN === '1' ||
+          requireUpdateSig,
+      )
+    const appPaths = []
+    for (const dirName of ['mac-arm64', 'mac-universal', 'mac-x64', 'mac']) {
+      const candidate = resolve(releaseOutDir, dirName, `${productName}.app`)
+      if (existsSync(candidate)) appPaths.push(candidate)
+    }
+    if (appPaths.length === 0) {
+      throw new Error(`[release-verify] Expected .app bundle under ${releaseOutDir}`)
+    }
+    for (const appPath of appPaths) {
+      const args = [verifyScript, '--app', appPath]
+      if (!hasMacSigning) args.push('--allow-unsigned')
+      execFileSync(process.execPath, args, { stdio: 'inherit' })
+    }
+  }
+
   let credArgs
   if (APPLE_KEYCHAIN_PROFILE) {
     credArgs = ['--keychain-profile', APPLE_KEYCHAIN_PROFILE]

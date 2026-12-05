@@ -681,6 +681,12 @@ function dropUntitledRecovery(wcId: number): void {
 
 let autosaveTimer: ReturnType<typeof setInterval> | null = null
 
+export function stopSlidesAutosaveTimer(): void {
+  if (!autosaveTimer) return
+  clearInterval(autosaveTimer)
+  autosaveTimer = null
+}
+
 function startSlidesAutosaveTimer(): void {
   if (autosaveTimer) return
   autosaveTimer = setInterval(() => {
@@ -1451,6 +1457,7 @@ function openExportedPdf(path: string): void {
 }
 
 let ipcRegistered = false
+let quitCleanupRegistered = false
 
 export function registerSlidesIpc(): void {
   if (ipcRegistered) return
@@ -1458,6 +1465,10 @@ export function registerSlidesIpc(): void {
 
   startSlidesAutosaveTimer()
   registerCloseGuardPrefIpc()
+  if (!quitCleanupRegistered && typeof app.on === 'function') {
+    quitCleanupRegistered = true
+    app.on('will-quit', stopSlidesAutosaveTimer)
+  }
 
   // AI-generated slide pages land in app-owned temp directories; sweep
   // expired ones at startup (never at land time — markers can be redeemed

@@ -180,27 +180,43 @@ const WIN_TEST_KEYS = generateKeyPairSync('ed25519', {
   privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
 })
 
+import { buildUpdateManifestSigningMessage, type SignedUpdateManifest } from '../src/shared/update-signing'
+
 function createSignedFakeExe(options?: {
   withSig?: boolean
   signingPrivateKey?: string
+  version?: string
+  platform?: 'win32' | 'darwin'
+  fileName?: string
 }): { dir: string; exeFile: string; sigFile: string; updateInfoFile: string; payload: Buffer; sha512: string; sigB64: string } {
   const dir = mkdtempSync(join(tmpdir(), 'win-updater-test-'))
   tempDirs.push(dir)
-  const exeFile = join(dir, 'DT-Office-Setup-1.0.1.exe')
+  const fileName = options?.fileName ?? 'DT-Office-Setup-1.0.1.exe'
+  const exeFile = join(dir, fileName)
   const sigFile = `${exeFile}.sig`
   const updateInfoFile = join(dir, 'update-info.json')
   const payload = Buffer.from('fake-windows-nsis-installer-binary-payload')
   writeFileSync(exeFile, payload)
-  writeFileSync(updateInfoFile, JSON.stringify({ fileName: 'DT-Office-Setup-1.0.1.exe' }), 'utf8')
-  const sigB64 = sign(
+  writeFileSync(updateInfoFile, JSON.stringify({ fileName }), 'utf8')
+  const sha512 = createHash('sha512').update(payload).digest('base64')
+  const unsigned: Omit<SignedUpdateManifest, 'signature'> = {
+    v: 1,
+    platform: options?.platform ?? 'win32',
+    version: options?.version ?? '1.0.1',
+    file: fileName,
+    size: payload.length,
+    sha512,
+  }
+  const message = buildUpdateManifestSigningMessage(unsigned)
+  const signature = sign(
     null,
-    payload,
+    Buffer.from(message, 'utf8'),
     options?.signingPrivateKey ?? WIN_TEST_KEYS.privateKey,
   ).toString('base64')
+  const sigB64 = `${JSON.stringify({ ...unsigned, signature }, null, 2)}\n`
   if (options?.withSig !== false) {
     writeFileSync(sigFile, sigB64, 'utf8')
   }
-  const sha512 = createHash('sha512').update(payload).digest('base64')
   return { dir, exeFile, sigFile, updateInfoFile, payload, sha512, sigB64 }
 }
 
@@ -727,7 +743,7 @@ describe('checkForUpdatesNow (Settings & Help manual check)', () => {
         'repo: dt-office',
       ].join('\n'),
     )
-    const fixture = createSignedFakeExe({ withSig: false })
+    const fixture = createSignedFakeExe({ fileName: 'DT Office Setup 1.0.1.exe', withSig: false })
     const requestedUrls: string[] = []
     const fetchSig = vi.fn(async (url: string) => {
       requestedUrls.push(url)
@@ -883,6 +899,64 @@ describe('checkForUpdatesNow (Settings & Help manual check)', () => {
         { publicKeys: [WIN_TEST_KEYS.publicKey], fetchSignature: async () => null },
       )
       const files = [{ url: 'DT-Office-Setup-1.0.1.exe', sha512: tamperedSha512 }]
+      updaterState.listeners.get('update-available')!({ version: '1.0.1', files })
+      await updaterState.listeners.get('update-downloaded')!({
+        version: '1.0.1',
+        files,
+        downloadedFile: fixture.exeFile,
+      })
+      expect(updaterState.autoInstallOnAppQuit).toBe(false)
+      expect(existsSync(fixture.exeFile)).toBe(false)
+      expect(quitAndInstall).not.toHaveBeenCalled()
+    }
+
+    // 5. Replayed old signed manifest (signed 1.0.1 replayed as 2.0.0 in feed)
+    {
+      vi.resetModules()
+      platformSpy?.restore()
+      setPlatform('win32')
+      const fixture = createSignedFakeExe({ version: '1.0.1' })
+      const { initAutoUpdater } = await loadUpdater()
+      initAutoUpdater(
+        () => null,
+        'stable',
+        () => true,
+        () => false,
+        () => true,
+        undefined,
+        undefined,
+        { publicKeys: [WIN_TEST_KEYS.publicKey], fetchSignature: async () => null },
+      )
+      const files = [{ url: 'DT-Office-Setup-1.0.1.exe', sha512: fixture.sha512 }]
+      updaterState.listeners.get('update-available')!({ version: '2.0.0', files })
+      await updaterState.listeners.get('update-downloaded')!({
+        version: '2.0.0',
+        files,
+        downloadedFile: fixture.exeFile,
+      })
+      expect(updaterState.autoInstallOnAppQuit).toBe(false)
+      expect(existsSync(fixture.exeFile)).toBe(false)
+      expect(quitAndInstall).not.toHaveBeenCalled()
+    }
+
+    // 6. Cross-platform replay (darwin signed manifest presented on win32)
+    {
+      vi.resetModules()
+      platformSpy?.restore()
+      setPlatform('win32')
+      const fixture = createSignedFakeExe({ platform: 'darwin' })
+      const { initAutoUpdater } = await loadUpdater()
+      initAutoUpdater(
+        () => null,
+        'stable',
+        () => true,
+        () => false,
+        () => true,
+        undefined,
+        undefined,
+        { publicKeys: [WIN_TEST_KEYS.publicKey], fetchSignature: async () => null },
+      )
+      const files = [{ url: 'DT-Office-Setup-1.0.1.exe', sha512: fixture.sha512 }]
       updaterState.listeners.get('update-available')!({ version: '1.0.1', files })
       await updaterState.listeners.get('update-downloaded')!({
         version: '1.0.1',

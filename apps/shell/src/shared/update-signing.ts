@@ -1,10 +1,10 @@
 import { createHash, createPublicKey, verify } from 'node:crypto'
-import { createReadStream, statSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
+import { basename } from 'node:path'
 
 /**
  * Embedded Ed25519 SPKI public keys (PEM) trusted for detached update
- * signatures (.sig) on both macOS (.zip.sig) and Windows (.exe.sig).
+ * manifest signatures (.sig) on both macOS (.zip.sig) and Windows (.exe.sig).
  * Generate a keypair outside the repo with
  * `node scripts/gen-update-key.mjs --out <path>` and paste the public key here.
  *
@@ -15,10 +15,34 @@ export const UPDATE_PUBLIC_KEYS: readonly string[] = []
 
 /** Maximum accepted update package size (1 GiB). */
 export const MAX_UPDATE_ARCHIVE_BYTES = 1024 * 1024 * 1024
-/** Maximum accepted detached signature file size (4 KiB). */
+/** Maximum accepted detached signature manifest size (4 KiB). */
 export const MAX_SIGNATURE_BYTES = 4096
+/** Domain separation prefix for v1 update manifests. */
+export const UPDATE_MANIFEST_DOMAIN_V1 = 'dt-office-update/v1'
 
-/** Hosts allowed to serve update archives and detached .sig files over HTTPS. */
+export type UpdateManifestPlatform = 'win32' | 'darwin'
+
+export interface SignedUpdateManifest {
+  v: 1
+  platform: UpdateManifestPlatform
+  version: string
+  file: string
+  size: number
+  sha512: string
+  signature: string
+}
+
+const MANIFEST_REQUIRED_KEYS = [
+  'v',
+  'platform',
+  'version',
+  'file',
+  'size',
+  'sha512',
+  'signature',
+] as const
+
+/** Hosts allowed to serve update archives and detached .sig manifests over HTTPS. */
 export const ALLOWED_UPDATE_HOSTS = new Set([
   'github.com',
   'objects.githubusercontent.com',
@@ -149,22 +173,26 @@ export function deriveCandidateSignatureUrls(
 }
 
 interface ParsedSemver {
-  nums: number[]
+  nums: [number, number, number]
   prerelease: string[]
 }
 
+const STRICT_SEMVER_RE =
+  /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/i
+
 function parseSemver(raw: string): ParsedSemver | null {
-  const cleaned = raw.trim().replace(/^v/i, '').split('+')[0] ?? ''
-  if (!cleaned) return null
-  const dashIdx = cleaned.indexOf('-')
-  const core = dashIdx === -1 ? cleaned : cleaned.slice(0, dashIdx)
-  const pre = dashIdx === -1 ? '' : cleaned.slice(dashIdx + 1)
-  const parts = core.split('.')
-  if (parts.length === 0 || parts.some((p) => !/^\d+$/.test(p))) return null
-  return {
-    nums: parts.map((p) => Number(p)),
-    prerelease: pre ? pre.split('.').filter(Boolean) : [],
+  if (typeof raw !== 'string') return null
+  const trimmed = raw.trim()
+  const match = STRICT_SEMVER_RE.exec(trimmed)
+  if (!match) return null
+  const major = Number(match[1])
+  const minor = Number(match[2])
+  const patch = Number(match[3])
+  if (!Number.isSafeInteger(major) || !Number.isSafeInteger(minor) || !Number.isSafeInteger(patch)) {
+    return null
   }
+  const prerelease = match[4] ? match[4].split('.') : []
+  return { nums: [major, minor, patch], prerelease }
 }
 
 /** Returns >0 if a > b, <0 if a < b, 0 if equal (or NaN when unparseable). */
@@ -172,10 +200,9 @@ export function compareVersions(a: string, b: string): number {
   const pa = parseSemver(a)
   const pb = parseSemver(b)
   if (!pa || !pb) return Number.NaN
-  const len = Math.max(pa.nums.length, pb.nums.length)
-  for (let i = 0; i < len; i++) {
-    const na = pa.nums[i] ?? 0
-    const nb = pb.nums[i] ?? 0
+  for (let i = 0; i < 3; i++) {
+    const na = pa.nums[i]!
+    const nb = pb.nums[i]!
     if (na !== nb) return na > nb ? 1 : -1
   }
   // Release > pre-release for the same major.minor.patch
@@ -207,45 +234,121 @@ export function isStrictlyNewerVersion(candidate: string, current: string): bool
   return !Number.isNaN(cmp) && cmp > 0
 }
 
-function decodeEd25519Signature(signatureText: string): Buffer | null {
-  const trimmed = signatureText.trim()
+function decodeStrictBase64OfLength(raw: string, expectedBytes: number): Buffer | null {
+  if (/[\r\n]/.test(raw)) return null
+  const trimmed = raw.trim()
   if (!trimmed || trimmed.length > MAX_SIGNATURE_BYTES) return null
-  if (!/^[A-Za-z0-9+/=]+$/.test(trimmed)) return null
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(trimmed)) return null
   const buf = Buffer.from(trimmed, 'base64')
-  return buf.length === 64 ? buf : null
+  if (buf.length !== expectedBytes) return null
+  // Reject non-canonical base64 padding/trailing bits
+  if (buf.toString('base64') !== trimmed) return null
+  return buf
 }
 
-/** Verify a detached Ed25519 base64 signature against one or more SPKI public keys. */
-export async function verifyFileEd25519Signature(
-  filePath: string,
-  signatureText: string,
-  publicKeyPems: readonly string[] = UPDATE_PUBLIC_KEYS,
+/**
+ * Construct the domain-separated canonical signing string from parsed manifest fields
+ * (never sign or verify over raw JSON formatting).
+ */
+export function buildUpdateManifestSigningMessage(fields: {
+  platform: UpdateManifestPlatform
+  version: string
+  file: string
+  size: number
+  sha512: string
+}): string {
+  return (
+    `${UPDATE_MANIFEST_DOMAIN_V1}\n` +
+    `${fields.platform}\n` +
+    `${fields.version}\n` +
+    `${fields.file}\n` +
+    `${String(fields.size)}\n` +
+    `${fields.sha512}`
+  )
+}
+
+/** Strictly parse and validate a v1 JSON `.sig` manifest (rejecting unknown v, missing/extra fields, bad types). */
+export function parseSignedUpdateManifest(
+  rawJson: string,
   maxArchiveBytes: number = MAX_UPDATE_ARCHIVE_BYTES,
-): Promise<boolean> {
+): SignedUpdateManifest | null {
+  if (typeof rawJson !== 'string') return null
+  if (Buffer.byteLength(rawJson, 'utf8') > MAX_SIGNATURE_BYTES) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(rawJson)
+  } catch {
+    return null
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+  const obj = parsed as Record<string, unknown>
+  const keys = Object.keys(obj)
+  if (keys.length !== MANIFEST_REQUIRED_KEYS.length) return null
+  for (const requiredKey of MANIFEST_REQUIRED_KEYS) {
+    if (!Object.hasOwn(obj, requiredKey)) return null
+  }
+  if (obj.v !== 1) return null
+  if (obj.platform !== 'win32' && obj.platform !== 'darwin') return null
+  if (
+    typeof obj.version !== 'string' ||
+    !obj.version ||
+    /[\r\n]/.test(obj.version) ||
+    obj.version.trim() !== obj.version ||
+    !parseSemver(obj.version)
+  ) {
+    return null
+  }
+  if (
+    typeof obj.file !== 'string' ||
+    !obj.file ||
+    obj.file === '.' ||
+    obj.file === '..' ||
+    /[\\/\r\n]/.test(obj.file) ||
+    obj.file.trim() !== obj.file
+  ) {
+    return null
+  }
+  if (
+    typeof obj.size !== 'number' ||
+    !Number.isSafeInteger(obj.size) ||
+    obj.size <= 0 ||
+    obj.size > maxArchiveBytes
+  ) {
+    return null
+  }
+  if (typeof obj.sha512 !== 'string' || !decodeStrictBase64OfLength(obj.sha512, 64)) {
+    return null
+  }
+  if (typeof obj.signature !== 'string' || !decodeStrictBase64OfLength(obj.signature, 64)) {
+    return null
+  }
+  return {
+    v: 1,
+    platform: obj.platform,
+    version: obj.version,
+    file: obj.file,
+    size: obj.size,
+    sha512: obj.sha512,
+    signature: obj.signature,
+  }
+}
+
+/** Verify the Ed25519 signature over the canonical string reconstructed from `manifest` fields. */
+export function verifyManifestEd25519Signature(
+  manifest: SignedUpdateManifest,
+  publicKeyPems: readonly string[] = UPDATE_PUBLIC_KEYS,
+): boolean {
   if (!publicKeyPems.length) return false
-  const sig = decodeEd25519Signature(signatureText)
+  const sig = decodeStrictBase64OfLength(manifest.signature, 64)
   if (!sig) return false
-  let size: number
-  try {
-    size = statSync(filePath).size
-  } catch {
-    return false
-  }
-  if (size <= 0 || size > maxArchiveBytes) return false
-  let archiveBytes: Buffer
-  try {
-    archiveBytes = await readFile(filePath)
-  } catch {
-    return false
-  }
-  if (archiveBytes.length !== size) return false
+  const payload = Buffer.from(buildUpdateManifestSigningMessage(manifest), 'utf8')
   for (const pem of publicKeyPems) {
     const trimmedPem = pem.trim()
     if (!trimmedPem) continue
     try {
       const key = createPublicKey(trimmedPem)
       if (key.asymmetricKeyType !== 'ed25519') continue
-      if (verify(null, archiveBytes, key, sig)) return true
+      if (verify(null, payload, key, sig)) return true
     } catch {
       // ignore malformed key and continue checking remaining trusted keys
     }
@@ -277,6 +380,7 @@ export async function defaultFetchSignatureText(
   return null
 }
 
+/** Stream-compute SHA-512 base64 digest without loading the full archive into memory. */
 export function verifyFileSha512(filePath: string, expectedBase64Sha512: string): Promise<boolean> {
   return new Promise((resolvePromise) => {
     const hash = createHash('sha512')
@@ -287,4 +391,259 @@ export function verifyFileSha512(filePath: string, expectedBase64Sha512: string)
       resolvePromise(hash.digest('base64') === expectedBase64Sha512)
     })
   })
+}
+
+export interface SignedUpdateVerifyDeps {
+  filePath: string | null
+  expectedSha512?: string | null
+  /** When true, require expectedSha512 from feed metadata alongside manifest sha512. */
+  requireSha512?: boolean
+  expectedVersion: string
+  /** Currently installed app version; REQUIRED so anti-downgrade can never be skipped. */
+  currentVersion: string
+  /** Running (or target) platform ('win32' | 'darwin'); defaults to process.platform. */
+  platform?: NodeJS.Platform
+  sigPath?: string | null
+  signature?: string | null
+  downloadUrl?: string | null
+  sigUrl?: string | null
+  allowedDownloadHosts?: readonly string[]
+  maxArchiveBytes?: number
+  publicKeys?: readonly string[]
+  existsSync?: (path: string) => boolean
+  statSize?: (path: string) => number
+  readSignatureFile?: (path: string) => string
+  fetchSignature?: (url: string, allowedHosts?: readonly string[]) => Promise<string | null>
+  verifyEd25519?: (
+    manifest: SignedUpdateManifest,
+    publicKeyPems: readonly string[],
+  ) => Promise<boolean> | boolean
+  verifySha512?: (filePath: string, expectedBase64: string) => Promise<boolean>
+}
+
+export interface SignedUpdateVerifyOutcome {
+  ok: boolean
+  reason?: 'missing-file' | 'integrity-failed'
+  error?: string
+  resolvedSignature?: string
+  manifest?: SignedUpdateManifest
+}
+
+function artifactFilenameOf(filePath: string): string {
+  return filePath.includes('\\') ? filePath.slice(filePath.lastIndexOf('\\') + 1) : basename(filePath)
+}
+
+/**
+ * Authoritative fail-closed verification for v1 signed update manifests (.zip / .exe):
+ * enforces mandatory `currentVersion` anti-downgrade using the **signed** manifest
+ * version, strict JSON schema, matching platform/filename/size, canonical domain-separated
+ * Ed25519 signature over reconstructed fields against `UPDATE_PUBLIC_KEYS`, and streaming
+ * SHA-512 verification (never reading the full archive into memory).
+ */
+export async function verifySignedUpdateArtifact(
+  deps: SignedUpdateVerifyDeps,
+): Promise<SignedUpdateVerifyOutcome> {
+  if (typeof deps.currentVersion !== 'string' || !deps.currentVersion.trim()) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: 'Refusing update: current application version is missing.',
+    }
+  }
+  if (typeof deps.expectedVersion !== 'string' || !deps.expectedVersion.trim()) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: 'Refusing update: feed version is missing.',
+    }
+  }
+  const runtimePlatform = deps.platform ?? process.platform
+  if (runtimePlatform !== 'win32' && runtimePlatform !== 'darwin') {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: `Refusing update: unsupported platform "${runtimePlatform}".`,
+    }
+  }
+
+  const checkExists = deps.existsSync ?? existsSync
+  if (!deps.filePath || !checkExists(deps.filePath)) {
+    return {
+      ok: false,
+      reason: 'missing-file',
+      error: 'Downloaded update archive was not found. Please retry the download.',
+    }
+  }
+  if (deps.downloadUrl && !isAllowedUpdateDownloadUrl(deps.downloadUrl, deps.allowedDownloadHosts)) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: 'Update download URL is not from an approved HTTPS release host.',
+    }
+  }
+
+  const maxArchiveBytes = deps.maxArchiveBytes ?? MAX_UPDATE_ARCHIVE_BYTES
+  let archiveSize: number
+  try {
+    archiveSize = deps.statSize ? deps.statSize(deps.filePath) : statSync(deps.filePath).size
+  } catch {
+    archiveSize = -1
+  }
+  if (!Number.isFinite(archiveSize) || archiveSize <= 0 || archiveSize > maxArchiveBytes) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: 'Downloaded update exceeds the maximum allowed archive size.',
+    }
+  }
+
+  if (deps.requireSha512 && !deps.expectedSha512) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: 'Update verification checksum is missing.',
+    }
+  }
+
+  const trustedKeys = deps.publicKeys ?? UPDATE_PUBLIC_KEYS
+  if (!trustedKeys.length) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error:
+        'Update signing public keys are not configured (UPDATE_PUBLIC_KEYS is empty). Refusing unverified installer.',
+    }
+  }
+
+  let signatureText: string | null =
+    typeof deps.signature === 'string' && deps.signature.trim().length > 0
+      ? deps.signature.trim()
+      : null
+  if (!signatureText) {
+    const candidateSigPath = deps.sigPath ?? `${deps.filePath}.sig`
+    if (checkExists(candidateSigPath)) {
+      try {
+        if (!deps.readSignatureFile && statSync(candidateSigPath).size > MAX_SIGNATURE_BYTES) {
+          signatureText = null
+        } else {
+          const raw = (deps.readSignatureFile ?? ((p) => readFileSync(p, 'utf8')))(
+            candidateSigPath,
+          ).trim()
+          signatureText = Buffer.byteLength(raw, 'utf8') <= MAX_SIGNATURE_BYTES ? raw : null
+        }
+      } catch {
+        signatureText = null
+      }
+    }
+  }
+  if (!signatureText) {
+    const candidateSigUrls = deriveCandidateSignatureUrls(deps.downloadUrl, deps.sigUrl)
+    for (const sigUrl of candidateSigUrls) {
+      if (!isAllowedUpdateDownloadUrl(sigUrl, deps.allowedDownloadHosts)) {
+        return {
+          ok: false,
+          reason: 'integrity-failed',
+          error: 'Update signature URL is not from an approved HTTPS release host.',
+        }
+      }
+      try {
+        signatureText = await (deps.fetchSignature ?? defaultFetchSignatureText)(
+          sigUrl,
+          deps.allowedDownloadHosts,
+        )
+      } catch {
+        signatureText = null
+      }
+      if (signatureText) break
+    }
+  }
+  if (!signatureText) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: 'Update signed manifest (.sig) is missing or exceeds size limits.',
+    }
+  }
+
+  const manifest = parseSignedUpdateManifest(signatureText, maxArchiveBytes)
+  if (!manifest) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: 'Update signed manifest (.sig) is malformed or has an unsupported format.',
+    }
+  }
+
+  if (manifest.platform !== runtimePlatform) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: `Refusing update: manifest platform "${manifest.platform}" does not match "${runtimePlatform}".`,
+    }
+  }
+
+  const actualFilename = artifactFilenameOf(deps.filePath)
+  if (manifest.file !== actualFilename) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: `Refusing update: manifest file "${manifest.file}" does not match "${actualFilename}".`,
+    }
+  }
+
+  if (manifest.size !== archiveSize) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: `Refusing update: installer size (${archiveSize}) does not match signed manifest (${manifest.size}).`,
+    }
+  }
+
+  if (manifest.version !== deps.expectedVersion) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: `Refusing update: signed manifest version "${manifest.version}" does not match feed version "${deps.expectedVersion}".`,
+    }
+  }
+
+  // Anti-downgrade check strictly compares the SIGNED manifest version against currentVersion.
+  if (!isStrictlyNewerVersion(manifest.version, deps.currentVersion)) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: `Refusing update: signed version ${manifest.version} is not newer than ${deps.currentVersion}.`,
+    }
+  }
+
+  const verifyEd =
+    deps.verifyEd25519 ??
+    ((m, keys) => verifyManifestEd25519Signature(m, keys))
+  if (!(await verifyEd(manifest, trustedKeys))) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: 'Downloaded update manifest failed Ed25519 signature verification. Please retry.',
+    }
+  }
+
+  if (deps.expectedSha512 && deps.expectedSha512 !== manifest.sha512) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: 'Update metadata digest does not match signed manifest.',
+    }
+  }
+
+  // Verify the archive bytes strictly by streaming SHA-512 against the signed manifest.
+  const verifySha = deps.verifySha512 ?? verifyFileSha512
+  if (!(await verifySha(deps.filePath, manifest.sha512))) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: 'Downloaded update failed integrity verification. Please retry.',
+    }
+  }
+
+  return { ok: true, resolvedSignature: signatureText, manifest }
 }

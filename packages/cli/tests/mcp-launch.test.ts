@@ -10,9 +10,9 @@ import {
 } from '../src/mcp-launch'
 import { tempDir } from './helpers'
 
-const WIN_DIR = 'C:\\Users\\Jane Doe\\AppData\\Local\\Programs\\GenOffice\\resources\\cli'
+const WIN_DIR = 'C:\\Users\\Jane Doe\\AppData\\Local\\Programs\\DT Office\\resources\\cli'
 const WIN_APP: McpLaunch = {
-  command: `${WIN_DIR}\\..\\..\\GenOffice.exe`,
+  command: `${WIN_DIR}\\..\\..\\DT Office.exe`,
   args: [`${WIN_DIR}\\genoffice.cjs`, 'mcp'],
   env: { ELECTRON_RUN_AS_NODE: '1' },
 }
@@ -43,11 +43,23 @@ describe('mcp launch entry', () => {
   })
 
   it('runs the packaged Windows app as Node on the bundle, exactly as the app snippet does', () => {
-    const exists = (p: string) => p === `${WIN_DIR}\\..\\..\\GenOffice.exe`
+    const exists = (p: string) => p === `${WIN_DIR}\\..\\..\\DT Office.exe`
     const fromCli = mcpLaunchFromLauncher(`${WIN_DIR}\\genoffice.cmd`, { exists })
     expect(fromCli).toEqual(WIN_APP)
     expect(fromCli).toEqual(mcpLaunch({ status: 'missing', launcherDir: WIN_DIR }))
     expect(fromCli).toEqual(mcpLaunch({ status: 'present', launcherDir: WIN_DIR }))
+
+    // Legacy pre-rename Windows installation layout falls back cleanly to GenOffice.exe
+    const legacyDir = 'C:\\Users\\Jane Doe\\AppData\\Local\\Programs\\GenOffice\\resources\\cli'
+    expect(
+      mcpLaunchFromLauncher(`${legacyDir}\\genoffice.cmd`, {
+        exists: (p: string) => p === `${legacyDir}\\..\\..\\GenOffice.exe`,
+      }),
+    ).toEqual({
+      command: `${legacyDir}\\..\\..\\GenOffice.exe`,
+      args: [`${legacyDir}\\genoffice.cjs`, 'mcp'],
+      env: { ELECTRON_RUN_AS_NODE: '1' },
+    })
   })
 
   it('runs a Windows checkout on the system node with the built bundle', () => {
@@ -68,6 +80,7 @@ describe('mcp launch entry', () => {
     expect(isGenofficeLauncher('/opt/GenOffice/resources/cli/genoffice')).toBe(true)
     expect(isGenofficeLauncher('C:\\GenOffice\\resources\\cli\\genoffice.cmd')).toBe(true)
     expect(isGenofficeLauncher('C:\\Program Files\\GenOffice\\GenOffice.exe')).toBe(true)
+    expect(isGenofficeLauncher('C:\\Program Files\\DT Office\\DT Office.exe')).toBe(true)
     expect(isGenofficeLauncher(WIN_APP.command, WIN_APP.args)).toBe(true)
     expect(
       isGenofficeLauncher('node', ['C:\\src\\packages\\cli\\dist\\genoffice.cjs', 'mcp']),
@@ -135,7 +148,7 @@ describe('mcp launch entry', () => {
       ELECTRON_RUN_AS_NODE: '1',
       GENOFFICE_MCP_COMPACT_SCHEMAS: '1',
     })
-    const exists = (p: string) => p === `${WIN_DIR}\\..\\..\\GenOffice.exe`
+    const exists = (p: string) => p === `${WIN_DIR}\\..\\..\\DT Office.exe`
     expect(
       mcpLaunch({ status: 'present', launcherDir: WIN_DIR }, { compactSchemas: true }),
     ).toEqual(compact)

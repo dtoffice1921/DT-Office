@@ -899,8 +899,9 @@ export function initAutoUpdater(
       const outcome = await verifySignedUpdateArtifact({
         filePath,
         requireSha512: false,
-        expectedVersion: latestSeenVersion ?? undefined,
+        expectedVersion: latestSeenVersion ?? '',
         currentVersion: app.getVersion(),
+        platform: process.platform,
         downloadUrl: downloadedArchiveUrl,
         allowedDownloadHosts: feedHost,
         publicKeys: testHooks?.publicKeys ?? UPDATE_PUBLIC_KEYS,
@@ -991,19 +992,14 @@ export function initAutoUpdater(
   const verifyWindowsDownloadedUpdate = async (
     stage: 'download' | 'pre-install',
   ): Promise<{ ok: boolean; error?: string }> => {
-    const versionToVerify = latestSeenVersion
-    if (!versionToVerify || !isStrictlyNewerVersion(versionToVerify, app.getVersion())) {
-      const msg = 'Downloaded update version is not newer than installed version.'
-      log(`Windows verification rejected (${stage}, anti-downgrade):`, versionToVerify)
-      await removeCachedWindowsUpdateFiles(downloadedFilePath)
-      return { ok: false, error: msg }
-    }
+    const versionToVerify = latestSeenVersion ?? ''
     const outcome = await verifySignedUpdateArtifact({
       filePath: downloadedFilePath,
       expectedSha512: downloadedExpectedSha512,
       requireSha512: false,
       expectedVersion: versionToVerify,
       currentVersion: app.getVersion(),
+      platform: process.platform,
       downloadUrl: downloadedArchiveUrl,
       sigUrl: downloadedSigUrl,
       allowedDownloadHosts: feedHost,

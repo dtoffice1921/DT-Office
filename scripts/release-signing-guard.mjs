@@ -1,22 +1,22 @@
 #!/usr/bin/env node
 /**
- * Release-time signing & verification guard for Ed25519 detached update signatures.
+ * Release-time signing & verification guard for Ed25519 v1 signed update manifests.
  *
  * Enforces all four release invariants:
  *   (a) Fails if embedded `UPDATE_PUBLIC_KEYS` is empty.
  *   (b) Derives the SPKI public key from the private signing key and fails if it
  *       does not match any key in `UPDATE_PUBLIC_KEYS`.
- *   (c) Re-verifies every generated `.sig` against the final artifact bytes using
- *       the app's own `verifyFileEd25519Signature` function.
+ *   (c) Re-verifies every generated `.sig` manifest against the final artifact bytes
+ *       using the app's exact `verifySignedUpdateArtifact` function.
  *   (d) Verifies that `<artifact>.sig` basename & directory strictly match the artifact.
  */
 import { createPrivateKey, createPublicKey } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   UPDATE_PUBLIC_KEYS,
-  verifyFileEd25519Signature,
+  verifySignedUpdateArtifact,
 } from '../apps/shell/src/shared/update-signing.ts'
 
 export function loadPrivateSigningKeyPem(env = process.env, cliKeyPath = '') {
@@ -82,13 +82,16 @@ export function assertReleaseSigningConfigured({
 
 /**
  * (a), (c) & (d): Verify `.sig` filename/location strictly matches the artifact,
- * and verify the signature bytes using the app's exact `verifyFileEd25519Signature`.
+ * and verify the v1 signed manifest + streaming SHA-512 using the app's exact
+ * `verifySignedUpdateArtifact` function.
  */
 export async function verifySignedReleaseArtifact({
   artifactPath,
   sigPath,
+  version,
+  platform,
   publicKeys = UPDATE_PUBLIC_KEYS,
-  verifyFn = verifyFileEd25519Signature,
+  verifyArtifactFn = verifySignedUpdateArtifact,
 }) {
   if (!Array.isArray(publicKeys) || publicKeys.length === 0) {
     throw new Error(
@@ -112,14 +115,40 @@ export async function verifySignedReleaseArtifact({
       `Detached signature path mismatch: expected "${expectedSigName}" next to "${resolvedArtifact}", got "${resolvedSig}".`,
     )
   }
-  const sigText = readFileSync(resolvedSig, 'utf8')
-  const valid = await verifyFn(resolvedArtifact, sigText, publicKeys)
-  if (!valid) {
+
+  const lower = resolvedArtifact.toLowerCase()
+  const targetPlatform =
+    platform ?? (lower.endsWith('.exe') ? 'win32' : lower.endsWith('.zip') ? 'darwin' : '')
+  if (targetPlatform !== 'win32' && targetPlatform !== 'darwin') {
+    throw new Error(`Unsupported or unrecognized release artifact platform: ${resolvedArtifact}`)
+  }
+  const expectedVersion = version?.trim()
+  if (!expectedVersion) {
+    throw new Error('Release version is required to verify signed update manifest.')
+  }
+
+  const outcome = await verifyArtifactFn({
+    filePath: resolvedArtifact,
+    sigPath: resolvedSig,
+    expectedVersion,
+    currentVersion: '0.0.0',
+    platform: targetPlatform,
+    publicKeys,
+    requireSha512: false,
+  })
+  if (!outcome.ok) {
     throw new Error(
-      `Release signature self-check failed using app verifier on "${resolvedArtifact}" with "${resolvedSig}".`,
+      outcome.error ??
+        `Release manifest self-check failed using app verifier on "${resolvedArtifact}".`,
     )
   }
   return true
+}
+
+function defaultShellVersion() {
+  const here = dirname(fileURLToPath(import.meta.url))
+  const pkgPath = resolve(here, '../apps/shell/package.json')
+  return JSON.parse(readFileSync(pkgPath, 'utf8')).version
 }
 
 function parseCliArgs(argv) {
@@ -127,22 +156,28 @@ function parseCliArgs(argv) {
   let verifyArtifact = ''
   let sigPath = ''
   let keyPath = ''
+  let version = ''
+  let platform = ''
   for (let i = 2; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === '--check-key') checkKey = true
     else if (arg === '--verify' && argv[i + 1]) verifyArtifact = argv[++i]
     else if (arg === '--sig' && argv[i + 1]) sigPath = argv[++i]
     else if ((arg === '--key' || arg === '-k') && argv[i + 1]) keyPath = argv[++i]
+    else if ((arg === '--version' || arg === '-v') && argv[i + 1]) version = argv[++i]
+    else if ((arg === '--platform' || arg === '-p') && argv[i + 1]) platform = argv[++i]
     else throw new Error(`Unknown argument: ${arg}`)
   }
-  return { checkKey, verifyArtifact, sigPath, keyPath }
+  return { checkKey, verifyArtifact, sigPath, keyPath, version, platform }
 }
 
 async function runCli() {
-  const { checkKey, verifyArtifact, sigPath, keyPath } = parseCliArgs(process.argv)
+  const { checkKey, verifyArtifact, sigPath, keyPath, version, platform } = parseCliArgs(
+    process.argv,
+  )
   if (!checkKey && !verifyArtifact) {
     console.error(
-      'Usage: node scripts/release-signing-guard.mjs (--check-key | --verify <artifact> [--sig <artifact.sig>]) [--key <private.pem>]',
+      'Usage: node scripts/release-signing-guard.mjs (--check-key | --verify <artifact> [--version <x.y.z>] [--platform win32|darwin] [--sig <artifact.sig>]) [--key <private.pem>]',
     )
     process.exit(2)
   }
@@ -155,6 +190,8 @@ async function runCli() {
     await verifySignedReleaseArtifact({
       artifactPath: verifyArtifact,
       sigPath: sigPath || undefined,
+      version: version || defaultShellVersion(),
+      platform: platform || undefined,
     })
     console.log(`[release-signing-guard] Verified release signature for ${resolve(verifyArtifact)}`)
   }

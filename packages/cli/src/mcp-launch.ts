@@ -44,9 +44,9 @@ function compact(launch: McpLaunch, opts: { compactSchemas?: boolean }): McpLaun
   return opts.compactSchemas ? withCompactSchemas(launch) : launch
 }
 
-function windowsAppLaunch(dir: string): McpLaunch {
+function windowsAppLaunch(dir: string, exeName = 'DT Office.exe'): McpLaunch {
   return {
-    command: `${dir}\\..\\..\\GenOffice.exe`,
+    command: `${dir}\\..\\..\\${exeName}`,
     args: [`${dir}\\genoffice.cjs`, 'mcp'],
     env: { ELECTRON_RUN_AS_NODE: '1' },
   }
@@ -63,8 +63,8 @@ export interface LauncherLaunchOptions {
 /**
  * `mcp install`: always the absolute launcher, never the bare name. On Windows
  * the packaged app is run as Node (same entry as the app's snippet); a checkout
- * has no GenOffice.exe beside it and runs the bundle on the system node, as the
- * bin/genoffice script does.
+ * has no DT Office.exe (or legacy GenOffice.exe) beside it and runs the bundle on
+ * the system node, as the bin/genoffice script does.
  */
 export function mcpLaunchFromLauncher(
   launcher: string,
@@ -75,8 +75,10 @@ export function mcpLaunchFromLauncher(
   const sep = isWindowsPath(launcher) ? '\\' : '/'
   const dir = launcher.slice(0, Math.max(launcher.lastIndexOf('\\'), launcher.lastIndexOf('/')))
   const exists = opts.exists ?? (() => false)
+  if (exists(`${dir}${sep}..${sep}..${sep}DT Office.exe`))
+    return compact(windowsAppLaunch(dir, 'DT Office.exe'), opts)
   if (exists(`${dir}${sep}..${sep}..${sep}GenOffice.exe`))
-    return compact(windowsAppLaunch(dir), opts)
+    return compact(windowsAppLaunch(dir, 'GenOffice.exe'), opts)
   const bundle = exists(`${dir}${sep}genoffice.cjs`)
     ? `${dir}${sep}genoffice.cjs`
     : `${dir}${sep}..${sep}dist${sep}genoffice.cjs`

@@ -878,9 +878,18 @@ const config = {
     ensureThirdPartyNotices()
     assertModuleTreesPresent()
     ensureCliBundleCarriesAppVersion()
-    if (context.electronPlatformName === 'darwin' && includeMacX64) {
-      assertUniversalSidecar()
-      assertUniversalVisionOcr()
+    if (context.electronPlatformName === 'darwin') {
+      if (includeMacX64) {
+        assertUniversalSidecar()
+        assertUniversalVisionOcr()
+      } else {
+        const macSidecar = join(__dirname, '../sheets/native/xlsx-engine/target/release/xlsx-sidecar')
+        if (!existsSync(macSidecar)) {
+          throw new Error(
+            `darwin extraResources source missing: ${macSidecar} (run "npm run native:build -w @genoffice/sheets" with Rust/cargo installed)`,
+          )
+        }
+      }
     }
     if (context.electronPlatformName === 'win32' && !existsSync(join(__dirname, WIN_SIDECAR))) {
       throw new Error(

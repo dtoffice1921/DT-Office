@@ -31,13 +31,41 @@ npm run release -w @genoffice/shell        # macOS
 npm run release:win -w @genoffice/shell    # Windows
 ```
 
-`run-release-builder.mjs` + `release-signing-guard.mjs` block publishing `--mac` or `--win` releases when `UPDATE_SIGNING_KEY_PATH`/`UPDATE_SIGNING_KEY` is missing, when `UPDATE_PUBLIC_KEYS` is empty, or when the private signing key's derived public key does not match `UPDATE_PUBLIC_KEYS`. In `afterAllArtifactBuild` ([`apps/shell/build/notarize-dmg.js`](../apps/shell/build/notarize-dmg.js)), after packaging and any platform code-signing completes, every `.zip` and `.exe` artifact is signed with `scripts/sign-update.mjs` and immediately re-verified using the app's own `verifyFileEd25519Signature` + exact filename check before `electron-builder` uploads both `<artifact>` and `<artifact>.sig` to GitHub Releases.
+`run-release-builder.mjs` + `release-signing-guard.mjs` block publishing `--mac` or `--win` releases when `UPDATE_SIGNING_KEY_PATH`/`UPDATE_SIGNING_KEY` is missing, when `UPDATE_PUBLIC_KEYS` is empty, or when the private signing key's derived public key does not match `UPDATE_PUBLIC_KEYS`. Release builds also set `GENOFFICE_REQUIRE_NATIVE=1` so a missing `cargo` / Rust `xlsx-sidecar` binary fails the release rather than silently shipping without it.
+
+In `afterAllArtifactBuild` ([`apps/shell/build/notarize-dmg.js`](../apps/shell/build/notarize-dmg.js)), after packaging and any platform code-signing completes, every `.zip` and `.exe` artifact is signed with `scripts/sign-update.mjs` (`--version`, `--platform`) and immediately re-verified using the app's own `verifySignedUpdateArtifact` + exact filename check before `electron-builder` uploads both `<artifact>` and `<artifact>.sig` to GitHub Releases.
+
+### Signed `.sig` Manifest Format (`v: 1`)
+
+Each `.sig` file is UTF-8 JSON (max `4 KiB`) containing:
+
+```json
+{
+  "v": 1,
+  "platform": "win32",
+  "version": "1.0.8",
+  "file": "DT Office Setup 1.0.8.exe",
+  "size": 123456789,
+  "sha512": "<base64 SHA-512>",
+  "signature": "<base64 Ed25519>"
+}
+```
+
+Instead of signing raw JSON formatting, both `sign-update.mjs` and the verifier reconstruct the exact domain-separated UTF-8 signing string from the parsed fields:
+
+```text
+dt-office-update/v1\n<platform>\n<version>\n<file>\n<size>\n<sha512>
+```
+
+The verifier validates strict schema/types (rejecting unknown `v`, missing or extra fields), verifies the Ed25519 signature over the canonical string, confirms runtime `platform`, artifact basename `file`, exact byte `size`, streaming SHA-512 (`createReadStream`, O(1) memory), that signed `manifest.version` matches the feed's `expectedVersion`, and that signed `manifest.version` is strictly newer than the running `currentVersion`.
 
 ### Manual Signing (`scripts/sign-update.mjs`)
 
 ```bash
 node scripts/sign-update.mjs \
   --file "apps/shell/release/DT Office Setup 1.0.8.exe" \
+  --version 1.0.8 \
+  --platform win32 \
   --key ~/.secrets/dt-office-update-ed25519.pem
 ```
 
@@ -52,10 +80,10 @@ Upload both the installer (`.zip` / `.exe`) and its matching `.sig` to GitHub Re
 ## 3. Security Enforcements
 
 - **Primary Ed25519 gate in `updater.ts` (Windows) & `mac-zip-updater.ts` (macOS):**
-  - Verifies `<artifact>.sig` against `UPDATE_PUBLIC_KEYS` using `crypto.verify` before running any installer or `ditto` extraction. SHA-512 remains a secondary check.
+  - Verifies `<artifact>.sig` (v1 version-bound JSON manifest) against `UPDATE_PUBLIC_KEYS` using `crypto.verify` before running any installer or `ditto` extraction. Archive SHA-512 is streamed (`createReadStream`) against the signed manifest digest and feed digest.
   - On Windows (`win32`), `autoInstallOnAppQuit` stays `false` permanently (`BaseUpdater.addQuitHandler()` is never armed with a synchronous unverified quit handler). Updates verify **(i) immediately after download/cache-hit** in `update-downloaded` (UI locks the **Restart & Install** button in a `'verifying'` state until verification completes) and **(ii) immediately before every `quitAndInstall`**. Silent auto-install-on-quit is intentionally disabled on Windows — include in release notes that users click **Restart & Install** so every install passes pre-execution Ed25519 verification. Failed checks delete cached `.exe`/`.sig`/`update-info.json`.
   - Never rely on `NsisUpdater.verifyUpdateCodeSignature` alone (`electron-updater@6.8.9` skips that hook whenever `app-update.yml` has `publisherName == null`), and **never set or spoof `publisherName`** without a real Authenticode certificate (otherwise `electron-updater` rejects valid unsigned installers).
-- **Anti-downgrade:** `isStrictlyNewerVersion` rejects any version `<=` the running app version on both macOS and Windows.
+- **Anti-downgrade & anti-replay:** Strict semver comparison (`isStrictlyNewerVersion`) rejects any signed `manifest.version <= currentVersion` (mandatory `currentVersion`) and rejects signed manifests whose `version`, `platform`, `file`, or `size` disagrees with the running app / update feed.
 - **Origin & size bounds:** Allows downloads and `.sig` fetches (max `4 KiB`) only over `https://` from GitHub Releases hosts (or the explicit baked `https://` feed host in `app-update.yml`), capped at `1 GiB` (`MAX_UPDATE_ARCHIVE_BYTES`).
 
 ---

@@ -6,14 +6,19 @@ import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { UpdateInfo } from 'electron-updater'
 import {
+  buildUpdateManifestSigningMessage,
   isAllowedUpdateDownloadUrl,
   isSquirrelSignatureError,
   isStrictlyNewerVersion,
+  parseSignedUpdateManifest,
   prepareAndInstallMacZipUpdate,
   resolveDownloadedUpdateFile,
-  verifyFileEd25519Signature,
   verifyFileSha512,
+  verifyManifestEd25519Signature,
+  verifySignedUpdateArtifact,
   type MacZipUpdateDeps,
+  type SignedUpdateManifest,
+  type UpdateManifestPlatform,
 } from '../src/main/mac-zip-updater'
 
 const tempDirs: string[] = []
@@ -23,8 +28,39 @@ const TEST_KEYS = generateKeyPairSync('ed25519', {
   privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
 })
 const FAKE_ARCHIVE_BYTES = Buffer.from('verified-update-archive-bytes')
-const VALID_TEST_SIG = sign(null, FAKE_ARCHIVE_BYTES, TEST_KEYS.privateKey).toString('base64')
 const VALID_TEST_SHA512 = createHash('sha512').update(FAKE_ARCHIVE_BYTES).digest('base64')
+
+function makeSignedManifestJson(opts: {
+  platform?: UpdateManifestPlatform
+  version?: string
+  file?: string
+  size?: number
+  payload?: Buffer
+  sha512?: string
+  privateKey?: string
+}): string {
+  const platform = opts.platform ?? 'darwin'
+  const version = opts.version ?? '1.0.1'
+  const file = opts.file ?? 'DT-Office-1.0.1-arm64-mac.zip'
+  const payload = opts.payload ?? FAKE_ARCHIVE_BYTES
+  const size = opts.size ?? payload.length
+  const sha512 = opts.sha512 ?? createHash('sha512').update(payload).digest('base64')
+  const unsigned: Omit<SignedUpdateManifest, 'signature'> = {
+    v: 1,
+    platform,
+    version,
+    file,
+    size,
+    sha512,
+  }
+  const message = buildUpdateManifestSigningMessage(unsigned)
+  const signature = sign(null, Buffer.from(message, 'utf8'), opts.privateKey ?? TEST_KEYS.privateKey).toString(
+    'base64',
+  )
+  return `${JSON.stringify({ ...unsigned, signature }, null, 2)}\n`
+}
+
+const VALID_TEST_SIG = makeSignedManifestJson({})
 
 afterEach(() => {
   while (tempDirs.length > 0) {
@@ -228,12 +264,22 @@ describe('mac-zip-updater', () => {
     const sigPath = `${zipPath}.sig`
     const payload = Buffer.from('real-mac-zip-payload-contents')
     writeFileSync(zipPath, payload)
-    const sigB64 = sign(null, payload, TEST_KEYS.privateKey).toString('base64')
-    writeFileSync(sigPath, sigB64, 'utf8')
     const sha512 = createHash('sha512').update(payload).digest('base64')
+    const manifestJson = makeSignedManifestJson({
+      platform: 'darwin',
+      version: '1.0.8',
+      file: 'DT-Office-1.0.8-arm64-mac.zip',
+      payload,
+      sha512,
+    })
+    writeFileSync(sigPath, manifestJson, 'utf8')
 
-    // 1. Real Ed25519 signature verification passes
-    expect(await verifyFileEd25519Signature(zipPath, sigB64, [TEST_KEYS.publicKey])).toBe(true)
+    // 1. Real Ed25519 v1 JSON manifest verification passes
+    const parsed = parseSignedUpdateManifest(manifestJson)
+    expect(parsed).not.toBeNull()
+    if (parsed) {
+      expect(await verifyManifestEd25519Signature(parsed, [TEST_KEYS.publicKey])).toBe(true)
+    }
 
     const run = vi.fn(async (cmd: string) => {
       if (cmd === 'plutil') {
@@ -293,7 +339,14 @@ describe('mac-zip-updater', () => {
       publicKeyEncoding: { type: 'spki', format: 'pem' },
       privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
     })
-    const wrongSig = sign(null, payload, otherKey.privateKey).toString('base64')
+    const wrongSig = makeSignedManifestJson({
+      platform: 'darwin',
+      version: '1.0.8',
+      file: 'DT-Office-1.0.8-arm64-mac.zip',
+      payload,
+      sha512,
+      privateKey: otherKey.privateKey,
+    })
     const runWrong = vi.fn(async () => '')
     const swapWrong = vi.fn()
     const wrongOutcome = await prepareAndInstallMacZipUpdate({
@@ -335,6 +388,161 @@ describe('mac-zip-updater', () => {
     expect(emptyKeyOutcome.reason).toBe('integrity-failed')
   })
 
+  it('enforces version-bound v1 JSON manifest validation, anti-replay, strict semver, and format checks', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mac-zip-manifest-v1-'))
+    tempDirs.push(dir)
+    const filePath = join(dir, 'DT-Office-1.0.8-arm64-mac.zip')
+    const sigPath = `${filePath}.sig`
+    const payload = Buffer.from('signed-v1-manifest-bytes')
+    const sha512 = createHash('sha512').update(payload).digest('base64')
+    writeFileSync(filePath, payload)
+
+    const validJson = makeSignedManifestJson({
+      platform: 'darwin',
+      version: '1.0.8',
+      file: 'DT-Office-1.0.8-arm64-mac.zip',
+      payload,
+      sha512,
+    })
+    writeFileSync(sigPath, validJson, 'utf8')
+
+    // Valid manifest passes
+    await expect(
+      verifySignedUpdateArtifact({
+        filePath,
+        sigPath,
+        expectedSha512: sha512,
+        expectedVersion: '1.0.8',
+        currentVersion: '1.0.7',
+        platform: 'darwin',
+        publicKeys: [TEST_KEYS.publicKey],
+      }),
+    ).resolves.toMatchObject({ ok: true, manifest: { version: '1.0.8', file: 'DT-Office-1.0.8-arm64-mac.zip' } })
+
+    // Tampering each signed field individually after signing must fail
+    const validObj = JSON.parse(validJson) as Record<string, unknown>
+    for (const [field, badVal] of [
+      ['version', '1.0.9'],
+      ['file', 'evil.zip'],
+      ['size', payload.length + 1],
+      ['sha512', Buffer.alloc(64, 7).toString('base64')],
+      ['platform', 'win32'],
+    ] as const) {
+      const tampered = { ...validObj, [field]: badVal }
+      const res = await verifySignedUpdateArtifact({
+        filePath,
+        signature: JSON.stringify(tampered),
+        expectedSha512: sha512,
+        expectedVersion: field === 'version' ? '1.0.9' : '1.0.8',
+        currentVersion: '1.0.7',
+        platform: 'darwin',
+        publicKeys: [TEST_KEYS.publicKey],
+      })
+      expect(res.ok, `Expected tampered ${field} to fail`).toBe(false)
+    }
+
+    // Replay: valid old signed 1.0.8 manifest presented as expectedVersion 2.0.0 from feed -> rejected
+    const replayFeed = await verifySignedUpdateArtifact({
+      filePath,
+      sigPath,
+      expectedSha512: sha512,
+      expectedVersion: '2.0.0',
+      currentVersion: '1.0.7',
+      platform: 'darwin',
+      publicKeys: [TEST_KEYS.publicKey],
+    })
+    expect(replayFeed.ok).toBe(false)
+    expect(replayFeed.error).toContain('manifest version')
+
+    // Replay: valid signed 1.0.8 manifest when currentVersion is already 1.0.8 or 1.0.9 -> rejected
+    const replayInstalled = await verifySignedUpdateArtifact({
+      filePath,
+      sigPath,
+      expectedSha512: sha512,
+      expectedVersion: '1.0.8',
+      currentVersion: '1.0.8',
+      platform: 'darwin',
+      publicKeys: [TEST_KEYS.publicKey],
+    })
+    expect(replayInstalled.ok).toBe(false)
+    expect(replayInstalled.error).toContain('not newer')
+
+    // Replay: missing/invalid currentVersion -> refused (cannot bypass anti-downgrade)
+    const missingCurrent = await verifySignedUpdateArtifact({
+      filePath,
+      sigPath,
+      expectedSha512: sha512,
+      expectedVersion: '1.0.8',
+      currentVersion: '',
+      platform: 'darwin',
+      publicKeys: [TEST_KEYS.publicKey],
+    })
+    expect(missingCurrent.ok).toBe(false)
+
+    // Cross-platform replay: valid win32 signature presented on darwin -> rejected
+    const winSigForDarwin = makeSignedManifestJson({
+      platform: 'win32',
+      version: '1.0.8',
+      file: 'DT-Office-1.0.8-arm64-mac.zip',
+      payload,
+      sha512,
+    })
+    const crossPlat = await verifySignedUpdateArtifact({
+      filePath,
+      signature: winSigForDarwin,
+      expectedSha512: sha512,
+      expectedVersion: '1.0.8',
+      currentVersion: '1.0.7',
+      platform: 'darwin',
+      publicKeys: [TEST_KEYS.publicKey],
+    })
+    expect(crossPlat.ok).toBe(false)
+    expect(crossPlat.error).toContain('manifest platform')
+
+    // Filename mismatch: validly signed for different filename -> rejected
+    const wrongFileSig = makeSignedManifestJson({
+      platform: 'darwin',
+      version: '1.0.8',
+      file: 'other-release.zip',
+      payload,
+      sha512,
+    })
+    const wrongFileRes = await verifySignedUpdateArtifact({
+      filePath,
+      signature: wrongFileSig,
+      expectedSha512: sha512,
+      expectedVersion: '1.0.8',
+      currentVersion: '1.0.7',
+      platform: 'darwin',
+      publicKeys: [TEST_KEYS.publicKey],
+    })
+    expect(wrongFileRes.ok).toBe(false)
+    expect(wrongFileRes.error).toContain('manifest file')
+
+    // Reject unknown v, missing field, extra unknown field, wrong types, >4KiB manifest
+    expect(parseSignedUpdateManifest(JSON.stringify({ ...validObj, v: 2 }))).toBeNull()
+    const { sha512: _omitted, ...missingField } = validObj
+    expect(parseSignedUpdateManifest(JSON.stringify(missingField))).toBeNull()
+    expect(parseSignedUpdateManifest(JSON.stringify({ ...validObj, extra: 'nope' }))).toBeNull()
+    expect(
+      parseSignedUpdateManifest(JSON.stringify({ ...validObj, size: String(payload.length) })),
+    ).toBeNull()
+    expect(parseSignedUpdateManifest('x'.repeat(5000))).toBeNull()
+
+    // Semver edge cases (strict parser)
+    expect(isStrictlyNewerVersion('1.0.10', '1.0.9')).toBe(true)
+    expect(isStrictlyNewerVersion('v1.0.8', '1.0.7')).toBe(true)
+    expect(isStrictlyNewerVersion('1.0.8', '1.0.8-beta.1')).toBe(true)
+    expect(isStrictlyNewerVersion('1.0.8-beta.10', '1.0.8-beta.2')).toBe(true)
+    expect(isStrictlyNewerVersion('1.0.8-beta.2', '1.0.8-beta.10')).toBe(false)
+    expect(isStrictlyNewerVersion('1.0.8+build.2', '1.0.8+build.1')).toBe(false)
+    expect(isStrictlyNewerVersion('1.0.9+build.1', '1.0.8+build.99')).toBe(true)
+    for (const junk of ['', 'abc', '1.0', '1.0.0-', '1.0.0+', '1.0.0-a..b', '01.0.0']) {
+      expect(isStrictlyNewerVersion(junk, '1.0.0')).toBe(false)
+      expect(isStrictlyNewerVersion('2.0.0', junk)).toBe(false)
+    }
+  })
+
   it('enforces anti-downgrade, HTTPS GitHub Releases host allowlist, and size limits', async () => {
     expect(isStrictlyNewerVersion('1.0.8', '1.0.7')).toBe(true)
     expect(isStrictlyNewerVersion('1.0.7', '1.0.7')).toBe(false)
@@ -357,6 +565,7 @@ describe('mac-zip-updater', () => {
       makeBaseDeps({
         expectedVersion: '1.0.0',
         currentVersion: '1.0.7',
+        signature: makeSignedManifestJson({ version: '1.0.0' }),
         run: runDowngrade,
       }),
     )
@@ -421,11 +630,25 @@ describe('mac-zip-updater', () => {
     }
 
     const zipPath = join(dir, 'update.zip')
-    writeFileSync(zipPath, 'sample-zip-payload')
-    execFileSync(process.execPath, [signScript, '--zip', zipPath, '--key', keyOut], {
-      stdio: 'pipe',
-    })
+    const payload = Buffer.from('sample-zip-payload')
+    writeFileSync(zipPath, payload)
+    execFileSync(
+      process.execPath,
+      [signScript, '--file', zipPath, '--version', '1.0.8', '--key', keyOut],
+      { stdio: 'pipe' },
+    )
     const sigText = readFileSync(`${zipPath}.sig`, 'utf8')
-    expect(await verifyFileEd25519Signature(zipPath, sigText, [pubPem])).toBe(true)
+    const parsed = parseSignedUpdateManifest(sigText)
+    expect(parsed).not.toBeNull()
+    const verified = await verifySignedUpdateArtifact({
+      filePath: zipPath,
+      sigPath: `${zipPath}.sig`,
+      expectedSha512: parsed?.sha512 ?? null,
+      expectedVersion: '1.0.8',
+      currentVersion: '1.0.7',
+      platform: 'darwin',
+      publicKeys: [pubPem],
+    })
+    expect(verified).toMatchObject({ ok: true })
   })
 })

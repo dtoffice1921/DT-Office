@@ -45,7 +45,7 @@ function resolvePublishToken() {
   return tryCommand('gh', ['auth', 'token'])
 }
 
-const env = { ...process.env }
+const env = { ...process.env, GENOFFICE_REQUIRE_NATIVE: '1' }
 const plaintextEnvPath = join(shellDir, 'electron-builder.env')
 
 const hasUpdateSigningKey = Boolean(

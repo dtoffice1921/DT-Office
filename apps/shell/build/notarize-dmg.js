@@ -8,14 +8,21 @@
 // With neither present the step is skipped, which is the normal path for
 // contributor builds: `npm run dist:mac` then yields an unsigned dmg.
 const { execFileSync } = require('child_process')
-const { existsSync } = require('fs')
+const { existsSync, readFileSync } = require('fs')
 const { resolve } = require('path')
+
+function resolveReleaseVersion(result) {
+  const fromResult = result?.packager?.appInfo?.version
+  if (typeof fromResult === 'string' && fromResult.trim()) return fromResult.trim()
+  const pkgPath = resolve(__dirname, '../package.json')
+  return JSON.parse(readFileSync(pkgPath, 'utf8')).version
+}
 
 exports.default = function (result) {
   const extraArtifacts = []
 
-  // Sign final macOS (.zip) and Windows (.exe) installer artifacts with detached Ed25519 .sig
-  // after all packaging/Authenticode steps complete and before electron-builder uploads them.
+  // Sign final macOS (.zip) and Windows (.exe) installer artifacts with detached Ed25519
+  // v1 JSON manifests (.sig) after all packaging/Authenticode steps complete.
   const hasSigningKey = Boolean(
     process.env.UPDATE_SIGNING_KEY_PATH?.trim() || process.env.UPDATE_SIGNING_KEY?.trim(),
   )
@@ -30,13 +37,41 @@ exports.default = function (result) {
     if (!existsSync(guardScript)) {
       throw new Error(`Release signing guard missing: ${guardScript}`)
     }
+    const releaseVersion = resolveReleaseVersion(result)
     execFileSync(process.execPath, [guardScript, '--check-key'], { stdio: 'inherit' })
     for (const artifactPath of signableArtifacts) {
-      execFileSync(process.execPath, [signScript, '--file', artifactPath], { stdio: 'inherit' })
+      const targetPlatform = artifactPath.toLowerCase().endsWith('.exe') ? 'win32' : 'darwin'
+      execFileSync(
+        process.execPath,
+        [
+          signScript,
+          '--file',
+          artifactPath,
+          '--version',
+          releaseVersion,
+          '--platform',
+          targetPlatform,
+        ],
+        { stdio: 'inherit' },
+      )
       const sigPath = `${artifactPath}.sig`
-      execFileSync(process.execPath, [guardScript, '--verify', artifactPath, '--sig', sigPath], {
-        stdio: 'inherit',
-      })
+      execFileSync(
+        process.execPath,
+        [
+          guardScript,
+          '--verify',
+          artifactPath,
+          '--sig',
+          sigPath,
+          '--version',
+          releaseVersion,
+          '--platform',
+          targetPlatform,
+        ],
+        {
+          stdio: 'inherit',
+        },
+      )
       extraArtifacts.push(sigPath)
     }
   } else if (signableArtifacts.length > 0 && requireUpdateSig) {

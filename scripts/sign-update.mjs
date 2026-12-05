@@ -1,32 +1,43 @@
 #!/usr/bin/env node
 /**
- * Create a detached Ed25519 signature (.sig) for a macOS (.zip) or Windows (.exe)
- * update artifact.
+ * Create a detached Ed25519 v1 JSON manifest signature (.sig) for a macOS (.zip)
+ * or Windows (.exe) update artifact.
  *
  * Private key source order:
- *   1. --key <path> (or 2nd positional argument)
+ *   1. --key <path> (or positional argument after file)
  *   2. UPDATE_SIGNING_KEY_PATH env var (path to PKCS#8 PEM file)
  *   3. UPDATE_SIGNING_KEY env var (PKCS#8 PEM string, e.g. CI secret)
  */
-import { createPrivateKey, sign } from 'node:crypto'
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { createHash, createPrivateKey, sign } from 'node:crypto'
+import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { basename, resolve } from 'node:path'
+import {
+  buildUpdateManifestSigningMessage,
+  MAX_SIGNATURE_BYTES,
+} from '../apps/shell/src/shared/update-signing.ts'
 
 function parseArgs(argv) {
   let filePath = ''
   let keyPath = ''
   let outPath = ''
+  let version = ''
+  let platform = ''
   for (let i = 2; i < argv.length; i++) {
     const arg = argv[i]
-    if ((arg === '--file' || arg === '--artifact' || arg === '--zip' || arg === '-f' || arg === '-z') && argv[i + 1]) {
+    if (
+      (arg === '--file' || arg === '--artifact' || arg === '--zip' || arg === '-f' || arg === '-z') &&
+      argv[i + 1]
+    ) {
       filePath = argv[++i]
     } else if ((arg === '--key' || arg === '-k') && argv[i + 1]) keyPath = argv[++i]
     else if ((arg === '--out' || arg === '-o') && argv[i + 1]) outPath = argv[++i]
+    else if ((arg === '--version' || arg === '-v') && argv[i + 1]) version = argv[++i]
+    else if ((arg === '--platform' || arg === '-p') && argv[i + 1]) platform = argv[++i]
     else if (!arg.startsWith('-') && !filePath) filePath = arg
     else if (!arg.startsWith('-') && !keyPath) keyPath = arg
     else throw new Error(`Unknown argument: ${arg}`)
   }
-  return { filePath, keyPath, outPath }
+  return { filePath, keyPath, outPath, version, platform }
 }
 
 function loadPrivateKeyPem(cliKeyPath) {
@@ -48,11 +59,34 @@ function loadPrivateKeyPem(cliKeyPath) {
   )
 }
 
-function main() {
-  const { filePath, keyPath, outPath } = parseArgs(process.argv)
-  if (!filePath) {
+function streamSha512Base64(filePath) {
+  return new Promise((resolveHash, rejectHash) => {
+    const hash = createHash('sha512')
+    const stream = createReadStream(filePath)
+    stream.on('data', (chunk) => hash.update(chunk))
+    stream.on('error', rejectHash)
+    stream.on('end', () => resolveHash(hash.digest('base64')))
+  })
+}
+
+function resolvePlatform(explicitPlatform, filePath) {
+  if (explicitPlatform) {
+    if (explicitPlatform !== 'win32' && explicitPlatform !== 'darwin') {
+      throw new Error(`Unsupported --platform "${explicitPlatform}" (expected win32 or darwin).`)
+    }
+    return explicitPlatform
+  }
+  const lower = filePath.toLowerCase()
+  if (lower.endsWith('.exe')) return 'win32'
+  if (lower.endsWith('.zip')) return 'darwin'
+  throw new Error('Cannot infer target platform from filename; pass --platform win32|darwin.')
+}
+
+async function main() {
+  const { filePath, keyPath, outPath, version, platform } = parseArgs(process.argv)
+  if (!filePath || !version) {
     console.error(
-      'Usage: node scripts/sign-update.mjs --file <release.zip|Setup.exe> [--key <private.pem>] [--out <artifact.sig>]',
+      'Usage: node scripts/sign-update.mjs --file <release.zip|Setup.exe> --version <x.y.z> [--platform win32|darwin] [--key <private.pem>] [--out <artifact.sig>]',
     )
     process.exit(2)
   }
@@ -62,22 +96,49 @@ function main() {
     throw new Error(`Update artifact not found: ${resolvedFile}`)
   }
 
+  const targetPlatform = resolvePlatform(platform.trim(), resolvedFile)
+  const cleanVersion = version.trim()
+  const fileName = basename(resolvedFile)
+  const size = statSync(resolvedFile).size
+  if (!Number.isSafeInteger(size) || size <= 0) {
+    throw new Error(`Invalid update artifact byte size (${size}): ${resolvedFile}`)
+  }
+
   const pem = loadPrivateKeyPem(keyPath)
   const privateKey = createPrivateKey(pem)
   if (privateKey.asymmetricKeyType !== 'ed25519') {
     throw new Error(`Expected an Ed25519 private key, got ${privateKey.asymmetricKeyType}`)
   }
 
-  const archiveBytes = readFileSync(resolvedFile)
-  const signature = sign(null, archiveBytes, privateKey)
+  const sha512 = await streamSha512Base64(resolvedFile)
+  const canonicalMessage = buildUpdateManifestSigningMessage({
+    platform: targetPlatform,
+    version: cleanVersion,
+    file: fileName,
+    size,
+    sha512,
+  })
+  const signature = sign(null, Buffer.from(canonicalMessage, 'utf8'), privateKey).toString('base64')
+  const manifest = {
+    v: 1,
+    platform: targetPlatform,
+    version: cleanVersion,
+    file: fileName,
+    size,
+    sha512,
+    signature,
+  }
+  const serialized = `${JSON.stringify(manifest)}\n`
+  if (Buffer.byteLength(serialized, 'utf8') > MAX_SIGNATURE_BYTES) {
+    throw new Error(`Generated manifest exceeds ${MAX_SIGNATURE_BYTES} bytes.`)
+  }
+
   const resolvedOut = resolve(outPath || `${resolvedFile}.sig`)
-  writeFileSync(resolvedOut, `${signature.toString('base64')}\n`, 'utf8')
-  console.log(`[sign-update] Wrote Ed25519 signature: ${resolvedOut}`)
+  writeFileSync(resolvedOut, serialized, 'utf8')
+  console.log(`[sign-update] Wrote signed v1 manifest: ${resolvedOut}`)
 }
 
-try {
-  main()
-} catch (err) {
+main().catch((err) => {
   console.error(`[sign-update] ${err instanceof Error ? err.message : String(err)}`)
   process.exit(1)
-}
+})

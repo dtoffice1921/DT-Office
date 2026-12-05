@@ -454,7 +454,13 @@ function cordisRemove(text: string): string {
   return [...lines.slice(0, own[0]), ...lines.slice(own[1])].join('\n')
 }
 
-const LAUNCHER_NAMES = new Set(['genoffice', 'genoffice.cmd', 'genoffice.exe'])
+const LAUNCHER_NAMES = new Set([
+  'genoffice',
+  'genoffice.cmd',
+  'genoffice.exe',
+  'dt office',
+  'dt office.exe',
+])
 
 /**
  * Any genoffice launcher, whatever install it came from (an older app path is

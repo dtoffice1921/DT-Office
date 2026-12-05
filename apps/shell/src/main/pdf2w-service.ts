@@ -12,9 +12,10 @@ import { BrowserWindow, app, clipboard, dialog, ipcMain } from 'electron'
 import { atomicWriteFile } from '@genoffice/electron-utils'
 import { DEFAULT_GEMINI_MODEL, getGeminiApiKey } from '@genoffice/ai-provider'
 import { convertPdfFileToDocxLocal, ensurePdfium } from './pdf2docx-local'
+import { chainPdfium } from '../../../pdf/src/main/wasm-path'
 import {
   encodeRgbaPng,
-  withPdfDocumentAsync,
+  withPdfDocument,
   type PdfiumModule,
 } from '../../../../packages/pdf2docx/src/extract'
 import {
@@ -841,6 +842,8 @@ export async function convertPdfLocally(
           message: `Đang xử lý & nhận diện trang ${page}/${total} (PDFium + Apple Vision OCR)...`,
         })
       },
+      undefined,
+      signal,
     )
 
     if (signal?.aborted) {
@@ -892,10 +895,6 @@ export async function analyzePdfForExam(
   }
 
   try {
-    const pdfium = await ensurePdfium()
-    if (signal?.aborted) {
-      return { ok: false, cancelled: true, error: PDF2W_ABORT_MESSAGE }
-    }
     const fileBuf = await fsPromises.readFile(pdfPath)
     const pdfBytes = new Uint8Array(fileBuf.buffer, fileBuf.byteOffset, fileBuf.byteLength)
 
@@ -903,50 +902,64 @@ export async function analyzePdfForExam(
     const pagesData: Pdf2wPageExtraction[] = []
     let usedModelName = preferredModel
 
-    // Reuse a single opened PDFium document across all pages.
-    // withPdfDocumentAsync guarantees _FPDF_CloseDocument and _free on success, error, or abort.
-    const result = await withPdfDocumentAsync(pdfium, pdfBytes, async (doc) => {
-      const totalPages = pdfium._FPDF_GetPageCount(doc)
-      if (totalPages <= 0) {
-        return { ok: false as const, error: 'Tệp PDF không có trang nào hoặc không thể đọc được.' }
+    const totalPages = await chainPdfium(async () => {
+      const pdfium = await ensurePdfium()
+      return withPdfDocument(pdfium, pdfBytes, (doc) => pdfium._FPDF_GetPageCount(doc))
+    })
+    if (totalPages <= 0) {
+      return { ok: false as const, error: 'Tệp PDF không có trang nào hoặc không thể đọc được.' }
+    }
+
+    for (let idx = 0; idx < totalPages; idx++) {
+      if (signal?.aborted) {
+        return { ok: false as const, cancelled: true, error: PDF2W_ABORT_MESSAGE }
       }
+      let pageRgba: Uint8Array | null = null
+      let pageWidth = 0
+      let pageHeight = 0
+      let pagePngBytes: Uint8Array | null = null
 
-      for (let idx = 0; idx < totalPages; idx++) {
-        if (signal?.aborted) {
-          return { ok: false as const, cancelled: true, error: PDF2W_ABORT_MESSAGE }
-        }
-        let pageRgba: Uint8Array | null = null
-        let pageWidth = 0
-        let pageHeight = 0
-        let pagePngBytes: Uint8Array | null = null
-
-        try {
-          const page = pdfium._FPDF_LoadPage(doc, idx)
-          if (!page) continue
-          try {
-            const widthPt = pdfium._FPDF_GetPageWidthF(page)
-            const heightPt = pdfium._FPDF_GetPageHeightF(page)
-            const width = Math.max(1, Math.round(widthPt * scale))
-            const height = Math.max(1, Math.round(heightPt * scale))
-            const bitmap = pdfium._FPDFBitmap_Create(width, height, 0)
-            if (bitmap) {
+      try {
+        // Lock PDFium only while rendering this single page so Gemini HTTP awaits
+        // (and any nested convertPdfLocally fallback) never hold or deadlock the mutex.
+        const renderedPage = await chainPdfium(async () => {
+          if (signal?.aborted) return null
+          const pdfium = await ensurePdfium()
+          return withPdfDocument(pdfium, pdfBytes, (doc) => {
+            const page = pdfium._FPDF_LoadPage(doc, idx)
+            if (!page) return null
+            try {
+              const widthPt = pdfium._FPDF_GetPageWidthF(page)
+              const heightPt = pdfium._FPDF_GetPageHeightF(page)
+              const width = Math.max(1, Math.round(widthPt * scale))
+              const height = Math.max(1, Math.round(heightPt * scale))
+              const bitmap = pdfium._FPDFBitmap_Create(width, height, 0)
+              if (!bitmap) return null
               try {
                 pdfium._FPDFBitmap_FillRect(bitmap, 0, 0, width, height, 0xffffffff)
                 pdfium._FPDF_RenderPageBitmap(bitmap, page, 0, 0, width, height, 0, 0)
                 const rendered = bitmapToRgbaBuffer(pdfium, bitmap)
-                if (rendered) {
-                  pageRgba = rendered.rgba
-                  pageWidth = rendered.width
-                  pageHeight = rendered.height
-                  pagePngBytes = encodeRgbaPng(rendered.rgba, rendered.width, rendered.height)
+                if (!rendered) return null
+                return {
+                  rgba: rendered.rgba,
+                  width: rendered.width,
+                  height: rendered.height,
+                  pngBytes: encodeRgbaPng(rendered.rgba, rendered.width, rendered.height),
                 }
               } finally {
                 pdfium._FPDFBitmap_Destroy(bitmap)
               }
+            } finally {
+              pdfium._FPDF_ClosePage(page)
             }
-          } finally {
-            pdfium._FPDF_ClosePage(page)
-          }
+          })
+        })
+        if (renderedPage) {
+          pageRgba = renderedPage.rgba
+          pageWidth = renderedPage.width
+          pageHeight = renderedPage.height
+          pagePngBytes = renderedPage.pngBytes
+        }
 
           if (!pageRgba || !pagePngBytes) continue
           if (signal?.aborted) {
@@ -1027,9 +1040,6 @@ export async function analyzePdfForExam(
         pages: pagesData,
         modelUsed: usedModelName,
       }
-    })
-
-    return result
   } catch (err) {
     if (isAbortError(err, signal)) {
       return { ok: false, cancelled: true, error: PDF2W_ABORT_MESSAGE }
@@ -1045,6 +1055,8 @@ const activePdf2wControllers = new Map<number, AbortController>()
 const MAX_CHAT_FILE_BYTES = 32 * 1024 * 1024
 const MAX_PICKED_TEXT_BYTES = 16 * 1024 * 1024
 const authorizedPickedTextBySender = new Map<number, Set<string>>()
+const authorizedPickedPdfBySender = new Map<number, Set<string>>()
+const authorizedRecentPdfPaths = new Set<string>()
 const authorizedChatSessionPaths = new Set<string>()
 
 function canonicalPath(filePath: string): string {
@@ -1074,6 +1086,29 @@ function isAuthorizedPickedText(senderId: number, filePath: string): boolean {
   const set = authorizedPickedTextBySender.get(senderId)
   if (!set) return false
   return set.has(resolve(filePath)) || set.has(canonicalPath(filePath))
+}
+
+function authorizePickedPdf(sender: Electron.WebContents, filePath: string): void {
+  const senderId = sender.id
+  let set = authorizedPickedPdfBySender.get(senderId)
+  if (!set) {
+    set = new Set()
+    authorizedPickedPdfBySender.set(senderId, set)
+    sender.once('destroyed', () => {
+      authorizedPickedPdfBySender.delete(senderId)
+    })
+  }
+  set.add(resolve(filePath))
+  set.add(canonicalPath(filePath))
+}
+
+function isAuthorizedPdfPath(senderId: number, filePath: string): boolean {
+  const resolved = resolve(filePath)
+  const canon = canonicalPath(filePath)
+  if (authorizedRecentPdfPaths.has(resolved) || authorizedRecentPdfPaths.has(canon)) return true
+  const set = authorizedPickedPdfBySender.get(senderId)
+  if (!set) return false
+  return set.has(resolved) || set.has(canon)
 }
 
 export function cancelPdf2wAnalysis(senderId?: number): boolean {
@@ -1142,7 +1177,15 @@ export function registerPdf2wIpc(deps: {
 
   ipcMain.handle(HOME_CHANNELS.pdf2wListRecentPdfs, async (): Promise<Pdf2wRecentPdf[]> => {
     const saveDir = deps.getDefaultSaveDir()
-    return listRecentPdfs(saveDir ? [saveDir] : [], 20)
+    const recent = await listRecentPdfs(saveDir ? [saveDir] : [], 20)
+    authorizedRecentPdfPaths.clear()
+    for (const r of recent) {
+      if (r.path) {
+        authorizedRecentPdfPaths.add(resolve(r.path))
+        authorizedRecentPdfPaths.add(canonicalPath(r.path))
+      }
+    }
+    return recent
   })
 
   ipcMain.handle(HOME_CHANNELS.pdf2wPickFile, async (event, kind: unknown) => {
@@ -1167,7 +1210,10 @@ export function registerPdf2wIpc(deps: {
         })
     if (result.canceled || result.filePaths.length === 0) return null
     const picked = result.filePaths[0] ?? null
-    if (picked && !isPdf) authorizePickedText(event.sender, picked)
+    if (picked) {
+      if (isPdf) authorizePickedPdf(event.sender, picked)
+      else authorizePickedText(event.sender, picked)
+    }
     return picked
   })
 
@@ -1219,8 +1265,18 @@ export function registerPdf2wIpc(deps: {
         mode = obj.mode || 'local'
       }
 
-      if (!pdfPath) {
-        return { ok: false, error: 'Đường dẫn tệp PDF không hợp lệ.' }
+      if (
+        !pdfPath ||
+        typeof pdfPath !== 'string' ||
+        pdfPath.includes('\0') ||
+        !pdfPath.toLowerCase().endsWith('.pdf') ||
+        !isAuthorizedPdfPath(event.sender.id, pdfPath)
+      ) {
+        return { ok: false, error: 'Tệp PDF chưa được chọn qua hộp thoại hợp lệ.' }
+      }
+      const canonicalPdf = canonicalPath(pdfPath)
+      if (!existsSync(canonicalPdf)) {
+        return { ok: false, error: 'Không tìm thấy tệp PDF đã chọn.' }
       }
       const sender = event.sender
       const senderId = sender.id
@@ -1236,9 +1292,9 @@ export function registerPdf2wIpc(deps: {
           }
         }
         if (mode === 'cloud') {
-          return await analyzePdfForExam(pdfPath, progressCb, controller.signal)
+          return await analyzePdfForExam(canonicalPdf, progressCb, controller.signal)
         }
-        return await convertPdfLocally(pdfPath, progressCb, controller.signal)
+        return await convertPdfLocally(canonicalPdf, progressCb, controller.signal)
       } finally {
         if (!sender.isDestroyed()) {
           sender.removeListener('destroyed', onDestroyed)

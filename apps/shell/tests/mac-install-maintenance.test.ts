@@ -1,5 +1,5 @@
 import { resolve } from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
   LSREGISTER_PATH,
   MAC_BUNDLE_ID,

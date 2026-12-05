@@ -127,10 +127,15 @@ export function unwrapSwitch(node: XNode): XNode[] {
   return out
 }
 
+// eslint-disable-next-line no-control-regex
+const ILLEGAL_XML_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g
+
 export function escapeXml(text: string): string {
-  return text.replace(/[&<>"]/g, (c) =>
-    c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : '&quot;',
-  )
+  return text
+    .replace(ILLEGAL_XML_CHARS, '')
+    .replace(/[&<>"]/g, (c) =>
+      c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : '&quot;',
+    )
 }
 
 /** integer attribute; NaN-safe */

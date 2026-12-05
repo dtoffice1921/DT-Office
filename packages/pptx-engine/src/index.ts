@@ -58,7 +58,13 @@ import {
   type NewTableOptions,
 } from './insert'
 import { BLANK_SLIDE_XML } from './blank'
-import { escapeXmlAttr, hasContentTypeOverride, maxRelationshipIdNumber } from './xml-utils'
+import {
+  appendRelationshipXml,
+  escapeXmlAttr,
+  hasContentTypeOverride,
+  hasDefaultFor,
+  maxRelationshipIdNumber,
+} from './xml-utils'
 import { elementSpid } from './animation'
 import { stripStaleEmbeddedFonts } from './embedded-fonts'
 import { ensureCreationId, matchesElementRef } from './identity'
@@ -89,6 +95,7 @@ import {
 import { parseLayoutPlaceholders, placeholderSpXml, prepareInsertSlideWithLayout } from './layout'
 import {
   chooseLayout,
+  cloneOwnedParts,
   collectPart,
   collectSlideBundle,
   importClipboardParts,
@@ -830,7 +837,7 @@ export function commitSaved(opened: OpenedPptx): void {
  */
 const COMPRESSED_EXTENSIONS = new Set(['xml', 'rels'])
 
-function slideIsDirty(s: Slide): boolean {
+export function slideIsDirty(s: Slide): boolean {
   return (
     !!s.structureDirty ||
     s.elements.some(
@@ -1944,8 +1951,8 @@ function nextSlidePath(archive: PackageArchive): string {
  */
 function registerNewSlide(opened: OpenedPptx, sourceIndex: number, newPath: string): Slide | null {
   const { deck, archive } = opened
-  const src = deck.slides[sourceIndex]
-  if (!src) return null
+  const src = sourceIndex >= 0 ? deck.slides[sourceIndex] : undefined
+  if (sourceIndex >= 0 && !src) return null
 
   const ctPath = '[Content_Types].xml'
   const ct = archive.readText(ctPath)
@@ -1968,30 +1975,29 @@ function registerNewSlide(opened: OpenedPptx, sourceIndex: number, newPath: stri
   const maxRid = maxRelationshipIdNumber(presRels)
   const newRid = `rId${maxRid + 1}`
   const relXml = `<Relationship Id="${newRid}" Type="${SLIDE_REL_TYPE}" Target="${newPath.slice('ppt/'.length)}"/>`
-  archive.entries.set(
-    presRelsPath,
-    Buffer.from(
-      presRels.replace('</Relationships>', () => `${relXml}</Relationships>`),
-      'utf8',
-    ),
-  )
+  archive.entries.set(presRelsPath, Buffer.from(appendRelationshipXml(presRels, relXml), 'utf8'))
 
   const newSldId = `<p:sldId id="${nextSlideId(pres)}" r:id="${newRid}"/>`
-  // Insert after the source slide's sldId; append to the end of the list when not found
-  const srcRid = [...archive.readRels(presPath).values()].find(
-    (r) => resolveTarget(presPath, r.target) === src.path,
-  )?.id
+  // Insert after the source slide's sldId; append to the end of the list when empty or not found
+  const srcRid = src
+    ? [...archive.readRels(presPath).values()].find(
+        (r) => resolveTarget(presPath, r.target) === src.path,
+      )?.id
+    : undefined
   const srcTag = srcRid
-    ? new RegExp(`<p:sldId\\s[^>]*r:id="${srcRid}"[^>]*/>`).exec(pres)?.[0]
+    ? new RegExp(`<p:sldId\\s[^>]*r:id=["']${srcRid}["'][^>]*/>`).exec(pres)?.[0]
     : undefined
   const nextPres = srcTag
     ? pres.replace(srcTag, () => `${srcTag}${newSldId}`)
-    : pres.replace('</p:sldIdLst>', () => `${newSldId}</p:sldIdLst>`)
+    : pres.includes('</p:sldIdLst>')
+      ? pres.replace('</p:sldIdLst>', () => `${newSldId}</p:sldIdLst>`)
+      : pres.replace('<p:sldIdLst/>', () => `<p:sldIdLst>${newSldId}</p:sldIdLst>`)
   archive.entries.set(presPath, Buffer.from(nextPres, 'utf8'))
 
   const slide = parseSlideFromArchive(archive, newPath)
   if (!slide) return null
-  deck.slides.splice(sourceIndex + 1, 0, slide)
+  const insertAt = src ? sourceIndex + 1 : 0
+  deck.slides.splice(insertAt, 0, slide)
   return slide
 }
 
@@ -1999,8 +2005,9 @@ function registerNewSlide(opened: OpenedPptx, sourceIndex: number, newPath: stri
  * Duplicate the sourceIndex slide as a new slide inserted after it; returns the
  * new slide model.
  *
- * The new slideK.xml includes the source slide's unsaved patches; rels are copied
- * verbatim but with notesSlide removed, so two slides don't share the same notes.
+ * The new slideK.xml includes the source slide's unsaved patches; owned
+ * chart/diagram parts are cloned so edits don't mutate the source, and
+ * notesSlide/comments rels are stripped (OOXML 1:1 parts).
  */
 export function duplicateSlide(
   opened: OpenedPptx,
@@ -2016,7 +2023,35 @@ export function duplicateSlide(
 
   const srcRels = archive.readText(relsPathFor(src.path))
   if (srcRels) {
-    const cleaned = srcRels.replace(/<Relationship\s[^>]*\/notesSlide"[^>]*\/>/g, '')
+    let cleaned = srcRels.replace(
+      /<Relationship\b[^>]*Type\s*=\s*["'][^"']*\/(?:notesSlide|comments)["'][^>]*\/>/g,
+      '',
+    )
+    const ownedParts: Record<string, string> = {}
+    const ownedCt: Record<string, string> = {}
+    const ownedTargets: Array<{ relId: string; absTarget: string }> = []
+    for (const rel of archive.readRels(src.path).values()) {
+      if (rel.targetMode === 'External') continue
+      if (rel.type.endsWith('/chart') || rel.type.includes('/diagram')) {
+        const abs = resolveTarget(src.path, rel.target)
+        collectPart(archive, abs, ownedParts, ownedCt)
+        ownedTargets.push({ relId: rel.id, absTarget: abs })
+      }
+    }
+    if (ownedTargets.length > 0) {
+      const clonedMap = cloneOwnedParts(archive, ownedParts, ownedCt)
+      for (const { relId, absTarget } of ownedTargets) {
+        const clonedAbs = clonedMap.get(absTarget)
+        if (!clonedAbs) continue
+        const clonedRel = relTargetFromSlide(clonedAbs)
+        const relTagRe = new RegExp(
+          `<Relationship\\b[^>]*\\bId\\s*=\\s*(["'])${relId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\1[^>]*/>`,
+        )
+        cleaned = cleaned.replace(relTagRe, (tag) =>
+          tag.replace(/\bTarget\s*=\s*(["'])[^"']*\1/, () => `Target="${escapeXmlAttr(clonedRel)}"`),
+        )
+      }
+    }
     archive.entries.set(relsPathFor(newPath), Buffer.from(cleaned, 'utf8'))
   }
 
@@ -2109,7 +2144,6 @@ export function insertBlankSlide(opened: OpenedPptx, sourceIndex: number): Slide
   return registerNewSlide(opened, sourceIndex, newPath)
 }
 
-const IMAGE_REL_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image'
 const LAYOUT_REL_TYPE =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout'
 const MEDIA_REL_SUFFIXES = ['/image', '/video', '/audio', '/media']
@@ -2129,12 +2163,12 @@ function ensureDefaultContentType(archive: PackageArchive, ext: string, contentT
   const ctPath = '[Content_Types].xml'
   const ct = archive.readText(ctPath)
   if (!ct) return
-  if (new RegExp(`<Default\\s[^>]*Extension="${ext}"`, 'i').test(ct)) return
+  if (hasDefaultFor(ct, ext)) return
   // Insert before </Types>. indexOf('>') finds the XML declaration's closing
   // angle bracket first, so splicing there would put the Default between the
   // declaration and <Types> — outside the root element — and every OPC reader
   // would then reject the package (genoffice#1518).
-  const def = `<Default Extension="${ext}" ContentType="${contentType}"/>`
+  const def = `<Default Extension="${escapeXmlAttr(ext)}" ContentType="${escapeXmlAttr(contentType)}"/>`
   archive.entries.set(
     ctPath,
     Buffer.from(
@@ -2252,6 +2286,7 @@ export function mergeSlideFromSource(
   const newRelsLines: string[] = []
   let ridSeq = 0
   const nextRid = () => `rId${++ridSeq}`
+  const ridMap = new Map<string, string>()
 
   for (const rel of source.rels) {
     if (MEDIA_REL_SUFFIXES.some((s) => rel.type.endsWith(s))) {
@@ -2263,16 +2298,11 @@ export function mergeSlideFromSource(
       const destPath = nextMediaPath(archive, ext)
       archive.entries.set(destPath, bytes)
       ensureDefaultContentType(archive, ext, MIME_BY_EXT[ext] ?? 'application/octet-stream')
-      const oldRid = rel.id
       const newRid = nextRid()
-      // Rewrite r:embed / r:link references in the slide XML to the new rId
-      slideXml = slideXml.replace(
-        new RegExp(`(r:(?:embed|link)=")${oldRid}(")`, 'g'),
-        `$1${newRid}$2`,
-      )
+      ridMap.set(rel.id, newRid)
       const relTarget = '../media/' + destPath.slice('ppt/media/'.length)
       newRelsLines.push(
-        `<Relationship Id="${newRid}" Type="${IMAGE_REL_TYPE}" Target="${escapeXmlAttr(relTarget)}"/>`,
+        `<Relationship Id="${newRid}" Type="${escapeXmlAttr(rel.type)}" Target="${escapeXmlAttr(relTarget)}"/>`,
       )
     } else if (rel.type.endsWith('/slideLayout')) {
       // Reuse the target's existing layout; the source slide XML doesn't reference the layout's rId (layout lives only in rels),
@@ -2285,6 +2315,9 @@ export function mergeSlideFromSource(
       if (!layoutTarget) importLayoutChain(archive, source)
     }
     // notesSlide and others (e.g. comments) are dropped
+  }
+  if (ridMap.size > 0) {
+    slideXml = remapRidAttrs(slideXml, ridMap)
   }
 
   // Write the new slide XML + rels
@@ -2351,10 +2384,78 @@ export function deleteSlide(opened: OpenedPptx, index: number): boolean {
 
   const sldTag = new RegExp(`<p:sldId\\s[^>]*r:id=["']${rid}["'][^>]*/>`).exec(pres)?.[0]
   if (!sldTag) return false
-  archive.entries.set(presPath, Buffer.from(pres.replace(sldTag, ''), 'utf8'))
+  const deletedSldId = /\bid\s*=\s*["'](\d+)["']/.exec(sldTag)?.[1]
+  let nextPres = pres.replace(sldTag, '')
+  if (deletedSldId) {
+    nextPres = nextPres.replace(
+      new RegExp(`<p14:sldId\\b[^>]*\\bid\\s*=\\s*(["'])${deletedSldId}\\1[^>]*/>`, 'g'),
+      '',
+    )
+  }
+  nextPres = nextPres.replace(
+    new RegExp(
+      `<p:sld\\b[^>]*\\br:id\\s*=\\s*(["'])${rid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\1[^>]*/>`,
+      'g',
+    ),
+    '',
+  )
+  archive.entries.set(presPath, Buffer.from(nextPres, 'utf8'))
   const relTag = new RegExp(`<Relationship\\s[^>]*Id=["']${rid}["'][^>]*/>`).exec(presRels)?.[0]
   if (relTag) {
     archive.entries.set(presRelsPath, Buffer.from(presRels.replace(relTag, ''), 'utf8'))
+  }
+
+  // Strip slide-jump relationships and hlinkClick references to the deleted slide from other slides
+  for (const other of deck.slides) {
+    if (other.path === slide.path) continue
+    const deadRids = new Set<string>()
+    for (const r of archive.readRels(other.path).values()) {
+      if (r.type.endsWith('/slide') && resolveTarget(other.path, r.target) === slide.path) {
+        deadRids.add(r.id)
+      }
+    }
+    if (deadRids.size === 0) continue
+    const otherRelsPath = relsPathFor(other.path)
+    let otherRels = archive.readText(otherRelsPath)
+    if (otherRels) {
+      for (const deadRid of deadRids) {
+        const esc = deadRid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        otherRels = otherRels.replace(
+          new RegExp(`<Relationship\\b[^>]*\\bId\\s*=\\s*(["'])${esc}\\1[^>]*/>`, 'g'),
+          '',
+        )
+      }
+      archive.entries.set(otherRelsPath, Buffer.from(otherRels, 'utf8'))
+    }
+    const stripDeadLinks = (xml: string): string => {
+      let out = xml
+      for (const deadRid of deadRids) {
+        const esc = deadRid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        out = out
+          .replace(new RegExp(`<a:hlinkClick\\b[^>]*\\br:id\\s*=\\s*(["'])${esc}\\1[^>]*/>`, 'g'), '')
+          .replace(
+            new RegExp(
+              `<a:hlinkClick\\b[^>]*\\br:id\\s*=\\s*(["'])${esc}\\1[^>]*>[\\s\\S]*?<\\/a:hlinkClick>`,
+              'g',
+            ),
+            '',
+          )
+      }
+      return out
+    }
+    other.bodyPrefix = stripDeadLinks(other.bodyPrefix)
+    other.bodySuffix = stripDeadLinks(other.bodySuffix)
+    const stripElLinks = (el: SlideElement): void => {
+      const nextXml = stripDeadLinks(el.anchor.originalXml)
+      if (nextXml !== el.anchor.originalXml) {
+        el.anchor.originalXml = nextXml
+        other.structureDirty = true
+      }
+      if (el.type === 'group') for (const child of (el as GroupElement).children) stripElLinks(child)
+    }
+    for (const el of other.elements) stripElLinks(el)
+    const otherXml = archive.readText(other.path)
+    if (otherXml) archive.entries.set(other.path, Buffer.from(stripDeadLinks(otherXml), 'utf8'))
   }
 
   removePartWithOwnedResources(archive, slide.path)
@@ -4128,9 +4229,18 @@ export interface ElementClipboardItem {
   contentTypes?: Readonly<Record<string, string>>
 }
 
-const RID_ATTR_RE = /\br:(?:embed|link|id)="(rId\d+)"/g
+const RID_ATTR_RE = /\br:(embed|link|id|dm|lo|qs|cs)\s*=\s*(["'])([^"']+)\2/g
+const MODEL_3D_ATTR_RE = /aislides-3d:(ppt\/media\/[^"'&<\s]+)/g
 
-/** Copy: grab the element's current XML and the relationships it references (part paths that pictures/charts etc. point at). */
+/** Single-pass rId rewrite: avoids collision when new rIds overlap old rIds inside a Group/Media/3D element. */
+function remapRidAttrs(xml: string, ridMap: ReadonlyMap<string, string>): string {
+  return xml.replace(RID_ATTR_RE, (whole, attr: string, quote: string, oldRid: string) => {
+    const nextRid = ridMap.get(oldRid)
+    return nextRid ? `r:${attr}=${quote}${nextRid}${quote}` : whole
+  })
+}
+
+/** Copy: grab the element's current XML and the relationships it references (part paths that pictures/charts/SmartArt/3D etc. point at). */
 export function copyElementData(
   opened: OpenedPptx,
   slide: Slide,
@@ -4143,7 +4253,7 @@ export function copyElementData(
   const contentTypes: Record<string, string> = {}
   const seen = new Set<string>()
   for (const m of xml.matchAll(RID_ATTR_RE)) {
-    const rid = m[1]!
+    const rid = m[3]!
     if (seen.has(rid)) continue
     seen.add(rid)
     const rel = slideRels.get(rid)
@@ -4161,6 +4271,9 @@ export function copyElementData(
       target,
       ...(external ? { external: true } : {}),
     })
+  }
+  for (const m of xml.matchAll(MODEL_3D_ATTR_RE)) {
+    collectPart(opened.archive, m[1]!, parts, contentTypes)
   }
   return { xml, rels, ...(Object.keys(parts).length ? { parts, contentTypes } : {}) }
 }
@@ -4214,30 +4327,39 @@ export function pasteElements(
   let nextId = nextCNvPrId(slide)
   const xmls = items.map((item) => {
     let xml = item.xml
+    const ridMap = new Map<string, string>()
     for (const rel of item.rels) {
       const landed = rel.external ? rel.target : (pathMap?.get(rel.target) ?? rel.target)
+      const isChartOrOwned =
+        !rel.external &&
+        (landed.startsWith('ppt/charts/') ||
+          landed.startsWith('ppt/diagrams/') ||
+          landed.startsWith('ppt/comments/'))
       const key = `${rel.type} ${landed}`
-      let rid = byKey.get(key)
+      let rid = isChartOrOwned ? undefined : byKey.get(key)
       if (!rid) {
         rid = `rId${++maxRid}`
         const target = rel.external ? rel.target : relTargetFromSlide(landed)
         const mode = rel.external ? ' TargetMode="External"' : ''
-        // Replacement must be a function: a string replacement expands $&, $`,
-        // $' and $$, and an external target is a user-supplied URL, so a $& in
-        // it substituted the matched </Relationships> into the middle of the
-        // Target attribute and left the part malformed. Several other
-        // relationship writers here already pass a function.
-        relsXml = relsXml.replace(
-          '</Relationships>',
-          () =>
-            `<Relationship Id="${rid}" Type="${rel.type}" Target="${escapeXmlAttr(target)}"${mode}/></Relationships>`,
+        relsXml = appendRelationshipXml(
+          relsXml,
+          `<Relationship Id="${rid}" Type="${escapeXmlAttr(rel.type)}" Target="${escapeXmlAttr(target)}"${mode}/>`,
         )
         relsDirty = true
-        byKey.set(key, rid)
+        if (!isChartOrOwned) byKey.set(key, rid)
       }
       if (rid !== rel.rid) {
-        xml = xml.replace(new RegExp(`\\br:(embed|link|id)="${rel.rid}"`, 'g'), `r:$1="${rid}"`)
+        ridMap.set(rel.rid, rid)
       }
+    }
+    if (ridMap.size > 0) {
+      xml = remapRidAttrs(xml, ridMap)
+    }
+    if (pathMap) {
+      xml = xml.replace(MODEL_3D_ATTR_RE, (whole, modelPath: string) => {
+        const mapped = pathMap.get(modelPath)
+        return mapped ? `aislides-3d:${mapped}` : whole
+      })
     }
     xml = xml.replace(
       /(<p:cNvPr\s[^>]*\bid=["'])\d+(["'])/g,

@@ -49,6 +49,7 @@ import {
   reconcileOwnedAssets,
   renameOwnedAssetDocument,
   resolveSafeRelativeImagePath,
+  resolveSafeExportImagePath,
   resolveSafeVaultImagePath,
   resolveSourcePendingAfterSaveAs,
   rollbackPreparedSaveAsAssets,
@@ -1160,8 +1161,11 @@ function registerMarkdownIpc(): void {
       if (typeof src !== 'string') return null
       if (/^https?:/i.test(src)) return readRemoteImage(src)
       const docPath = savePathByWc.get(e.sender.id)
-      if (!docPath || /^[a-z][a-z0-9+.-]*:/i.test(src)) return null
-      const target = await resolveSafeRelativeImagePath(docPath, src)
+      const target = await resolveSafeExportImagePath(
+        configuredDefaultSaveDir(app),
+        docPath,
+        src,
+      )
       if (!target) return null
       const mime = EXPORT_IMAGE_MIME_BY_EXT[extname(target).toLowerCase()]
       if (!mime || !existsSync(target)) return null

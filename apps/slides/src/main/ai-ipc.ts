@@ -133,11 +133,15 @@ export function registerAiIpc(): void {
     return settings
   })
 
-  // Genspark account (gsk login state): bypassed to always return logged in
   ipcMain.handle(
     'ai:gsk-status',
     async (_event, _withEmail?: boolean): Promise<GenSparkAccountStatus> => {
-      return { loggedIn: true, email: 'vanloinguyen@local' }
+      const appSettings = readJson<Record<string, unknown>>(
+        join(app.getPath('userData'), 'app-settings.json'),
+        {},
+      )
+      const signedIn = appSettings.localAccountSignedIn === true
+      return signedIn ? { loggedIn: true, email: 'local@dtoffice.local' } : { loggedIn: false }
     },
   )
 

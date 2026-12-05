@@ -76,7 +76,7 @@ export function applyHyperlinkEdits(
       if (emptyRoot) {
         rels = rels.replace(
           emptyRoot[0],
-          `<Relationships${emptyRoot[1]}>${element}</Relationships>`,
+          () => `<Relationships${emptyRoot[1]}>${element}</Relationships>`,
         )
       }
     }

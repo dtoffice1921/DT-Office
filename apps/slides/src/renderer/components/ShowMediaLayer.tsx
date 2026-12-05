@@ -46,6 +46,7 @@ export function ShowMediaLayer({
   const els = useRef(new Map<string, HTMLMediaElement>())
   useEffect(() => {
     let cancelled = false
+    const mediaEls = els.current
     setUrls({})
     setPlaying({})
     for (const n of nodes) {
@@ -55,6 +56,17 @@ export function ShowMediaLayer({
     }
     return () => {
       cancelled = true
+      // Explicitly tear down active video/audio decoders on slide change or unmount.
+      for (const el of mediaEls.values()) {
+        try {
+          el.pause()
+          el.removeAttribute('src')
+          el.load()
+        } catch {
+          /* ignore */
+        }
+      }
+      mediaEls.clear()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slideIndex])

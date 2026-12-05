@@ -7,7 +7,7 @@
  */
 import { Editor, Extension, Node } from '@tiptap/core'
 import { Plugin, PluginKey, TextSelection, type EditorState } from '@tiptap/pm/state'
-import type { ResolvedPos } from '@tiptap/pm/model'
+import { Fragment, Slice, type Node as PmModelNode, type ResolvedPos } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import {
@@ -23,6 +23,10 @@ import {
   type Run,
 } from '@genoffice/docx-engine'
 import { dropActiveSubEditor, notifySubEditorState, setActiveSubEditor } from './active-editor'
+import {
+  adaptPastedSliceForTarget,
+  materializeLazyPastedImages,
+} from './clipboard-roundtrip'
 import { inlineToRuns, runsToInline, type PmNode } from './convert'
 import { setDkBackground, setDkBackgroundImage, setDkBorder } from './dark-page'
 import { TextboxParagraph, textboxSubExtensions } from './extensions'
@@ -506,14 +510,51 @@ function paraFromNode(node: PmNode, template: HfParagraph): HfParagraph {
   return para
 }
 
+function collectInitialInlineImageXmls(node: PmNode | undefined, out: Set<string>): void {
+  if (!node) return
+  if (node.type === 'docInlineImage' && typeof node.attrs?.xml === 'string' && node.attrs.xml) {
+    out.add(node.attrs.xml)
+  }
+  for (const child of node.content ?? []) collectInitialInlineImageXmls(child, out)
+}
+
+function stripForeignInlineImageXml(node: PmNode, allowedXmls: Set<string>): PmNode {
+  if (
+    node.type === 'docInlineImage' &&
+    typeof node.attrs?.xml === 'string' &&
+    node.attrs.xml &&
+    !node.attrs.xml.includes(NEW_PICTURE_TOKEN_PREFIX) &&
+    !allowedXmls.has(node.attrs.xml)
+  ) {
+    return { ...node, attrs: { ...node.attrs, xml: '' } }
+  }
+  if (!node.content) return node
+  return { ...node, content: node.content.map((c) => stripForeignInlineImageXml(c, allowedXmls)) }
+}
+
 /** editor doc → part paragraphs: rows/boxes go back to their original slots, like applyHfText */
 export function hfValueFromDoc(doc: PmNode, base: HeaderFooter, initial?: PmNode): HeaderFooter {
   const paras = hfParasOf(base)
+  const allowedXmls = new Set<string>()
+  collectInitialInlineImageXmls(initial, allowedXmls)
+  for (const p of paras) {
+    for (const r of p.runs) {
+      if (r.image?.xml) allowedXmls.add(r.image.xml)
+    }
+    for (const c of p.cells ?? []) {
+      for (const cp of c.paras) {
+        for (const r of cp) {
+          if (r.image?.xml) allowedXmls.add(r.image.xml)
+        }
+      }
+    }
+  }
+  const sanitizedDoc = stripForeignInlineImageXml(doc, allowedXmls)
   const initialRow = (hfIndex: unknown) =>
     initial?.content?.find((n) => n.type === 'hfRow' && n.attrs?.hfIndex === hfIndex)
   const editable = paras.filter(hfEditablePara)
   const fallback: HfParagraph = editable[editable.length - 1] ?? { align: 'center', runs: [] }
-  const edited: HfParagraph[] = (doc.content ?? []).map((node) => {
+  const edited: HfParagraph[] = (sanitizedDoc.content ?? []).map((node) => {
     const idx = node.attrs?.hfIndex
     const source =
       typeof idx === 'number' && paras[idx] && hfEditablePara(paras[idx]) ? paras[idx] : null
@@ -610,6 +651,28 @@ export interface HfEditorHandle {
   discard(): void
 }
 
+function stripBodyImageXmlForHf(fragment: Fragment): Fragment {
+  let changed = false
+  const mapped: PmModelNode[] = []
+  fragment.forEach((node) => {
+    if (node.type.name === 'docInlineImage' && !node.attrs.rule && node.attrs.xml) {
+      changed = true
+      mapped.push(node.type.create({ ...node.attrs, xml: '' }, node.content, node.marks))
+      return
+    }
+    if (node.content.size > 0) {
+      const sub = stripBodyImageXmlForHf(node.content)
+      if (sub !== node.content) {
+        changed = true
+        mapped.push(node.copy(sub))
+        return
+      }
+    }
+    mapped.push(node)
+  })
+  return changed ? Fragment.from(mapped) : fragment
+}
+
 export function mountHfEditor(
   host: HTMLElement,
   opts: {
@@ -629,6 +692,20 @@ export function mountHfEditor(
     content: hfDocJson(opts.value),
     editorProps: {
       attributes: { class: 'page-hf-editor', spellcheck: opts.spellcheck ? 'true' : 'false' },
+      transformPasted: (slice, view) => {
+        // Clear body r:embed XML on pasted docInlineImages so header/footer
+        // save emits a fresh NEW_PICTURE_TOKEN_PREFIX and headerX.xml.rels entry.
+        const adapted = adaptPastedSliceForTarget(slice, view.state)
+        const stripped = stripBodyImageXmlForHf(adapted.content)
+        const nextSlice =
+          stripped === adapted.content
+            ? adapted
+            : new Slice(stripped, adapted.openStart, adapted.openEnd)
+        queueMicrotask(() => {
+          if (!editor.isDestroyed) void materializeLazyPastedImages(editor)
+        })
+        return nextSlice
+      },
       handleKeyDown: (view, event) => {
         if (
           (event.key === 'End' || event.key === 'Home') &&

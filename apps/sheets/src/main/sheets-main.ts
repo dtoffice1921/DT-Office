@@ -91,6 +91,7 @@ import {
   installContextMenu,
   installNavigationGuard,
   isHeadlessMode,
+  isSafeAttachmentPath,
   printHtmlToPdf,
   safeExternalUrl,
   showOpenDialogWithMemory,
@@ -2807,6 +2808,14 @@ function statAttachment(filePath: string): { meta?: AttachmentMeta; error?: stri
   const name = basename(filePath)
   const ext = name.split('.').pop()?.toLowerCase() ?? ''
   if (!ATTACHMENT_EXTS.has(ext)) return { error: `${name}: ${tm('errUnsupportedExt', { ext })}` }
+  if (
+    !isSafeAttachmentPath(filePath, {
+      blockedRoots: [app.getPath('userData'), app.getPath('appData')],
+      allowedRoots: [join(app.getPath('temp'), 'genoffice-pasted')],
+    })
+  ) {
+    return { error: `${name}: ${tm('errUnreadable')}` }
+  }
   try {
     const stat = statSync(filePath)
     if (!stat.isFile()) return { error: `${name}: ${tm('errNotFile')}` }
@@ -3987,9 +3996,13 @@ export function registerSheetsIpc(): void {
     if (request.targetPath !== undefined) {
       if (request.mode !== 'save-as') throw new Error('An explicit save path needs Save As.')
       if (!isAbsolute(request.targetPath)) throw new Error('Save path must be absolute.')
-      targetPath = /\.xlsx$/i.test(request.targetPath)
+      const macroEnabledTarget = /\.xlsm$/i.test(
+        session.suggestSaveAs ?? session.restoreTarget ?? session.path,
+      )
+      const targetExt = macroEnabledTarget ? 'xlsm' : 'xlsx'
+      targetPath = new RegExp(`\\.${targetExt}$`, 'i').test(request.targetPath)
         ? request.targetPath
-        : `${request.targetPath}.xlsx`
+        : `${request.targetPath.replace(/\.xlsx$/i, '')}.${targetExt}`
       // only a target the MCP layer resolved for this tab may be written without a dialog
       if (!canMcpSheetWrite(event.sender.id, targetPath)) {
         throw new Error('save target was not authorized')
@@ -4082,26 +4095,17 @@ export function registerSheetsIpc(): void {
       if (savedSha !== undefined && entry.sessions.has(request.sessionId)) {
         entry.sessions.set(request.sessionId, { ...session, sha256: savedSha })
       }
-      // UTF-8 BOM so Excel decodes the reopened file correctly.
-      await writeFile(
+      // UTF-8 BOM so Excel decodes the reopened file correctly (atomic write avoids truncation on crash).
+      await atomicWriteFile(
         session.csvSourcePath,
         Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(request.csvContent, 'utf8')]),
       )
     }
 
-    // The sidecar session still streams the pre-save bytes; swap it for a
-    // fresh session over the saved file so future reads match the disk state.
+    // Open the fresh session over the saved file BEFORE closing/deleting the old
+    // session so a transient open error (e.g. antivirus lock) leaves the prior
+    // session intact and retryable instead of stranding the tab.
     const quietUnsavedNew = targetPath === session.path && session.unsavedNew === true
-    entry.sessions.delete(request.sessionId)
-    await cleanupSessionResources({
-      tempRoot: app.getPath('temp'),
-      snapshotPath: session.snapshotPath,
-      // A CSV in-place save keeps saving into the temp copy, and a quiet save of
-      // an unsaved new workbook just wrote its backing file — the directory
-      // must survive the session swap.
-      importTempDir: csvInPlace || quietUnsavedNew ? undefined : session.importTempDir,
-      closeSidecar: () => client.close(request.sessionId),
-    })
     const file = await openWorkbookSession(client, targetPath, entry.sessions, {
       ...(csvInPlace
         ? {
@@ -4117,6 +4121,16 @@ export function registerSheetsIpc(): void {
             }
           : {}),
       ...(session.password === undefined ? {} : { password: session.password }),
+    })
+    entry.sessions.delete(request.sessionId)
+    await cleanupSessionResources({
+      tempRoot: app.getPath('temp'),
+      snapshotPath: session.snapshotPath,
+      // A CSV in-place save keeps saving into the temp copy, and a quiet save of
+      // an unsaved new workbook just wrote its backing file — the directory
+      // must survive the session swap.
+      importTempDir: csvInPlace || quietUnsavedNew ? undefined : session.importTempDir,
+      closeSidecar: () => client.close(request.sessionId),
     })
     // the swap retargets the tab: a Save As renames the file the picker
     // matches links against
@@ -4438,11 +4452,15 @@ export function registerSheetsAiIpc(): void {
     return settings
   })
 
-  // Gemini account (gsk login state): bypassed to always return logged in
   ipcMain.handle(
     IPC_CHANNELS.aiGskStatus,
     async (_event, _withEmail?: unknown): Promise<GenSparkAccountStatus> => {
-      return { loggedIn: true, email: 'vanloinguyen@local' }
+      const appSettings = readJson<Record<string, unknown>>(
+        join(app.getPath('userData'), 'app-settings.json'),
+        {},
+      )
+      const signedIn = appSettings.localAccountSignedIn === true
+      return signedIn ? { loggedIn: true, email: 'local@dtoffice.local' } : { loggedIn: false }
     },
   )
 

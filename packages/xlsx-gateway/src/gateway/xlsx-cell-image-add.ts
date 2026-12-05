@@ -127,6 +127,7 @@ export async function applyCellImageAdditions(
     let xml = await pkg.readText(worksheetPath)
     for (const image of images) {
       xml = patchCellAsRichImage(xml, toA1Address(image.row, image.column), image.vm)
+      xml = expandDimensionToInclude(xml, image.row, image.column)
     }
     pkg.write(worksheetPath, xml)
     touchedEntries.add(worksheetPath)
@@ -159,8 +160,18 @@ async function ensureLocalImageStructure(
     return 0
   }
   const xml = await pkg.readText(STRUCTURE_PATH)
-  const structures = [...xml.matchAll(/<s\b[^>]*>/g)]
-  const existing = structures.findIndex((match) => /\bt="_localImage"/.test(match[0]))
+  const structures = [...xml.matchAll(/<s\b([^>]*)>([\s\S]*?)<\/s>|<s\b([^>]*)\/>/g)]
+  const existing = structures.findIndex((match) => {
+    const attrs = match[1] ?? match[3] ?? ''
+    if (!/\bt="_localImage"/.test(attrs)) return false
+    const inner = match[2] ?? ''
+    const keys = [...inner.matchAll(/<k\b[^>]*\bn="([^"]+)"/g)].map((k) => k[1])
+    return (
+      keys.length === 2 &&
+      keys[0] === '_rvRel:LocalImageIdentifier' &&
+      keys[1] === 'CalcOrigin'
+    )
+  })
   if (existing >= 0) return existing
   const open = /<rvStructures\b[^>]*>/.exec(xml)?.[0]
   if (!open) throw new CellImageSaveError('rdrichvaluestructure.xml is malformed.')
@@ -342,7 +353,8 @@ function appendMetadataRecords(
       .map((_, at) => `<bk><rc t="${typeIndex}" v="${futureBase + at}"/></bk>`)
       .join('')
     const element = `<valueMetadata count="${richValueIndexes.length}">${records}</valueMetadata>`
-    patched = patched.replace('</metadata>', () => `${element}</metadata>`)
+    // CT_Metadata places valueMetadata before extLst when present.
+    patched = insertBeforeFirst(patched, ['<extLst', '</metadata>'], element)
   }
 
   return { xml: patched, vmIndexes: richValueIndexes.map((_, at) => vmBase + at + 1) }
@@ -420,6 +432,38 @@ function patchCellAsRichImage(worksheetXml: string, address: string, vm: number)
 
 function readXmlAttribute(xml: string, name: string): string | undefined {
   return new RegExp(`\\b${name}="([^"]*)"`).exec(xml)?.[1]
+}
+
+function expandDimensionToInclude(worksheetXml: string, row: number, column: number): string {
+  return worksheetXml.replace(
+    /(<dimension\b[^>]*\bref=")([^"]+)(")/,
+    (full, pre: string, ref: string, post: string) => {
+      const [startRaw, endRaw] = ref.split(':')
+      const start = parseA1(startRaw ?? '')
+      const end = parseA1(endRaw ?? startRaw ?? '')
+      if (!start || !end) return full
+      const minRow = Math.min(start.row, row)
+      const maxRow = Math.max(end.row, row)
+      const minCol = Math.min(start.column, column)
+      const maxCol = Math.max(end.column, column)
+      if (minRow === start.row && maxRow === end.row && minCol === start.column && maxCol === end.column) {
+        return full
+      }
+      const nextRef =
+        minRow === maxRow && minCol === maxCol
+          ? toA1Address(minRow, minCol)
+          : `${toA1Address(minRow, minCol)}:${toA1Address(maxRow, maxCol)}`
+      return `${pre}${nextRef}${post}`
+    },
+  )
+}
+
+function parseA1(ref: string): { row: number; column: number } | null {
+  const m = /^([A-Z]{1,3})([1-9][0-9]*)$/.exec(ref.trim())
+  if (!m) return null
+  let column = 0
+  for (const ch of m[1]!) column = column * 26 + (ch.charCodeAt(0) - 64)
+  return { row: Number(m[2]) - 1, column: column - 1 }
 }
 
 function toA1Address(row: number, column: number): string {

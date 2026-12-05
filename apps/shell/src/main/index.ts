@@ -195,6 +195,7 @@ import {
   setDocsFileOpenedHook,
   setSessionPathResolver,
   defaultSaveDir,
+  isAuthorizedAttachmentPath,
   uniquePathIn,
   authorizeMcpDocWrite,
 } from '../../../docs/src/main/docs-main'
@@ -4221,7 +4222,8 @@ function createShellWindow(): void {
   // menu; a focused detached docs window owns the menu just like an active tab
   setDocsMenuGate(
     () =>
-      focusedDetachedKind() === 'docs' || manager.list().some((t) => t.active && t.kind === 'docs'),
+      focusedDetachedKind() === 'docs' ||
+      (tabManager?.list() ?? []).some((t) => t.active && t.kind === 'docs'),
   )
 
   setDocsShellWindow(win)
@@ -4235,17 +4237,21 @@ function createShellWindow(): void {
   })
   setSlidesShellWindow(win)
   setSlidesHostWindowHook((wc) => detachedWindowForWebContents(wc.id))
-  setSlidesShowBleed((wc, on) => manager.setContentBleed(wc, on))
+  setSlidesShowBleed((wc, on) => {
+    if (!win.isDestroyed()) manager.setContentBleed(wc, on)
+  })
   setHtmlPresentHooks({
-    setBleed: (wc, on) => manager.setContentBleed(wc, on),
-    hostWindow: (wc) => detachedWindowForWebContents(wc.id) ?? win,
+    setBleed: (wc, on) => {
+      if (!win.isDestroyed()) manager.setContentBleed(wc, on)
+    },
+    hostWindow: (wc) => detachedWindowForWebContents(wc.id) ?? (win.isDestroyed() ? null : win),
     openTab: (owner, title) => {
-      manager.openHtmlPresentTab(owner, title)
+      ensureTabManager().openHtmlPresentTab(owner, title)
       return true
     },
     closeTab: (wc) => {
-      const id = manager.tabIdForWebContents(wc.id)
-      if (id) void manager.closeTab(id)
+      const id = tabManager?.tabIdForWebContents(wc.id)
+      if (id) void tabManager?.closeTab(id)
       return !!id
     },
   })
@@ -4277,8 +4283,8 @@ function createShellWindow(): void {
   // that window (running its own close guard), not the shell's active tab
   setSlidesCloseTabHook(() => {
     const focused = BrowserWindow.getFocusedWindow()
-    if (focused && focused !== win) focused.close()
-    else manager.closeActiveTab()
+    if (focused && !focused.isDestroyed() && focused !== win) focused.close()
+    else tabManager?.closeActiveTab()
   })
   // When ⌘O opens a file inside a tab, sync the tab title/path (used for de-dup by path) and record it as recent.
   // The first save / save-as fires this too, so applyPendingDir also runs here.
@@ -4377,9 +4383,12 @@ function createShellWindow(): void {
           console.warn('[shell] could not save the session documents:', err)
         }
       }
+      manager.disposeAll()
       tabManager = null
       setDockHost(null)
       publishAllOpenDocuments()
+    } else {
+      manager.disposeAll()
     }
   })
 
@@ -4837,13 +4846,17 @@ function statEntries(paths: string[]): Promise<RecentEntry[]> {
 }
 
 function registerHomeIpc(): void {
-  // Always logged in locally with Google Gemini
+  const LOCAL_ACCOUNT_KEY = 'localAccountSignedIn'
   ipcMain.handle(HOME_CHANNELS.accountStatus, async () => {
+    const auth = loadGenofficeAuth()
+    const signedIn = Boolean(auth) || readAppSettings(APP_SETTINGS_PATH())[LOCAL_ACCOUNT_KEY] === true
+    if (!signedIn) {
+      return { loggedIn: false }
+    }
     return {
       loggedIn: true,
-      name: 'Van Loi Nguyen',
-      email: 'vanloinguyen@local',
-      creditBalance: 999999,
+      name: 'DT Office User',
+      email: auth?.keyId ? `${auth.keyId}@local` : 'local@dtoffice.local',
     }
   })
 
@@ -4858,6 +4871,7 @@ function registerHomeIpc(): void {
       if (!sender.isDestroyed()) sender.send(HOME_CHANNELS.accountLoginEvent, payload)
     }
     void shell.openExternal(pendingLoginUrl)
+    writeAppSetting(APP_SETTINGS_PATH(), LOCAL_ACCOUNT_KEY, true)
     send({ phase: 'launched', url: pendingLoginUrl })
     setTimeout(() => {
       send({ phase: 'success' })
@@ -4870,6 +4884,7 @@ function registerHomeIpc(): void {
   })
 
   ipcMain.handle(HOME_CHANNELS.accountLogout, async () => {
+    writeAppSetting(APP_SETTINGS_PATH(), LOCAL_ACCOUNT_KEY, false)
     await genofficeLogout()
     // the cloud projects cache belongs to the account that just signed out
     clearCloudProjectsStore(cloudProjectsStorePath())
@@ -4980,17 +4995,26 @@ function registerHomeIpc(): void {
   ipcMain.handle('kb:cli-context', (_event, sessionId: unknown): unknown =>
     homeCliContext(homeCliDeps, typeof sessionId === 'string' ? sessionId : ''),
   )
-  ipcMain.handle('kb:run-cli', async (_event, raw: unknown): Promise<unknown> => {
+  ipcMain.handle('kb:run-cli', async (event, raw: unknown): Promise<unknown> => {
     const req = (raw && typeof raw === 'object' ? raw : {}) as {
       sessionId?: unknown
       args?: unknown
       files?: unknown
       sources?: unknown
     }
+    const senderId = event.sender.id
+    const starredSet = new Set(readStarredFiles().map((p) => resolve(p)))
+    const authorizedSources = Array.isArray(req.sources)
+      ? req.sources.filter(
+          (p): p is string =>
+            typeof p === 'string' &&
+            (isAuthorizedAttachmentPath(senderId, p) || starredSet.has(resolve(p))),
+        )
+      : []
     return runHomeCli(homeCliDeps, typeof req.sessionId === 'string' ? req.sessionId : '', {
       args: Array.isArray(req.args) ? (req.args as string[]) : [],
       files: Array.isArray(req.files) ? (req.files as { name: string; content: string }[]) : [],
-      sources: Array.isArray(req.sources) ? (req.sources as string[]) : [],
+      sources: authorizedSources,
     })
   })
 
@@ -7454,14 +7478,14 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   // No close prompt may fall through to "Save" during shutdown
   markSheetsShuttingDown()
-  stopSheetsSidecar()
-  // release the MCP port synchronously (macOS keeps the process alive after
-  // the last window closes, so window-all-closed is not enough)
-  stopMcpSync()
 })
 
 // after every window has closed, so the shell window's own 'closed' republish cannot revive the file
 app.on('will-quit', () => {
+  stopSheetsSidecar()
+  // release the MCP port synchronously (macOS keeps the process alive after
+  // the last window closes, so window-all-closed is not enough)
+  stopMcpSync()
   fileIndexer?.stop()
   fileIndexStore?.close()
   stopAuthWatch?.()

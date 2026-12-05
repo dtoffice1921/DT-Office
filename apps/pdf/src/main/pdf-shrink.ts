@@ -86,11 +86,21 @@ function asInt(value: unknown): number {
   return Number.isFinite(n) ? n : 0
 }
 
-function decodeFlate(contents: Uint8Array, dict: PDFDict): Uint8Array | null {
+const MAX_FLATE_OUTPUT_BYTES = 64 * 1024 * 1024
+
+function decodeFlate(
+  contents: Uint8Array,
+  dict: PDFDict,
+  maxOutputLength = MAX_FLATE_OUTPUT_BYTES,
+): Uint8Array | null {
   // /DecodeParms (predictors) change byte semantics — those streams stay as they are
   if (dict.get(PDFName.of('DecodeParms')) !== undefined) return null
   try {
-    return new Uint8Array(inflateSync(Buffer.from(contents)))
+    return new Uint8Array(
+      inflateSync(Buffer.from(contents), {
+        maxOutputLength: Math.min(maxOutputLength, MAX_FLATE_OUTPUT_BYTES),
+      }),
+    )
   } catch {
     return null
   }
@@ -161,7 +171,9 @@ export function shrinkDocument(
       }
       const base = baseOfMask.get(refKey(ref))
       if (base && !pairShrinksToo(base, cand)) continue
-      const decoded = decodeFlate(obj.contents, dict)
+      const expectedBytes = cand.width * cand.height * cand.channels
+      if (expectedBytes > MAX_FLATE_OUTPUT_BYTES) continue
+      const decoded = decodeFlate(obj.contents, dict, expectedBytes)
       if (!decoded || decoded.length < cand.width * cand.height * cand.channels) continue
       const scale = maxDimension / Math.max(cand.width, cand.height)
       const newWidth = Math.max(1, Math.floor(cand.width * scale))

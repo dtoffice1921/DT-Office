@@ -530,6 +530,28 @@ export function recordSheetDuplicate(
   }
   const sourceTabColor = journal.sheets.tabColor.get(sourceSheetId)
   if (sourceTabColor !== undefined) journal.sheets.tabColor.set(sheetId, sourceTabColor)
+  // Carry session visuals, in-cell images, note pictures, sparklines, notes dirty, and page setup.
+  let visualSeq = journal.visualAdds.length
+  for (const visual of journal.visualAdds.filter((v) => v.sheetId === sourceSheetId)) {
+    visualSeq += 1
+    journal.visualAdds.push({
+      ...visual,
+      id: `added-${visual.kind}-dup-${Date.now().toString(36)}-${visualSeq}`,
+      sheetId,
+    })
+  }
+  for (const cellImg of journal.cellImageAdds.filter((c) => c.sheetId === sourceSheetId)) {
+    journal.cellImageAdds.push({ ...cellImg, sheetId })
+  }
+  for (const notePic of journal.notePictures.filter((n) => n.sheetId === sourceSheetId)) {
+    journal.notePictures.push({ ...notePic, sheetId })
+  }
+  for (const sparkline of journal.sparklineAdds.filter((s) => s.sheetId === sourceSheetId)) {
+    journal.sparklineAdds.push({ ...sparkline, sheetId })
+  }
+  if (journal.noteDirty.has(sourceSheetId)) journal.noteDirty.add(sheetId)
+  const sourcePageSetup = journal.pageSetup.get(sourceSheetId)
+  if (sourcePageSetup) journal.pageSetup.set(sheetId, { ...sourcePageSetup })
 }
 
 /// Walks duplicate-of-duplicate chains back to a sheet that exists in the
@@ -2038,6 +2060,18 @@ function mergeIntoJournal(
 ): JournalEntry | null {
   let sheetEntries = journal.cells.get(sheetId)
   const previous = sheetEntries?.get(`${row}:${column}`)
+  // Content overwrites or clears on a cell with a newly embedded in-cell image
+  // must drop the pending cellImageAdd so Save does not resurrect the image.
+  if (cell === null || cell === undefined) {
+    removeCellImageAdd(journal, sheetId, row, column)
+  } else if (typeof cell === 'object') {
+    const data = cell as Record<string, unknown>
+    const isContentOverwrite =
+      (typeof data.f === 'string' && data.f.length > 0) ||
+      extractRichText(data.p) !== undefined ||
+      ('v' in data && !(previous?.formula !== undefined && !('f' in data)))
+    if (isContentOverwrite) removeCellImageAdd(journal, sheetId, row, column)
+  }
   const entry = mergeCellIntoEntry(previous, row, column, cell)
   if (!entry) return null
   if (!sheetEntries) {
@@ -2517,6 +2551,15 @@ export function journalEntriesInRange(
 export interface JournalCellSnapshot {
   readonly cells: ReadonlyMap<string, ReadonlyMap<string, JournalEntry>>
   readonly structuralOps: ReadonlyMap<string, number>
+  readonly visualAddsCount: number
+  readonly visualEditEntries: ReadonlyMap<string, VisualEditEntry>
+  readonly cellImageAdds: readonly CellImageAdd[]
+  readonly notePictures: readonly NotePictureAdd[]
+  readonly chartEdits: ReadonlyMap<string, Omit<WorkbookChartEdit, 'chartPath'>>
+  readonly hyperlinks: ReadonlyMap<string, ReadonlyMap<string, string | null>>
+  readonly tableAddsCount: number
+  readonly sparklineAddsCount: number
+  readonly bulkConstantFillsCounts: ReadonlyMap<string, number>
 }
 
 export function snapshotJournalCells(journal: EditJournal): JournalCellSnapshot {
@@ -2525,16 +2568,25 @@ export function snapshotJournalCells(journal: EditJournal): JournalCellSnapshot 
     structuralOps: new Map(
       [...journal.structuralOps].map(([sheetId, ops]) => [sheetId, ops.length]),
     ),
+    visualAddsCount: journal.visualAdds.length,
+    visualEditEntries: new Map(journal.visualEdits),
+    cellImageAdds: [...journal.cellImageAdds],
+    notePictures: [...journal.notePictures],
+    chartEdits: new Map(journal.chartEdits),
+    hyperlinks: new Map(
+      [...journal.hyperlinks].map(([sheetId, links]) => [sheetId, new Map(links)]),
+    ),
+    tableAddsCount: journal.tableAdds.length,
+    sparklineAddsCount: journal.sparklineAdds.length,
+    bulkConstantFillsCounts: new Map(
+      [...journal.bulkConstantFills].map(([sheetId, fills]) => [sheetId, fills.length]),
+    ),
   }
 }
 
-/// Copies into `into` every cell entry of `journal` that was recorded (or
-/// merged) after `snapshot` was taken. Each merge allocates a new entry
-/// object, so identity against the snapshot is the change test. A sheet
-/// whose rows/columns shifted since the snapshot is skipped: its entries
-/// were re-keyed to coordinates the unshifted reopened file does not have,
-/// and the shift itself is not carried; sheets added this session have no
-/// part in the reopened file either.
+/// Copies into `into` every journal entry (cells, visuals, cell images, notes,
+/// charts, hyperlinks, tables, sparklines, fills) recorded or modified after
+/// `snapshot` was taken while a Save IPC was in flight.
 export function carryLateJournalCells(
   journal: EditJournal,
   snapshot: JournalCellSnapshot,
@@ -2554,6 +2606,76 @@ export function carryLateJournalCells(
         into.cells.set(sheetId, target)
       }
       target.set(key, entry)
+      carried += 1
+    }
+  }
+  for (const visual of journal.visualAdds.slice(snapshot.visualAddsCount)) {
+    if (!journal.sheets.added.has(visual.sheetId)) {
+      into.visualAdds.push(visual)
+      carried += 1
+    }
+  }
+  for (const [id, entry] of journal.visualEdits) {
+    if (snapshot.visualEditEntries.get(id) === entry) continue
+    if (!journal.sheets.added.has(entry.sheetId)) {
+      into.visualEdits.set(id, entry)
+      carried += 1
+    }
+  }
+  const snapCellImgs = new Set(snapshot.cellImageAdds)
+  for (const img of journal.cellImageAdds) {
+    if (snapCellImgs.has(img) || journal.sheets.added.has(img.sheetId)) continue
+    recordCellImageAdd(into, img)
+    carried += 1
+  }
+  const snapNotePics = new Set(snapshot.notePictures)
+  for (const pic of journal.notePictures) {
+    if (snapNotePics.has(pic) || journal.sheets.added.has(pic.sheetId)) continue
+    recordNotePicture(into, pic)
+    into.noteDirty.add(pic.sheetId)
+    carried += 1
+  }
+  for (const [chartPath, edit] of journal.chartEdits) {
+    if (snapshot.chartEdits.get(chartPath) === edit) continue
+    into.chartEdits.set(chartPath, edit)
+    carried += 1
+  }
+  for (const [sheetId, links] of journal.hyperlinks) {
+    if (journal.sheets.added.has(sheetId)) continue
+    const beforeLinks = snapshot.hyperlinks.get(sheetId)
+    for (const [key, target] of links) {
+      if (beforeLinks?.has(key) && beforeLinks.get(key) === target) continue
+      let dest = into.hyperlinks.get(sheetId)
+      if (!dest) {
+        dest = new Map()
+        into.hyperlinks.set(sheetId, dest)
+      }
+      dest.set(key, target)
+      carried += 1
+    }
+  }
+  for (const tbl of journal.tableAdds.slice(snapshot.tableAddsCount)) {
+    if (!journal.sheets.added.has(tbl.sheetId)) {
+      into.tableAdds.push(tbl)
+      carried += 1
+    }
+  }
+  for (const sp of journal.sparklineAdds.slice(snapshot.sparklineAddsCount)) {
+    if (!journal.sheets.added.has(sp.sheetId)) {
+      into.sparklineAdds.push(sp)
+      carried += 1
+    }
+  }
+  for (const [sheetId, fills] of journal.bulkConstantFills) {
+    if (journal.sheets.added.has(sheetId)) continue
+    const beforeCount = snapshot.bulkConstantFillsCounts.get(sheetId) ?? 0
+    for (const fill of fills.slice(beforeCount)) {
+      let dest = into.bulkConstantFills.get(sheetId)
+      if (!dest) {
+        dest = []
+        into.bulkConstantFills.set(sheetId, dest)
+      }
+      dest.push(fill)
       carried += 1
     }
   }

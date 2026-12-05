@@ -14,7 +14,7 @@
  *     (ja/ko/traditional-zh/serif/mono) with fonts guaranteed on this platform -> if all miss,
  *     return undefined (callers use heuristic metrics).
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
@@ -1137,6 +1137,16 @@ function getRegistry(): FontRegistry {
 }
 export function resetFontRegistry(): void {
   sharedRegistry = null
+}
+
+/** Remove temporary extracted embedded font files once all decks are closed. */
+export function cleanupEmbeddedFontsDir(): void {
+  embeddedFaces.clear()
+  try {
+    rmSync(EMBEDDED_FONT_DIR, { recursive: true, force: true })
+  } catch {
+    /* ignore */
+  }
 }
 
 /** True when the family resolves without same-script/class substitution (alias hits count as available). */

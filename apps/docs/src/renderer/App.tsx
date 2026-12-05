@@ -2351,6 +2351,7 @@ export function App() {
   }, [doc])
   useEffect(() => {
     if (!editor) return
+    let hasCjkCached: boolean | null = null
     const recompute = () => {
       let has = false
       editor.state.doc.descendants((node) => {
@@ -2358,17 +2359,42 @@ export function App() {
         if (node.isText && node.text && textHasCjk(node.text)) has = true
         return !has
       })
+      hasCjkCached = has
       setLiveDocCjk(has)
     }
     let timer = 0
-    const onUpdate = () => {
+    const onUpdate = ({ transaction }: { transaction: { steps: Array<{ slice?: { content?: { descendants: (cb: (n: { isText?: boolean; text?: string }) => boolean | void) => void } }; from?: number; to?: number }> } }) => {
+      // Fast path: when we already know no CJK exists and this update only inserted text,
+      // check only the inserted slice instead of walking the entire document on every keystroke.
+      if (hasCjkCached === false) {
+        let deleted = false
+        let insertedCjk = false
+        for (const step of transaction.steps) {
+          if (typeof step.from === 'number' && typeof step.to === 'number' && step.to > step.from) {
+            deleted = true
+          }
+          step.slice?.content?.descendants((node) => {
+            if (node.isText && node.text && textHasCjk(node.text)) {
+              insertedCjk = true
+              return false
+            }
+            return true
+          })
+        }
+        if (!deleted && !insertedCjk) return
+        if (insertedCjk) {
+          hasCjkCached = true
+          setLiveDocCjk(true)
+          return
+        }
+      }
       window.clearTimeout(timer)
       timer = window.setTimeout(recompute, 300)
     }
-    editor.on('update', onUpdate)
+    editor.on('update', onUpdate as any)
     return () => {
       window.clearTimeout(timer)
-      editor.off('update', onUpdate)
+      editor.off('update', onUpdate as any)
     }
   }, [editor])
 

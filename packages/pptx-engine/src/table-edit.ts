@@ -305,6 +305,19 @@ function outsideLns(src: string, fn: (seg: string) => string): string {
   return out + fn(src.slice(cursor))
 }
 
+function srgbClrXml(hexColor: string): string {
+  const raw = hexColor.replace('#', '').toUpperCase()
+  const rgb = raw.slice(0, 6)
+  if (raw.length === 8) {
+    const alphaByte = Number.parseInt(raw.slice(6, 8), 16)
+    if (Number.isFinite(alphaByte) && alphaByte < 255) {
+      const alphaPct = Math.round((alphaByte / 255) * 100_000)
+      return `<a:srgbClr val="${rgb}"><a:alpha val="${alphaPct}"/></a:srgbClr>`
+    }
+  }
+  return `<a:srgbClr val="${rgb}"/>`
+}
+
 function applyTcPrEdit(inner: string, edit: TableStyleEdit): string {
   if (edit.clearDirectFormatting) {
     inner = inner.replace(/<a:(solidFill|gradFill|pattFill|blipFill)(?:\s[^>]*)?>.*?<\/a:\1>/gs, '')
@@ -314,14 +327,35 @@ function applyTcPrEdit(inner: string, edit: TableStyleEdit): string {
   }
   // CT_TableCellProperties is a sequence: ln* → cell3D → fill → headers/extLst.
   // Misplaced children make the part schema-invalid and PowerPoint offers repair.
+  // Search outside <a:ln*> so an <a:extLst> inside a border line is never matched.
   const insertFill = (fill: string) => {
-    const at = inner.search(/<a:(headers|extLst)[\s>/]/)
+    const lnSpans = [...inner.matchAll(LN_ELEMENT_RE)].map((m) => [
+      m.index,
+      m.index + m[0].length,
+    ])
+    let at = -1
+    for (const m of inner.matchAll(/<a:(headers|extLst)[\s>/]/g)) {
+      if (!lnSpans.some(([s, e]) => m.index >= s && m.index < e)) {
+        at = m.index
+        break
+      }
+    }
     return at >= 0 ? inner.slice(0, at) + fill + inner.slice(at) : inner + fill
   }
   const insertLns = (lns: string) => {
-    const at = inner.search(
-      /<a:(lnTlToBr|lnBlToTr|cell3D|solidFill|gradFill|pattFill|blipFill|noFill|grpFill|headers|extLst)[\s>/]/,
-    )
+    const lnSpans = [...inner.matchAll(LN_ELEMENT_RE)].map((m) => [
+      m.index,
+      m.index + m[0].length,
+    ])
+    let at = -1
+    for (const m of inner.matchAll(
+      /<a:(lnTlToBr|lnBlToTr|cell3D|solidFill|gradFill|pattFill|blipFill|noFill|grpFill|headers|extLst)[\s>/]/g,
+    )) {
+      if (!lnSpans.some(([s, e]) => m.index >= s && m.index < e)) {
+        at = m.index
+        break
+      }
+    }
     return at >= 0 ? inner.slice(0, at) + lns + inner.slice(at) : inner + lns
   }
   // Replace existing cell-level fill nodes (border fills stay untouched)
@@ -335,8 +369,7 @@ function applyTcPrEdit(inner: string, edit: TableStyleEdit): string {
     if (edit.shadingColor === 'none') {
       inner = insertFill('<a:noFill/>')
     } else if (edit.shadingColor) {
-      const c = edit.shadingColor.replace('#', '').toUpperCase()
-      inner = insertFill(`<a:solidFill><a:srgbClr val="${c}"/></a:solidFill>`)
+      inner = insertFill(`<a:solidFill>${srgbClrXml(edit.shadingColor)}</a:solidFill>`)
     }
   }
   // Border handling
@@ -344,10 +377,9 @@ function applyTcPrEdit(inner: string, edit: TableStyleEdit): string {
     inner = inner.replace(/<a:(lnL|lnR|lnT|lnB)(?:\s[^>]*)?\/>/g, '')
     inner = inner.replace(/<a:(lnL|lnR|lnT|lnB)(?:\s[^>]*)?>.*?<\/a:\1>/gs, '')
     if (edit.borderPreset === 'all' && edit.borderColor) {
-      const c = edit.borderColor.replace('#', '').toUpperCase()
       const w = edit.borderWidthEmu ?? 12700
-      const lnXml = (tag: string) =>
-        `<${tag} w="${w}"><a:solidFill><a:srgbClr val="${c}"/></a:solidFill></${tag}>`
+      const clr = srgbClrXml(edit.borderColor)
+      const lnXml = (tag: string) => `<${tag} w="${w}"><a:solidFill>${clr}</a:solidFill></${tag}>`
       inner = insertLns(lnXml('a:lnL') + lnXml('a:lnR') + lnXml('a:lnT') + lnXml('a:lnB'))
     } else if (edit.borderPreset === 'none') {
       inner = insertLns(

@@ -699,12 +699,37 @@ export function handleInsertPictureFile(
     return
   }
   const mediaType = pictureMediaType(file.type)
+  const nativeTypes = new Set(['image/png', 'image/jpeg', 'image/gif'])
   const reader = new FileReader()
   reader.onload = () => {
     const dataUrl = typeof reader.result === 'string' ? reader.result : null
     if (!dataUrl) return
     const image = new Image()
-    image.onload = () =>
+    image.onload = () => {
+      if (!nativeTypes.has(mediaType)) {
+        try {
+          const canvas = document.createElement('canvas')
+          canvas.width = Math.max(1, image.naturalWidth || 480)
+          canvas.height = Math.max(1, image.naturalHeight || 320)
+          const ctx2d = canvas.getContext('2d')
+          if (ctx2d) {
+            ctx2d.drawImage(image, 0, 0, canvas.width, canvas.height)
+            const pngUrl = canvas.toDataURL('image/png')
+            insertPictureVisual(
+              ctx,
+              pngUrl,
+              'image/png',
+              file.name,
+              canvas.width,
+              canvas.height,
+              anchor,
+            )
+            return
+          }
+        } catch {
+          /* fall through with original bytes if canvas is unavailable */
+        }
+      }
       insertPictureVisual(
         ctx,
         dataUrl,
@@ -714,6 +739,7 @@ export function handleInsertPictureFile(
         image.naturalHeight,
         anchor,
       )
+    }
     image.onerror = () => insertPictureVisual(ctx, dataUrl, mediaType, file.name, 480, 320, anchor)
     image.src = dataUrl
   }

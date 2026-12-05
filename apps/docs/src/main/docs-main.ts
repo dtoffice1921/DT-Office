@@ -10,10 +10,16 @@ const isPackagedBuild = Boolean(
     existsSync(join(process.resourcesPath, 'app.asar')),
 )
 const envCandidates = isPackagedBuild
-  ? [join(docHome, 'Library', 'Application Support', 'DT Office', '.env')]
+  ? [
+      ...(process.platform === 'win32' && process.env.APPDATA
+        ? [join(process.env.APPDATA, 'DT Office', '.env')]
+        : process.platform === 'linux'
+          ? [join(process.env.XDG_CONFIG_HOME || join(docHome, '.config'), 'DT Office', '.env')]
+          : [join(docHome, 'Library', 'Application Support', 'DT Office', '.env')]),
+    ]
   : [
       resolve(process.cwd(), '.env'),
-      join(docHome, 'DT Office', 'genoffice-main', '.env'),
+      join(docHome, 'DT Office', 'DToffice-main', '.env'),
       join(docHome, 'DT Office', '.env'),
       join(docHome, '.env'),
       join(docHome, 'Library', 'Application Support', 'DT Office', '.env'),
@@ -69,6 +75,7 @@ import {
   setContextMenuInterceptor,
   installNavigationGuard,
   isHeadlessMode,
+  isSafeAttachmentPath,
   printHtmlToPdf,
   safeExternalUrl,
   saveAsSuggestion,
@@ -4029,7 +4036,7 @@ function grantAttachmentPaths(wcId: number, res: AttachmentAddResult): Attachmen
   return res
 }
 
-function isAuthorizedAttachmentPath(wcId: number, filePath: unknown): filePath is string {
+export function isAuthorizedAttachmentPath(wcId: number, filePath: unknown): filePath is string {
   if (typeof filePath !== 'string' || !filePath || filePath.includes('\0')) return false
   return authorizedAttachmentPaths.get(wcId)?.has(resolve(filePath)) === true
 }
@@ -4102,6 +4109,12 @@ export function teardownDocsRenderer(contents: WebContents): void {
   docWritablePaths.delete(contents.id)
   pdfWritablePaths.delete(contents.id)
   authorizedAttachmentPaths.delete(contents.id)
+  openDocByWc.delete(contents.id)
+  for (const p of imageExportTemps.get(contents.id) ?? []) void rm(p, { force: true })
+  imageExportTemps.delete(contents.id)
+  imageExportDirs.delete(contents.id)
+  viewMenuStateByWebContents.delete(contents.id)
+  ctxMenuClaims.delete(contents.id)
   docDiskStates.delete(contents.id)
   forgetDocPasswords(contents.id)
   if (!contents.isDestroyed()) contents.send('docs:teardown')
@@ -4298,6 +4311,8 @@ async function loadDocx(
   }
   try {
     const size = (await stat(filePath)).size
+    // Release any previous document's lazy-media sources held by this tab before opening the new one
+    forgetLazyMediaOwner(wcId)
     const lazy = await openLazyDocx(filePath, wcId)
     if ((lazy?.bytes.length ?? size) > MAX_OPEN_BYTES) {
       const mb = MAX_OPEN_BYTES / 1024 / 1024
@@ -4452,6 +4467,14 @@ function statAttachment(filePath: string): { meta?: AttachmentMeta; error?: stri
   const name = basename(filePath)
   const ext = name.split('.').pop()?.toLowerCase() ?? ''
   if (!ATTACHMENT_EXTS.has(ext)) return { error: `${name}: ${tm('errUnsupportedExt', { ext })}` }
+  if (
+    !isSafeAttachmentPath(filePath, {
+      blockedRoots: [app.getPath('userData'), app.getPath('appData')],
+      allowedRoots: [join(app.getPath('temp'), 'genoffice-pasted')],
+    })
+  ) {
+    return { error: `${name}: ${tm('errUnreadable')}` }
+  }
   try {
     const stat = statSync(filePath)
     if (!stat.isFile()) return { error: `${name}: ${tm('errNotFile')}` }
@@ -4584,11 +4607,15 @@ export function registerAiIpc(): void {
     return settings
   })
 
-  // Gemini account (gsk login state): bypassed to always return logged in
   ipcMain.handle(
     'ai:gsk-status',
     async (_event, _withEmail?: boolean): Promise<GenSparkAccountStatus> => {
-      return { loggedIn: true, email: 'vanloinguyen@local' }
+      const appSettings = readJson<Record<string, unknown>>(
+        join(app.getPath('userData'), 'app-settings.json'),
+        {},
+      )
+      const signedIn = appSettings.localAccountSignedIn === true
+      return signedIn ? { loggedIn: true, email: 'local@dtoffice.local' } : { loggedIn: false }
     },
   )
 
@@ -5413,7 +5440,10 @@ export function registerDocsIpc(): void {
         // Snapshot desired state: the disk password remains unchanged until the
         // atomic write succeeds, and a newer ribbon intent survives this save.
         const passwordState = snapshotDocPassword(event.sender.id, filePath)
-        const { bytes: plain, hashes } = await materializeLazyDocx(Buffer.from(data))
+        const { bytes: plain, hashes } = await materializeLazyDocx(
+          Buffer.from(data),
+          event.sender.id,
+        )
         const bytes = passwordState.password ? encryptDocx(plain, passwordState.password) : plain
         await atomicWriteFile(filePath, bytes)
         // Teardown may have cleared all in-memory secrets while the atomic
@@ -5518,7 +5548,6 @@ export function registerDocsIpc(): void {
   // so claims and events arrive in the same order: a claimed click gets its
   // data forwarded and no native menu, anything else (header/footer surfaces,
   // inputs) pops the native menu as before.
-  const ctxMenuClaims = new Map<number, ClickClaims>()
   ipcMain.on('docs:context-menu-claim', (event, seq: unknown) => {
     event.returnValue = true
     if (typeof seq !== 'number') return
@@ -5627,7 +5656,10 @@ export function registerDocsIpc(): void {
           event.sender.id,
           typeof sourcePath === 'string' && sourcePath ? sourcePath : null,
         )
-        const { bytes: plain, hashes } = await materializeLazyDocx(Buffer.from(data))
+        const { bytes: plain, hashes } = await materializeLazyDocx(
+          Buffer.from(data),
+          event.sender.id,
+        )
         const bytes = passwordState.password ? encryptDocx(plain, passwordState.password) : plain
         await atomicWriteFile(result.filePath, bytes)
         if (tornDownWcIds.has(event.sender.id)) return { ok: false }
@@ -5669,7 +5701,10 @@ export function registerDocsIpc(): void {
       if (tornDownWcIds.has(event.sender.id)) return { ok: false }
       const filePath = uniquePathIn(defaultSaveDir(), defaultName)
       const passwordState = snapshotDocPassword(event.sender.id, null)
-      const { bytes: plain, hashes } = await materializeLazyDocx(Buffer.from(data))
+      const { bytes: plain, hashes } = await materializeLazyDocx(
+        Buffer.from(data),
+        event.sender.id,
+      )
       const bytes = passwordState.password ? encryptDocx(plain, passwordState.password) : plain
       await atomicWriteFile(filePath, bytes)
       // teardown may have happened while the write was in flight — the path is
@@ -5739,7 +5774,10 @@ export function registerDocsIpc(): void {
         }
         await mkdir(dirname(filePath), { recursive: true })
         const passwordState = snapshotDocPassword(event.sender.id, null)
-        const { bytes: plain, hashes } = await materializeLazyDocx(Buffer.from(data))
+        const { bytes: plain, hashes } = await materializeLazyDocx(
+          Buffer.from(data),
+          event.sender.id,
+        )
         const bytes = passwordState.password ? encryptDocx(plain, passwordState.password) : plain
         await atomicWriteFile(filePath, bytes)
         // teardown may have happened while the write was in flight — only a file
@@ -5828,7 +5866,7 @@ export function registerDocsIpc(): void {
     const files = Array.isArray(request?.files) ? request.files : []
     if (files.length === 0) return { ok: false, error: 'nothing to write' }
     const write = async (path: string, data: ArrayBuffer): Promise<void> => {
-      const { bytes } = await materializeLazyDocx(Buffer.from(data))
+      const { bytes } = await materializeLazyDocx(Buffer.from(data), event.sender.id)
       await writeFile(path, bytes)
     }
     try {
@@ -5954,24 +5992,41 @@ export function registerDocsIpc(): void {
       // lazy-media ids resolved below.
       if (!validCopyImageDataUrl(dataUrl)) return false
       let bytes: Buffer
+      let mime: string
       let htmlSrc = dataUrl
       if (dataUrl.startsWith('data:image/')) {
+        mime = dataUrl.slice(5, dataUrl.indexOf(';')).toLowerCase()
         bytes = Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64')
       } else {
         const media = await readLazyMedia(dataUrl)
         if (!media) return false
         bytes = media.body
+        mime = media.mime.toLowerCase()
         // another document cannot resolve this document's lazy URL; inline the bytes
         htmlSrc = `data:${media.mime};base64,${bytes.toString('base64')}`
       }
       // createFromBuffer, not createFromDataURL — the latter returns an empty
-      // image for valid PNGs in this Electron
+      // image for valid PNGs in this Electron. Electron nativeImage does not
+      // decode GIFs, so preserve GIFs via HTML clipboard fallback when empty.
       const image = nativeImage.createFromBuffer(bytes)
-      if (image.isEmpty()) return false
+      const isGif =
+        mime === 'image/gif' ||
+        (bytes.length >= 10 &&
+          (bytes.subarray(0, 6).toString('ascii') === 'GIF87a' ||
+            bytes.subarray(0, 6).toString('ascii') === 'GIF89a'))
+      if (image.isEmpty() && !isGif) return false
       // the html flavor carries the DISPLAY size + layout meta so an in-app
       // paste keeps size/align/wrap instead of falling back to bitmap pixels
-      let width = image.getSize().width
-      let height = image.getSize().height
+      let width = image.isEmpty()
+        ? bytes.length >= 10
+          ? bytes.readUInt16LE(6)
+          : 0
+        : image.getSize().width
+      let height = image.isEmpty()
+        ? bytes.length >= 10
+          ? bytes.readUInt16LE(8)
+          : 0
+        : image.getSize().height
       let metaAttr = ''
       if (typeof meta === 'string' && meta.length <= 2048) {
         try {
@@ -5984,10 +6039,9 @@ export function registerDocsIpc(): void {
           /* malformed payload: plain img */
         }
       }
-      clipboard.write({
-        image,
-        html: `<img src="${htmlSrc}" width="${width}" height="${height}"${metaAttr}>`,
-      })
+      const sizeAttrs = width > 0 && height > 0 ? ` width="${width}" height="${height}"` : ''
+      const html = `<img src="${htmlSrc}"${sizeAttrs}${metaAttr}>`
+      clipboard.write(image.isEmpty() ? { html } : { image, html })
       return true
     },
   )
@@ -6492,6 +6546,7 @@ function sendCommand(command: MenuCommand, payload?: string): void {
  * Defaults mirror the renderer's initial state: sidebar shown, light canvas.
  */
 const viewMenuStateByWebContents = new Map<number, { aiSidebar: boolean; darkCanvas: boolean }>()
+const ctxMenuClaims = new Map<number, ClickClaims>()
 
 function activeViewMenuState(): { aiSidebar: boolean; darkCanvas: boolean } {
   const id = activeDocsWebContents()?.id

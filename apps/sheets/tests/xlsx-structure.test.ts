@@ -119,8 +119,8 @@ describe('applyStructuralOps columns', () => {
     expect(xml).not.toContain('<c r="C1">')
     expect(xml).toContain('<c r="C2"><f>SUM(A1:A2)</f>')
     expect(xml).toContain('<mergeCell ref="A5:B6"/>')
-    // C1:D1 merge loses its deleted column and collapses to a single cell.
-    expect(xml).toContain('<mergeCell ref="C1:C1"/>')
+    // C1:D1 merge loses its deleted column and collapses to a single cell, so it is dropped.
+    expect(xml).not.toContain('C1:C1')
   })
 
   it('ops compose in order', async () => {

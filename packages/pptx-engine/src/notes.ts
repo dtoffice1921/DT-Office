@@ -12,7 +12,9 @@
 import type { OpenedPptx } from './index'
 import { relsPathFor, resolveTarget, type PackageArchive } from './zip'
 import {
+  appendRelationshipXml,
   decodeNumericCharRefs,
+  escapeXmlAttr,
   escapeXmlText,
   hasContentTypeOverride,
   maxRelationshipIdNumber,
@@ -165,9 +167,9 @@ export function appendRelationship(
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>'
   const maxRid = maxRelationshipIdNumber(xml)
   const rid = `rId${maxRid + 1}`
-  xml = xml.replace(
-    '</Relationships>',
-    `<Relationship Id="${rid}" Type="${type}" Target="${target}"/></Relationships>`,
+  xml = appendRelationshipXml(
+    xml,
+    `<Relationship Id="${rid}" Type="${escapeXmlAttr(type)}" Target="${escapeXmlAttr(target)}"/>`,
   )
   setEntry(archive, relsPath, xml)
   return rid

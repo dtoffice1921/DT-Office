@@ -262,7 +262,15 @@ register({
       const t = el.transform
       if (op.axis === 'h') t.flipH = !t.flipH
       else t.flipV = !t.flipV
-      el.dirtyTransform = true
+      if (groupId) {
+        if (!editGroupChildTransform(slide, groupId, el.id, t.offset, (t.rot ?? 0) / 60000)) {
+          throw new GuidedError(
+            `op "flipElements": the child slice for "${el.id}" could not be located inside group "${groupId}".`,
+          )
+        }
+      } else {
+        el.dirtyTransform = true
+      }
     }
     updateConnectorsForMoved(
       slide,

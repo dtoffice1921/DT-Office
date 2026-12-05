@@ -28,6 +28,7 @@ import { useI18n } from '../i18n/locale'
 import { MorphStage } from './MorphStage'
 import { ContextMenu } from './ContextMenu'
 import { SlideThumb } from '../SlideThumb'
+import { useVisibleThumbs } from '../use-visible-thumbs'
 import {
   gotoPosition,
   INITIAL_SHOW_KEYS,
@@ -137,6 +138,8 @@ export function SlideShowView({
   const [grid, setGrid] = useState(false)
   const gridRef = useRef(grid)
   gridRef.current = grid
+  const gridElRef = useRef<HTMLDivElement>(null)
+  const visibleGridThumbs = useVisibleThumbs(gridElRef, '.ss-grid-item', [grid, order.length], 24)
   /** Left button went down outside the open menu: that click only closes the menu, it must not advance */
   const menuClickRef = useRef(false)
 
@@ -631,6 +634,7 @@ export function SlideShowView({
       )}
       {grid && (
         <div
+          ref={gridElRef}
           className="ss-grid"
           onClick={(e) => {
             e.stopPropagation()
@@ -640,6 +644,7 @@ export function SlideShowView({
           {order.map((idx, p) => (
             <button
               key={idx}
+              data-index={p}
               className={`ss-grid-item${p === pos ? ' ss-grid-cur' : ''}`}
               onClick={(e) => {
                 e.stopPropagation()
@@ -648,7 +653,19 @@ export function SlideShowView({
                 goTo(p, false)
               }}
             >
-              <SlideThumb slide={slides[idx]!} images={images} width={GRID_THUMB_W} />
+              {visibleGridThumbs.has(p) || p === pos ? (
+                <SlideThumb slide={slides[idx]!} images={images} width={GRID_THUMB_W} />
+              ) : (
+                <div
+                  style={{
+                    width: GRID_THUMB_W,
+                    height: Math.round(
+                      GRID_THUMB_W *
+                        ((slides[idx]!.heightPx || 540) / (slides[idx]!.widthPx || 960)),
+                    ),
+                  }}
+                />
+              )}
               <span className="ss-grid-num">{idx + 1}</span>
             </button>
           ))}

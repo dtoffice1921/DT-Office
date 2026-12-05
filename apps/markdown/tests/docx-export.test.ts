@@ -196,10 +196,23 @@ describe('docx export', () => {
     expect(mapping.blocks.length).toBe(editor.state.doc.childCount)
   })
 
-  it('images inside list items keep their alt text', async () => {
-    const parsed = await exportAndParse('- item ![icon](i.png) tail')
-    const texts = parsed.blocks.map((b) => (b.runs ?? []).map((r) => r.text).join(''))
-    expect(texts).toContain('item [icon] tail')
+  it('images inside list items embed when loadable and keep alt text on fallback', async () => {
+    const parsedFallback = await exportAndParse('- item ![icon](i.png) tail')
+    const texts = parsedFallback.blocks.map((b) => (b.runs ?? []).map((r) => r.text).join(''))
+    expect(texts.join(' ')).toContain('item')
+    expect(texts.join(' ')).toContain('[icon]')
+    expect(texts.join(' ')).toContain('tail')
+
+    const editor = createEditor('- item ![icon](i.png) tail')
+    const pngBase64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+    const mapping = await mapDocToSaveBlocks(editor.getJSON(), async () => ({
+      base64: pngBase64,
+      mime: 'image/png',
+      widthPx: 20,
+      heightPx: 20,
+    }))
+    expect(mapping.blocks.some((b) => b.kind === 'image')).toBe(true)
   })
 
   it('separate ordered lists restart numbering', async () => {

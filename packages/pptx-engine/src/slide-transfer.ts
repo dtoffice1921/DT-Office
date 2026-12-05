@@ -9,7 +9,13 @@
 /// paste does.
 
 import { PackageArchive, relsPathFor, resolveTarget, type Relationship } from './zip'
-import { hasContentTypeOverride, maxRelationshipIdNumber } from './xml-utils'
+import {
+  appendRelationshipXml,
+  hasContentTypeOverride,
+  hasDefaultFor,
+  maxRelationshipIdNumber,
+  maxSldIdAttrInXml,
+} from './xml-utils'
 
 const LAYOUT_REL = '/slideLayout'
 const NOTES_REL = '/notesSlide'
@@ -53,17 +59,27 @@ function extOf(path: string): string {
   return dot < 0 ? '' : path.slice(dot + 1).toLowerCase()
 }
 
+function xmlAttr(tag: string, name: string): string | undefined {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`\\b${escaped}\\s*=\\s*(["'])([^"']*)\\1`, 'i').exec(tag)?.[2]
+}
+
 function overrideContentType(ct: string | null, partPath: string): string | undefined {
   if (!ct) return undefined
-  const re = new RegExp(
-    `<Override[^>]*PartName=["']/${partPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["'][^>]*ContentType=["']([^"']+)["']`,
-  )
-  return re.exec(ct)?.[1]
+  const wanted = `/${partPath}`
+  for (const m of ct.matchAll(/<Override\b[^>]*>/gi)) {
+    if (xmlAttr(m[0], 'PartName') === wanted) return xmlAttr(m[0], 'ContentType')
+  }
+  return undefined
 }
 
 function defaultContentType(ct: string | null, ext: string): string | undefined {
-  if (!ct) return undefined
-  return new RegExp(`<Default[^>]*Extension="${ext}"[^>]*ContentType="([^"]+)"`, 'i').exec(ct)?.[1]
+  if (!ct || !ext) return undefined
+  const lower = ext.toLowerCase()
+  for (const m of ct.matchAll(/<Default\b[^>]*>/gi)) {
+    if (xmlAttr(m[0], 'Extension')?.toLowerCase() === lower) return xmlAttr(m[0], 'ContentType')
+  }
+  return undefined
 }
 
 /** Walks a part's rel graph, collecting bytes + content types for everything reachable. */
@@ -262,10 +278,20 @@ function writeParts(
   return pathMap
 }
 
+function isNonShareablePart(path: string): boolean {
+  return (
+    path.startsWith('ppt/charts/') ||
+    path.startsWith('ppt/embeddings/') ||
+    path.startsWith('ppt/diagrams/') ||
+    path.startsWith('ppt/comments/')
+  )
+}
+
 /**
  * Parts the target archive already holds byte-identically (same path, same
  * bytes, same rels, dependencies transitively identical too) — those can be
  * shared instead of re-imported, so a same-deck paste never duplicates media.
+ * Mutable/owned parts (charts, embeddings, diagrams, comments) are never shared.
  */
 function reusableParts(
   archive: PackageArchive,
@@ -273,6 +299,7 @@ function reusableParts(
 ): Set<string> {
   const memo = new Map<string, boolean>()
   const identical = (sourcePath: string): boolean => {
+    if (isNonShareablePart(sourcePath)) return false
     const cached = memo.get(sourcePath)
     if (cached !== undefined) return cached
     memo.set(sourcePath, false) // cycle guard
@@ -305,6 +332,18 @@ function reusableParts(
     if (!sourcePath.includes('/_rels/') && identical(sourcePath)) reusable.add(sourcePath)
   }
   return reusable
+}
+
+/**
+ * Clone non-shareable dependency subgraphs (charts, embeddings, diagrams) into
+ * fresh non-conflicting archive paths and return the source→destination path map.
+ */
+export function cloneOwnedParts(
+  archive: PackageArchive,
+  parts: Readonly<Record<string, string>>,
+  contentTypes: Readonly<Record<string, string>>,
+): Map<string, string> {
+  return writeParts(archive, parts, contentTypes, new Set())
 }
 
 /**
@@ -361,10 +400,10 @@ function ensureContentTypes(
       const override = `<Override PartName="/${targetPath}" ContentType="${contentType}"/>`
       if (!hasContentTypeOverride(ct, targetPath))
         ct = ct.replace('</Types>', () => `${override}</Types>`)
-    } else if (!new RegExp(`<Default[^>]*Extension="${key}"`, 'i').test(ct)) {
+    } else if (!hasDefaultFor(ct, key)) {
       ct = ct.replace(
         '</Types>',
-        `<Default Extension="${key}" ContentType="${contentType}"/></Types>`,
+        () => `<Default Extension="${escapeAttr(key)}" ContentType="${escapeAttr(contentType)}"/></Types>`,
       )
     }
   }
@@ -380,20 +419,79 @@ function partText(parts: Readonly<Record<string, string>>, path: string): string
   return base64 == null ? null : Buffer.from(base64, 'base64').toString('utf8')
 }
 
+function normalizeMasterXmlForMatch(xml: string): string {
+  return xml.replace(/(<p:sldLayoutId\b[^>]*\bid\s*=\s*)(["'])\d+\2/g, '$1$20$2')
+}
+
+function partDepsMatch(
+  archive: PackageArchive,
+  targetPartPath: string,
+  sourceParts: Readonly<Record<string, string>>,
+  sourcePartPath: string,
+  visited = new Set<string>(),
+  checkSelfBytes = true,
+): boolean {
+  const visitKey = `${targetPartPath}|${sourcePartPath}`
+  if (visited.has(visitKey)) return true
+  visited.add(visitKey)
+  if (checkSelfBytes) {
+    const srcB64 = sourceParts[sourcePartPath]
+    const dstBytes = archive.readBytes(targetPartPath)
+    if (!srcB64 || !dstBytes) return false
+    if (!Buffer.from(dstBytes).equals(Buffer.from(srcB64, 'base64'))) return false
+  }
+
+  const srcRelsB64 = sourceParts[relsPathFor(sourcePartPath)]
+  const targetRels = [...archive.readRels(targetPartPath).values()]
+  if (!srcRelsB64) return targetRels.length === 0
+  const srcRelsXml = Buffer.from(srcRelsB64, 'base64').toString('utf8')
+  const srcRels: Array<{ id: string; type: string; target: string; external: boolean }> = []
+  for (const m of srcRelsXml.matchAll(/<Relationship\b[^>]*>/g)) {
+    const id = xmlAttr(m[0], 'Id')
+    const type = xmlAttr(m[0], 'Type')
+    const target = xmlAttr(m[0], 'Target')
+    const external = xmlAttr(m[0], 'TargetMode') === 'External'
+    if (id && type && target) srcRels.push({ id, type, target, external })
+  }
+  if (srcRels.length !== targetRels.length) return false
+  const targetById = new Map(targetRels.map((r) => [r.id, r]))
+  for (const sr of srcRels) {
+    const tr = targetById.get(sr.id)
+    if (!tr || tr.type !== sr.type) return false
+    if (sr.external) {
+      if (tr.targetMode !== 'External' || tr.target !== sr.target) return false
+      continue
+    }
+    if (tr.targetMode === 'External') return false
+    const srcDep = resolveTarget(sourcePartPath, sr.target)
+    const dstDep = resolveTarget(targetPartPath, tr.target)
+    if (
+      sourceParts[srcDep] &&
+      !partDepsMatch(archive, dstDep, sourceParts, srcDep, visited, true)
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
 /**
- * A target layout whose XML, owning master and theme are byte-identical to the
- * bundled chain — i.e. this chain was already imported (or the decks share the
- * template), so "keep source formatting" can reuse it instead of adding a master.
+ * A target layout whose XML, owning master, theme, and referenced media are
+ * byte-identical to the bundled chain — i.e. this chain was already imported
+ * (or the decks share the template), so "keep source formatting" can reuse it.
  */
 function findIdenticalLayout(
   archive: PackageArchive,
+  chain: SlideBundleChain,
   masterXml: string,
   themeXml: string | null,
   layoutXml: string,
 ): string | null {
+  const normMaster = normalizeMasterXmlForMatch(masterXml)
   for (const path of archive.entries.keys()) {
     if (!/^ppt\/slideMasters\/slideMaster\d+\.xml$/.test(path)) continue
-    if (archive.readText(path) !== masterXml) continue
+    const targetMaster = archive.readText(path)
+    if (targetMaster == null || normalizeMasterXmlForMatch(targetMaster) !== normMaster) continue
     const rels = [...archive.readRels(path).values()]
     if (themeXml != null) {
       const themeRel = rels.find((r) => r.type.endsWith('/theme'))
@@ -403,10 +501,42 @@ function findIdenticalLayout(
     for (const rel of rels) {
       if (!rel.type.endsWith(LAYOUT_REL)) continue
       const layoutPath = resolveTarget(path, rel.target)
-      if (archive.readText(layoutPath) === layoutXml) return layoutPath
+      const visited = new Set<string>()
+      if (
+        archive.readText(layoutPath) === layoutXml &&
+        partDepsMatch(archive, path, chain.parts, chain.masterPath, visited, false) &&
+        partDepsMatch(archive, layoutPath, chain.parts, chain.layoutPath, visited, true)
+      ) {
+        return layoutPath
+      }
     }
   }
   return null
+}
+
+/** Highest numeric id across presentation sldMasterIdLst and every slideMaster's sldLayoutIdLst. */
+export function maxPackageMasterOrLayoutId(archive: PackageArchive): number {
+  let maxId = 2147483647
+  const pres = archive.readText(PRES_PATH)
+  if (pres) maxId = Math.max(maxId, maxSldIdAttrInXml(pres, 'p:sldMasterId'))
+  for (const path of archive.entries.keys()) {
+    if (!/^ppt\/slideMasters\/slideMaster\d+\.xml$/.test(path)) continue
+    const xml = archive.readText(path)
+    if (xml) maxId = Math.max(maxId, maxSldIdAttrInXml(xml, 'p:sldLayoutId'))
+  }
+  return maxId
+}
+
+/** Renumber `<p:sldLayoutId id="..."/>` in an imported master above existing deck IDs. */
+function renumberMasterLayoutIds(archive: PackageArchive, masterPath: string, minNextId: number): void {
+  const xml = archive.readText(masterPath)
+  if (!xml) return
+  let nextId = minNextId
+  const next = xml.replace(
+    /(<p:sldLayoutId\b[^>]*\bid\s*=\s*)(["'])(\d+)\2/g,
+    (_m, prefix: string, quote: string) => `${prefix}${quote}${nextId++}${quote}`,
+  )
+  if (next !== xml) archive.entries.set(masterPath, Buffer.from(next, 'utf8'))
 }
 
 /** Register an imported slideMaster with presentation.xml(.rels). */
@@ -420,23 +550,21 @@ function registerMaster(archive: PackageArchive, masterPath: string): boolean {
   archive.entries.set(
     presRelsPath,
     Buffer.from(
-      presRels.replace(
-        '</Relationships>',
-        `<Relationship Id="${rid}" Type="${MASTER_REL_TYPE}" Target="${escapeAttr(relative(PRES_PATH, masterPath))}"/></Relationships>`,
+      appendRelationshipXml(
+        presRels,
+        `<Relationship Id="${rid}" Type="${MASTER_REL_TYPE}" Target="${escapeAttr(relative(PRES_PATH, masterPath))}"/>`,
       ),
       'utf8',
     ),
   )
-  // sldMasterId ids must be unique and ≥ 2147483648
-  let maxId = 2147483647
-  for (const m of pres.matchAll(/<p:sldMasterId\s[^>]*id="(\d+)"/g))
-    maxId = Math.max(maxId, Number(m[1]))
+  // sldMasterId and sldLayoutId share the >= 2147483648 id space and must not collide.
+  const maxId = maxPackageMasterOrLayoutId(archive)
   archive.entries.set(
     PRES_PATH,
     Buffer.from(
       pres.replace(
         '</p:sldMasterIdLst>',
-        `<p:sldMasterId id="${maxId + 1}" r:id="${rid}"/></p:sldMasterIdLst>`,
+        () => `<p:sldMasterId id="${maxId + 1}" r:id="${rid}"/></p:sldMasterIdLst>`,
       ),
       'utf8',
     ),
@@ -458,15 +586,18 @@ export function importSourceLayout(archive: PackageArchive, bundle: SlideBundle)
   if (layoutXml == null || masterXml == null) return null
   const themeXml = chain.themePath ? partText(chain.parts, chain.themePath) : null
 
-  const existing = findIdenticalLayout(archive, masterXml, themeXml, layoutXml)
+  const existing = findIdenticalLayout(archive, chain, masterXml, themeXml, layoutXml)
   if (existing) return existing
 
   const pres = archive.readText(PRES_PATH)
   if (!pres || !pres.includes('</p:sldMasterIdLst>')) return null
+  const nextIdBeforeWrite = maxPackageMasterOrLayoutId(archive) + 1
   const pathMap = writeParts(archive, chain.parts, chain.contentTypes)
   const masterPath = pathMap.get(chain.masterPath)
   const layoutPath = pathMap.get(chain.layoutPath)
-  if (!masterPath || !layoutPath || !registerMaster(archive, masterPath)) return null
+  if (!masterPath || !layoutPath) return null
+  renumberMasterLayoutIds(archive, masterPath, nextIdBeforeWrite)
+  if (!registerMaster(archive, masterPath)) return null
   return layoutPath
 }
 

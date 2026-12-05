@@ -14,7 +14,7 @@ import {
   createVisionOcrEngine,
   createWindowsOcrEngine,
 } from '../../../../packages/pdf2docx/src/ocr-vision'
-import { loadSharedPdfium } from '../../../pdf/src/main/wasm-path'
+import { chainPdfium, loadSharedPdfium } from '../../../pdf/src/main/wasm-path'
 
 export type { ConvertResult, PageResult } from '../../../../packages/pdf2docx/src'
 export { PdfLoadError } from '../../../../packages/pdf2docx/src'
@@ -62,16 +62,23 @@ export async function convertPdfFileToDocxLocal(
   pdfPath: string,
   onProgress?: (page: number, total: number) => void,
   password?: string,
+  signal?: AbortSignal,
 ): Promise<ConvertResult> {
-  const pdfium = await ensurePdfium()
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   const bytes = readFileSync(pdfPath)
   const pdf = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const ocr = ensureOcrEngine()
-  return convertPdfToDocx(pdf, {
-    pdfium,
-    ...(ocr ? { ocr } : {}),
-    ...(onProgress !== undefined ? { onProgress } : {}),
-    ...(password !== undefined ? { password } : {}),
+  return chainPdfium(async () => {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+    const pdfium = await ensurePdfium()
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+    return convertPdfToDocx(pdf, {
+      pdfium,
+      ...(ocr ? { ocr } : {}),
+      ...(onProgress !== undefined ? { onProgress } : {}),
+      ...(password !== undefined ? { password } : {}),
+      ...(signal !== undefined ? { signal } : {}),
+    })
   })
 }
 

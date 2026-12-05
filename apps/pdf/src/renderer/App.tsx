@@ -6942,7 +6942,11 @@ export default function App() {
             return
           }
           const data = await readFileBytes(window.pdfApi, filePath)
-          const pdoc = await getDocument({ data, ...DOC_OPTS }).promise
+          const pdoc = await getDocument({
+            data,
+            ...DOC_OPTS,
+            ...(diskPasswordRef.current !== null ? { password: diskPasswordRef.current } : {}),
+          }).promise
           try {
             await printPdf(pdoc, pages, job)
           } finally {

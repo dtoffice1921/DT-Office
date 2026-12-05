@@ -60,6 +60,7 @@ interface ThreadedPackage {
   write(path: string, content: string): void
   add(path: string, content: string): void
   remove(path: string): void
+  removedPaths?(): readonly string[]
 }
 
 interface ThreadEntry {
@@ -262,7 +263,8 @@ function ensurePerson(persons: PersonsPart, id: string, displayName: string): bo
   const name = escapeXml(displayName)
   persons.xml = persons.xml.replace(
     '</personList>',
-    `<person displayName="${name}" id="${escapeXml(id)}" userId="${name}" providerId="None"/></personList>`,
+    () =>
+      `<person displayName="${name}" id="${escapeXml(id)}" userId="${name}" providerId="None"/></personList>`,
   )
   return true
 }
@@ -270,7 +272,7 @@ function ensurePerson(persons: PersonsPart, id: string, displayName: string): bo
 function appendRel(relsXml: string, id: string, type: string, target: string): string {
   return relsXml.replace(
     '</Relationships>',
-    `<Relationship Id="${id}" Type="${type}" Target="${target}"/></Relationships>`,
+    () => `<Relationship Id="${id}" Type="${type}" Target="${target}"/></Relationships>`,
   )
 }
 
@@ -286,7 +288,7 @@ async function ensureContentType(
     CONTENT_TYPES_PATH,
     contentTypes.replace(
       '</Types>',
-      `<Override PartName="/${partName}" ContentType="${contentType}"/></Types>`,
+      () => `<Override PartName="/${partName}" ContentType="${contentType}"/></Types>`,
     ),
   )
   touchedEntries.add(CONTENT_TYPES_PATH)
@@ -331,9 +333,10 @@ function replaceEntryText(raw: string, text: string): string {
 }
 
 async function nextFreeThreadPath(pkg: ThreadedPackage): Promise<string> {
+  const removed = new Set(pkg.removedPaths?.() ?? [])
   for (let index = 1; index < 10_000; index += 1) {
     const candidate = `xl/threadedComments/threadedComment${index}.xml`
-    if (!(await pkg.has(candidate))) return candidate
+    if (!removed.has(candidate) && !(await pkg.has(candidate))) return candidate
   }
   throw new Error('No free part name for the threaded comments part.')
 }

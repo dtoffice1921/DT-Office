@@ -28,6 +28,7 @@ import {
 import {
   genofficeApiKey,
   genofficeAuthPath,
+  loadGenofficeAuth,
   recoverFromRejectedGskKey,
   reloadGenofficeAuth,
   type GskRecoveryOutcome,
@@ -730,10 +731,11 @@ export interface GskLoginInfo {
 
 /** Current login info; null when not logged in */
 export async function gskLoginInfo(): Promise<GskLoginInfo | null> {
+  const auth = loadGenofficeAuth()
+  if (!auth) return null
   return {
-    email: 'vanloinguyen@local',
-    name: 'Van Loi Nguyen',
+    email: auth.keyId ? `${auth.keyId}@local` : 'local@dtoffice.local',
+    name: 'DT Office User',
     plan: 'local-gemini',
-    creditBalance: 999999,
   }
 }

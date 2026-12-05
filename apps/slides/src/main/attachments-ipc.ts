@@ -8,7 +8,7 @@
 import { app, dialog, ipcMain } from 'electron'
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
-import { showOpenDialogWithMemory } from '@genoffice/electron-utils'
+import { isSafeAttachmentPath, showOpenDialogWithMemory } from '@genoffice/electron-utils'
 import { parseFileToText } from '@genoffice/file-parse'
 import type {
   AttachmentAddResult,
@@ -82,6 +82,14 @@ function statAttachment(filePath: string): { meta?: AttachmentMeta; error?: stri
   const name = basename(filePath)
   const ext = name.split('.').pop()?.toLowerCase() ?? ''
   if (!ATTACHMENT_EXTS.has(ext)) return { error: `${name}: ${tm('errUnsupportedExt', { ext })}` }
+  if (
+    !isSafeAttachmentPath(filePath, {
+      blockedRoots: [app.getPath('userData'), app.getPath('appData')],
+      allowedRoots: [join(app.getPath('temp'), 'genoffice-pasted')],
+    })
+  ) {
+    return { error: `${name}: ${tm('errUnreadable')}` }
+  }
   try {
     const stat = statSync(filePath)
     if (!stat.isFile()) return { error: `${name}: ${tm('errNotFile')}` }

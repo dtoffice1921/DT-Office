@@ -1534,6 +1534,7 @@ function hfImgNode(img: {
   const im = document.createElement('img')
   im.loading = 'lazy'
   im.decoding = 'async'
+  if (img.dataUrl.startsWith('genoffice-docx-media://')) im.crossOrigin = 'anonymous'
   im.src = img.dataUrl
   im.alt = ''
   im.draggable = false

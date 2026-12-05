@@ -121,8 +121,11 @@ export async function parseDocxOffThread(
     return response.parsed
   }
   // a parse error surfaces the same way inline (the caller reports it);
-  // a lost buffer (worker crash) is the one case with nothing to retry on
-  if (response.bytes.byteLength === 0) throw new Error(response.error)
+  // only fall back to the UI thread when altChunk conversion requires the DOM
+  // window, avoiding a redundant UI-thread freeze on genuine zip/parse errors
+  if (response.bytes.byteLength === 0 || !response.error.includes('altChunk needs the UI thread')) {
+    throw new Error(response.error)
+  }
   parseStats.inline++
   const parsed = await parseDocx(new Uint8Array(response.bytes))
   parsed.internal.documentXml = ''

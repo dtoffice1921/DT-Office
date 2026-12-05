@@ -567,13 +567,16 @@ import { externalFileTarget } from './external-link-target'
 import { applyExternalLinkValues, journalExternalLinkLiterals } from './univer-sync'
 import { TimelineFieldPicker, TimelinePanels, type TimelineUiState } from './TimelinePanel'
 import type { DefinedNameAction, DefinedNameRow } from './NameManagerDialog'
-import { workbookMediaDataUrl } from './workbook-media'
+import { clearWorkbookMediaCache, workbookMediaDataUrl } from './workbook-media'
+import { applyPastedCellImages, captureCopiedCellImages } from './cell-image-clipboard'
 import {
+  clearInstalledVisualFrames,
   clearVisualSelection,
   convertibleType,
   getChartElementSelection,
   installWorkbookVisuals,
   isVisualDragActive,
+  selectedVisualIds,
   setChartDialogListener,
   setVisualCommandListener,
   setVisualSelectionListener,
@@ -1259,6 +1262,18 @@ export function App({
       externalLinkOps: () => pendingExternalLinkOpsRef.current,
       stashViewRestore: (view) => {
         viewRestoreRef.current = view
+      },
+      refreshVisuals: () => {
+        const s = lazyWorkbookRef.current
+        if (s && univerRef.current) {
+          refreshLazyVisuals(s)
+          queueSparklineInstall(
+            univerRef.current,
+            lazyWorkbookRef,
+            sparklineDisposablesRef,
+            sparklineTimerRef,
+          )
+        }
       },
     }
   }
@@ -2796,6 +2811,22 @@ export function App({
           pendingCopySource = undefined
           return
         }
+        const curState = lazyWorkbookRef.current
+        if (curState && (event.id === 'univer.command.copy' || event.id === 'univer.command.cut')) {
+          void captureCopiedCellImages(runtime, curState, event.id === 'univer.command.cut')
+        } else if (
+          curState &&
+          (event.id === 'univer.command.paste' || event.id === 'sheet.command.paste')
+        ) {
+          if (applyPastedCellImages(runtime, curState, setPendingEdits)) {
+            queueSparklineInstall(
+              runtime,
+              lazyWorkbookRef,
+              sparklineDisposablesRef,
+              sparklineTimerRef,
+            )
+          }
+        }
         const rowColumn = ROW_COLUMN_MUTATIONS[event.id]
         const merge = MERGE_MUTATIONS[event.id]
         const axisAttr = AXIS_ATTR_MUTATIONS[event.id]
@@ -3365,10 +3396,13 @@ export function App({
             startColumn: Math.min(...valueEntries.map((entry) => entry.column)),
             endColumn: Math.max(...valueEntries.map((entry) => entry.column)),
           })
-          // Sparkline values read live from the grid — re-render them too.
+          // Sparkline & in-cell image values read live from the grid — re-render them too.
           if (
             state.editJournal.sparklineAdds.length > 0 ||
-            state.file.sheets.some((sheet) => sheet.sparklines.length > 0)
+            state.editJournal.cellImageAdds.length > 0 ||
+            state.file.sheets.some(
+              (sheet) => sheet.sparklines.length > 0 || (sheet.cellImages?.length ?? 0) > 0,
+            )
           ) {
             queueSparklineInstall(
               runtime,
@@ -4730,10 +4764,17 @@ export function App({
     }
   }
 
-  function handleCopyCommand(): Promise<boolean> {
-    return executeUnifiedCopy(univerRef.current, {
+  async function handleCopyCommand(): Promise<boolean> {
+    if (!editingCellRef.current && selectedVisualIds().length > 0) {
+      return handleVisualCommand(visualArrangeContext(), 'visual:copy')
+    }
+    const ok = await executeUnifiedCopy(univerRef.current, {
       isCellEditing: () => editingCellRef.current,
     })
+    if (ok) {
+      void captureCopiedCellImages(univerRef.current, lazyWorkbookRef.current, false)
+    }
+    return ok
   }
 
   function handleRibbonCommand(command: string): void {
@@ -5010,9 +5051,11 @@ export function App({
     setCalcManual(false)
     // Values verified against the previous workbook mean nothing for this one.
     clearVerifiedFormulaValues()
+    clearInstalledVisualFrames()
     const previous = lazyWorkbookRef.current
     if (previous) {
       clearLazyState(previous)
+      clearWorkbookMediaCache(previous.file.sessionId)
       void window.desktopApi.closeWorkbook(previous.file.sessionId).catch(() => undefined)
     }
     if (demoVisualInstallTimerRef.current) {

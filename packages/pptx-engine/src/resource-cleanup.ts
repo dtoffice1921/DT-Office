@@ -8,6 +8,7 @@
  */
 import type { Slide } from './types'
 import { PackageArchive, relsPathFor, resolveTarget } from './zip'
+import { patchSlideXml } from './index'
 
 export interface ResourceCleanupStats {
   relationshipsRemoved: number
@@ -318,7 +319,7 @@ export function cleanupDeletedElementResources(
   slide: Slide,
   removedElementXml: string,
 ): ResourceCleanupStats {
-  return cleanupSupersededSlideResources(opened, slide, removedElementXml, currentSlideXml(slide))
+  return cleanupSupersededSlideResources(opened, slide, removedElementXml, patchSlideXml(slide))
 }
 
 /**

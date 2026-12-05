@@ -247,7 +247,7 @@ export async function handleExportCsv(ctx: CsvExportContext, targetPath?: string
     const content = serializeActiveSheetCsv(
       sheet,
       state,
-      cellPatternLookup(runtime, sheet.getSheetId()),
+      cellPatternLookup(runtime, sheet.getSheetId(), state?.file.date1904 === true),
     )
     if (content === 'too-large') {
       ctx.setMessage(t('appCsvExportTooLarge'))

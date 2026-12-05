@@ -107,6 +107,27 @@ export interface OpLogEntry {
 }
 const OP_LOG_MAX = 200
 
+function sanitizeOpForLog(op: { op: string; [k: string]: unknown }): {
+  op: string
+  [k: string]: unknown
+} {
+  let changed = false
+  const out: { op: string; [k: string]: unknown } = { op: op.op }
+  for (const [k, v] of Object.entries(op)) {
+    if (k === 'op') continue
+    if (v instanceof Uint8Array || v instanceof ArrayBuffer) {
+      out[k] = `<binary:${v.byteLength}>`
+      changed = true
+    } else if (typeof v === 'string' && v.length > 2048) {
+      out[k] = `<string:${v.length}>`
+      changed = true
+    } else {
+      out[k] = v
+    }
+  }
+  return changed ? out : op
+}
+
 export function journalOps(
   session: Session,
   source: Exclude<OpLogEntry['source'], 'reset'>,
@@ -123,7 +144,7 @@ export function journalOps(
     seq,
     source,
     ops: records.map((r) => ({
-      op: r.op,
+      op: sanitizeOpForLog(r.op),
       ...(r.slideId ? { slideId: r.slideId } : {}),
       ...(r.created ? { created: r.created } : {}),
     })),

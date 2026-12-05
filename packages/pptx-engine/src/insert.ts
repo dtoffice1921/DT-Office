@@ -11,9 +11,15 @@
 import { cNvPrIdsInXml, pruneTimingForSpids } from './animation'
 import type { EmuRect, Paragraph, PictureElement, Slide, SlideElement, TextElement } from './types'
 import { clampPosEmu, generateParagraphXml, generateXfrmXml } from './generate'
-import { creationIdXml, escapeXmlAttr, hasDefaultFor, maxRelationshipIdNumber } from './xml-utils'
+import {
+  appendRelationshipXml,
+  creationIdXml,
+  escapeXmlAttr,
+  hasDefaultFor,
+  maxRelationshipIdNumber,
+} from './xml-utils'
 import { relsPathFor } from './zip'
-import type { OpenedPptx } from './index'
+import { patchedElementXml, type OpenedPptx } from './index'
 import { cleanupDeletedElementResources } from './resource-cleanup'
 
 /**
@@ -575,13 +581,7 @@ export function addImageMediaAndRel(
   const maxRid = maxRelationshipIdNumber(rels)
   const rid = `rId${maxRid + 1}`
   const relXml = `<Relationship Id="${rid}" Type="${IMAGE_REL_TYPE}" Target="../media/${mediaPath.slice('ppt/media/'.length)}"/>`
-  archive.entries.set(
-    relsPath,
-    Buffer.from(
-      rels.replace('</Relationships>', () => `${relXml}</Relationships>`),
-      'utf8',
-    ),
-  )
+  archive.entries.set(relsPath, Buffer.from(appendRelationshipXml(rels, relXml), 'utf8'))
   return { rid, mediaPath }
 }
 
@@ -627,7 +627,7 @@ export function addPicture(
 export function deleteElement(opened: OpenedPptx, slide: Slide, elementId: string): boolean {
   const idx = slide.elements.findIndex((e) => e.id === elementId)
   if (idx < 0) return false
-  const removedXml = slide.elements[idx]!.anchor.originalXml
+  const removedXml = patchedElementXml(slide.elements[idx]!)
   slide.elements.splice(idx, 1)
   slide.structureDirty = true
   cleanupDeletedElementResources(opened, slide, removedXml)

@@ -7,7 +7,14 @@
  */
 import { isGridKeyTarget } from './clear-selection-keyboard'
 export const PICTURE_MAX_BYTES = 20 * 1024 * 1024
-const PICTURE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif'])
+const PICTURE_MEDIA_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'image/bmp',
+  'image/svg+xml',
+])
 
 export interface PictureAnchor {
   readonly row: number
@@ -56,19 +63,42 @@ export function htmlIsFromExcel(html: string): boolean {
   ].some((marker) => marker.test(html))
 }
 
+/// Extract a standalone `<img src="data:image/...">` from HTML when no table/text
+/// content is present (covers Ribbon/Context Menu paste & browser HTML-only copies).
+export function extractStandaloneHtmlImage(html: string, plainText = ''): File | null {
+  if (!html || /<(table|tr|td|th)\b/i.test(html)) return null
+  if (plainText.trim()) return null
+  const m = /<img\b[^>]*\bsrc\s*=\s*(["'])(data:(image\/[^;,"']+);base64,([^"']+))\1/i.exec(html)
+  if (!m) return null
+  const mime = m[3]!.toLowerCase()
+  const b64 = m[4]!
+  try {
+    const bin = atob(b64)
+    const bytes = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i)
+    const ext = mime.split('/')[1]?.replace('+xml', '') || 'png'
+    return new File([bytes], `pasted-image.${ext}`, { type: mime })
+  } catch {
+    return null
+  }
+}
+
 /// The image to insert when the transfer is a picture rather than cell data:
 /// the engine pastes the file of every transfer that carries one, so the app
 /// claims it too — otherwise the picture lands in the engine's drawing model,
 /// where nothing saves it, and it is gone after the next save.
 export function pickTransferImage(data: TransferLike): File | null {
-  if (!transferHasImage(data)) return null
+  const html = data.getData('text/html')
+  const plainText = data.getData('text/plain')
+  if (!transferHasImage(data)) {
+    return extractStandaloneHtmlImage(html, plainText)
+  }
   // The engine's Excel markers include the generic Office namespace, and it
   // pastes such HTML itself, never the file: there only a transfer that is a
   // picture (no cells, no text of its own) is claimed.
-  const html = data.getData('text/html')
   if (htmlIsFromExcel(html)) {
     if (/<(table|tr|td|th)\b/i.test(html)) return null
-    if (data.getData('text/plain').trim() && !/<img\b/i.test(html)) return null
+    if (plainText.trim() && !/<img\b/i.test(html)) return null
   }
   for (const item of Array.from(data.items)) {
     if (item.kind !== 'file' || !item.type.startsWith('image/')) continue

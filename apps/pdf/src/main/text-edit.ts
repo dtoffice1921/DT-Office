@@ -3,7 +3,9 @@ import { PDFDict, PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from 
 import { fontCoversText } from './font-cmap'
 import { findFontCovering, findSystemFont, isTruetype } from './font-locate'
 import { identityCffCharset, subsetTtf } from './font-subset'
-import { loadSharedPdfium } from './wasm-path'
+import { chainPdfium, loadSharedPdfium } from './wasm-path'
+
+export { chainPdfium }
 import type {
   TextEditFailure,
   TextEditInput,
@@ -2110,15 +2112,7 @@ export function saveDoc(m: Pdfium, doc: number): Uint8Array {
   }
 }
 
-/** The wasm instance is a shared singleton with global heap state; edits must not interleave */
-let applyChain: Promise<unknown> = Promise.resolve()
-
-/** Serialize a pdfium operation behind every previously queued one (shared with image-edit) */
-export function chainPdfium<T>(fn: () => Promise<T>): Promise<T> {
-  const run = applyChain.then(fn)
-  applyChain = run.catch(() => undefined)
-  return run
-}
+/** All PDFium WASM operations serialize through the shared mutex in ./wasm-path.ts. */
 
 const errMsg = (err: unknown) => (err instanceof Error ? err.message : String(err))
 

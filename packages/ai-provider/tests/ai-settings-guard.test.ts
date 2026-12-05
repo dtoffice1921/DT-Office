@@ -352,13 +352,15 @@ describe('validCliPath', () => {
     expect(validCliPath(join(homedir(), 'definitely-not-a-real-codex-bin'))).toBe(false)
   })
 
-  it('treats anything without path characters as a bare command (metacharacters are inert)', () => {
-    // spawn() runs without a shell, so these resolve via PATH at spawn time
-    // and a miss is a handled ENOENT — there is deliberately no character
-    // filter left
-    expect(validCliPath('`id`')).toBe(true)
-    expect(validCliPath('$(curl x)')).toBe(true)
-    expect(validCliPath('a | b')).toBe(true)
+  it('rejects arbitrary binaries and non-codex commands even without path separators', () => {
+    expect(validCliPath('/bin/sh')).toBe(false)
+    expect(validCliPath('/usr/bin/osascript')).toBe(false)
+    expect(validCliPath('sh')).toBe(false)
+    expect(validCliPath('osascript')).toBe(false)
+    expect(validCliPath('`id`')).toBe(false)
+    expect(validCliPath('$(curl x)')).toBe(false)
+    expect(validCliPath('a | b')).toBe(false)
+    expect(validCliPath('codex.exe')).toBe(true)
   })
 
   it('rejects missing paths, directories, and non-strings', () => {

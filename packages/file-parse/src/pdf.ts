@@ -153,8 +153,8 @@ export async function pdfToText(bytes: Uint8Array): Promise<string> {
     ...(fontUrl ? { standardFontDataUrl: fontUrl } : {}),
     verbosity: 0,
   })
-  const doc = await loadingTask.promise
   try {
+    const doc = await loadingTask.promise
     const pages: string[] = []
     for (let i = 1; i <= doc.numPages; i++) {
       const page = await doc.getPage(i)

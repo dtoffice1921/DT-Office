@@ -1960,9 +1960,7 @@ export function SettingsModal({
 
   const loggedIn = status?.loggedIn ?? false
   const email = status?.email ?? ''
-  const displayName =
-    status?.name ||
-    (email.startsWith('vanloinguyen') ? 'Van Loi Nguyen' : email ? email.split('@')[0] : '')
+  const displayName = status?.name || (email ? email.split('@')[0] : '')
 
   return (
     <div

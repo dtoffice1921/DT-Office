@@ -1971,6 +1971,9 @@ export function runSpanSpecs(run: Run, autoSpace?: AutoSpace, segs?: InlineSegme
     const attrs: Record<string, string> = {
       class: 'doc-inline-img',
       src: run.image.dataUrl,
+      ...(run.image.dataUrl.startsWith('genoffice-docx-media://')
+        ? { crossOrigin: 'anonymous' }
+        : {}),
       loading: 'lazy',
       decoding: 'async',
     }

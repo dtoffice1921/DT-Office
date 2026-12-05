@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { open, stat } from 'node:fs/promises'
-import { inflateRawSync } from 'node:zlib'
+import { promisify } from 'node:util'
+import { inflateRaw } from 'node:zlib'
 import { protocol } from 'electron'
 import { DOCX_MEDIA_SCHEME_PRIVILEGE } from '@genoffice/electron-utils'
 import { takeHandoff } from './byte-handoff'
@@ -27,9 +28,11 @@ import {
  *  a photo-heavy report */
 const LAZY_MEDIA_MIN_BYTES = 1024 * 1024
 
+const inflateRawAsync = promisify(inflateRaw)
+
 interface Source {
   path: string
-  owners: Set<number>
+  fallbackPaths?: Set<string>
   table?: { size: number; mtimeMs: number; entries: Map<string, ZipEntry> }
   /** the plain document once the file on disk is encrypted and cannot be served */
   bytes?: Buffer
@@ -37,8 +40,8 @@ interface Source {
   memTable?: { bytes: Buffer; entries: Map<string, ZipEntry> }
 }
 
-/** original-file sha256 → where its media lives */
-const sources = new Map<string, Source>()
+/** original-file sha256 → per-tab (wcId) media source so Save As on one tab never clobbers another */
+const sources = new Map<string, Map<number, Source>>()
 
 const MIME: Record<string, string> = {
   png: 'image/png',
@@ -61,13 +64,21 @@ function sha256File(path: string): Promise<string> {
 }
 
 function registerSource(hash: string, path: string, wcId: number): void {
-  const source = sources.get(hash)
+  let byOwner = sources.get(hash)
+  if (!byOwner) {
+    byOwner = new Map()
+    sources.set(hash, byOwner)
+  }
+  const source = byOwner.get(wcId)
   if (source) {
-    if (source.path !== path) source.table = undefined
+    if (source.path !== path) {
+      source.fallbackPaths ??= new Set()
+      source.fallbackPaths.add(source.path)
+      source.table = undefined
+    }
     source.path = path
-    source.owners.add(wcId)
   } else {
-    sources.set(hash, { path, owners: new Set([wcId]) })
+    byOwner.set(wcId, { path })
   }
 }
 
@@ -117,17 +128,30 @@ export async function adoptLazyMediaHashes(
 
 /** the file behind these pictures moved on disk: keep serving them from the new path */
 export function moveLazyMediaSource(oldPath: string, newPath: string): void {
-  for (const source of sources.values()) {
-    if (source.path !== oldPath) continue
-    source.path = newPath
-    source.table = undefined
+  for (const byOwner of sources.values()) {
+    for (const source of byOwner.values()) {
+      if (source.path !== oldPath) continue
+      source.path = newPath
+      source.table = undefined
+    }
   }
 }
 
 export function forgetLazyMediaOwner(wcId: number): void {
-  for (const [hash, source] of sources) {
-    source.owners.delete(wcId)
-    if (source.owners.size === 0) sources.delete(hash)
+  for (const [hash, byOwner] of sources) {
+    byOwner.delete(wcId)
+    if (byOwner.size === 0) sources.delete(hash)
+  }
+}
+
+async function entriesOfPath(path: string): Promise<Map<string, ZipEntry> | null> {
+  const st = await stat(path).catch(() => null)
+  if (!st) return null
+  const zip = await openZipFile(path)
+  try {
+    return zip.entries
+  } finally {
+    await zip.close()
   }
 }
 
@@ -163,9 +187,8 @@ async function readRange(path: string, offset: number, length: number): Promise<
   }
 }
 
-async function sourceZip(hash: string): Promise<ZipFile | null> {
-  const source = sources.get(hash)
-  if (source?.bytes) {
+async function sourceZipFromEntry(source: Source): Promise<ZipFile | null> {
+  if (source.bytes) {
     const bytes = source.bytes
     const src = bufferSource(bytes)
     let mem = source.memTable
@@ -176,8 +199,8 @@ async function sourceZip(hash: string): Promise<ZipFile | null> {
     }
     return { ...src, entries: mem.entries, close: async () => {} }
   }
-  const entries = source ? await entriesOf(source) : null
-  if (!source || !entries) return null
+  const entries = await entriesOf(source)
+  if (!entries) return null
   return {
     size: (await stat(source.path)).size,
     entries,
@@ -190,17 +213,35 @@ async function sourceZip(hash: string): Promise<ZipFile | null> {
   }
 }
 
+async function sourceZip(hash: string, wcId?: number): Promise<ZipFile | null> {
+  const byOwner = sources.get(hash)
+  if (!byOwner) return null
+  if (wcId !== undefined) {
+    const own = byOwner.get(wcId)
+    if (own) {
+      const zip = await sourceZipFromEntry(own)
+      if (zip) return zip
+    }
+  }
+  for (const source of byOwner.values()) {
+    const zip = await sourceZipFromEntry(source)
+    if (zip) return zip
+  }
+  return null
+}
+
 /** saved bytes with lazy placeholders swapped back for the original media,
  *  plus the hashes those placeholders named */
 export async function materializeLazyDocx(
   bytes: Buffer,
+  wcId?: number,
 ): Promise<{ bytes: Buffer; hashes: Set<string> }> {
   const hashes = await lazyMediaHashesIn(bytes).catch(() => new Set<string>())
   if (hashes.size === 0) return { bytes, hashes }
   const opened = new Map<string, Promise<ZipFile | null>>()
   const full = await materializeDocx(bytes, (hash) => {
     let zip = opened.get(hash)
-    if (!zip) opened.set(hash, (zip = sourceZip(hash)))
+    if (!zip) opened.set(hash, (zip = sourceZip(hash, wcId)))
     return zip
   })
   return { bytes: full, hashes }
@@ -216,7 +257,7 @@ export function pointLazyMediaAt(
 ): void {
   for (const hash of hashes) {
     registerSource(hash, filePath, wcId)
-    const source = sources.get(hash)
+    const source = sources.get(hash)?.get(wcId)
     if (source) {
       source.bytes = plain
       source.table = undefined
@@ -229,13 +270,33 @@ export function pointLazyMediaAt(
 export async function readLazyMedia(url: string): Promise<{ body: Buffer; mime: string } | null> {
   const ref = parseLazyMediaUrl(url)
   if (!ref || !isLazyMediaPart(ref.partPath)) return null
-  const zip = await sourceZip(ref.hash)
-  const entry = zip?.entries.get(ref.partPath)
-  if (!zip || !entry || (entry.method !== 0 && entry.method !== 8)) return null
-  const raw = await zip.read(entry.dataOffset, entry.csize)
+  const byOwner = sources.get(ref.hash)
+  if (!byOwner) return null
+  let entry: ZipEntry | undefined
+  let raw: Buffer | null = null
+  for (const source of byOwner.values()) {
+    const zip = await sourceZipFromEntry(source)
+    const hit = zip?.entries.get(ref.partPath)
+    if (zip && hit && (hit.method === 0 || hit.method === 8)) {
+      entry = hit
+      raw = await zip.read(hit.dataOffset, hit.csize)
+      break
+    }
+    for (const fbPath of source.fallbackPaths ?? []) {
+      const fbEntries = await entriesOfPath(fbPath).catch(() => null)
+      const fbEntry = fbEntries?.get(ref.partPath)
+      if (fbEntry && (fbEntry.method === 0 || fbEntry.method === 8)) {
+        entry = fbEntry
+        raw = await readRange(fbPath, fbEntry.dataOffset, fbEntry.csize)
+        break
+      }
+    }
+    if (entry && raw) break
+  }
+  if (!entry || !raw) return null
   const ext = ref.partPath.split('.').pop()?.toLowerCase() ?? ''
   return {
-    body: entry.method === 0 ? raw : inflateRawSync(raw),
+    body: entry.method === 0 ? raw : await inflateRawAsync(raw),
     mime: MIME[ext] ?? 'application/octet-stream',
   }
 }
@@ -258,6 +319,11 @@ export function registerLazyMediaProtocol(): void {
     }
     const media = await readLazyMedia(request.url)
     if (!media) return new Response(null, { status: 404 })
-    return new Response(new Uint8Array(media.body), { headers: { 'Content-Type': media.mime } })
+    return new Response(new Uint8Array(media.body), {
+      headers: {
+        'Content-Type': media.mime,
+        'Access-Control-Allow-Origin': '*',
+      },
+    })
   })
 }

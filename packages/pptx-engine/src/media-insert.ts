@@ -21,7 +21,13 @@ import {
   type Model3dRotation,
 } from './model3d'
 import type { EmuRect, Slide } from './types'
-import { creationIdXml, escapeXmlAttr, hasDefaultFor, maxRelationshipIdNumber } from './xml-utils'
+import {
+  appendRelationshipXml,
+  creationIdXml,
+  escapeXmlAttr,
+  hasDefaultFor,
+  maxRelationshipIdNumber,
+} from './xml-utils'
 import { relsPathFor } from './zip'
 import { appendRawElements, replacePictureBytes, type OpenedPptx } from './index'
 import { nextCNvPrId } from './insert'
@@ -129,9 +135,9 @@ function appendRels(
     const rid = `rId${++maxRid}`
     rids.push(rid)
     const mode = rel.external ? ' TargetMode="External"' : ''
-    xml = xml.replace(
-      '</Relationships>',
-      `<Relationship Id="${rid}" Type="${rel.type}" Target="${escapeXmlAttr(rel.target)}"${mode}/></Relationships>`,
+    xml = appendRelationshipXml(
+      xml,
+      `<Relationship Id="${rid}" Type="${rel.type}" Target="${escapeXmlAttr(rel.target)}"${mode}/>`,
     )
   }
   opened.archive.entries.set(relsPath, Buffer.from(xml, 'utf8'))

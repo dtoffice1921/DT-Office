@@ -73,6 +73,7 @@ interface MutableNotePackage {
   add(path: string, content: string): void
   addBinary(path: string, bytes: Uint8Array): void
   remove(path: string): void
+  removedPaths?(): readonly string[]
 }
 
 const COMMENTS_REL_TYPE =
@@ -115,9 +116,10 @@ async function nextFreePath(
   pkg: MutableNotePackage,
   template: (index: number) => string,
 ): Promise<string> {
+  const removed = new Set(pkg.removedPaths?.() ?? [])
   for (let index = 1; index < 10_000; index += 1) {
     const candidate = template(index)
-    if (!(await pkg.has(candidate))) return candidate
+    if (!removed.has(candidate) && !(await pkg.has(candidate))) return candidate
   }
   throw new NoteEditError('No free part name for the comments part.')
 }
@@ -273,12 +275,14 @@ async function writeNotePicture(
   pkg.addBinary(mediaPath, Uint8Array.from(Buffer.from(picture.base64, 'base64')))
   touchedEntries.add(mediaPath)
   await registerContentTypeDefault(pkg, extension, picture.mediaType, touchedEntries)
+  const vmlRelsPath = relsPathFor(vmlPath)
   const relId = await appendRelationship(
     pkg,
-    relsPathFor(vmlPath),
+    vmlRelsPath,
     IMAGE_REL_TYPE,
     relativeTarget(vmlPath, mediaPath),
   )
+  touchedEntries.add(vmlRelsPath)
   const title = picture.name ? ` o:title="${escapeXml(picture.name)}"` : ''
   const size = notePictureSize(picture)
   return {
@@ -360,7 +364,7 @@ function ensureContentTypeOverride(contentTypes: string, partName: string): stri
   if (contentTypes.includes(`PartName="/${partName}"`)) return contentTypes
   return contentTypes.replace(
     '</Types>',
-    `<Override PartName="/${partName}" ContentType="${COMMENTS_CONTENT_TYPE}"/></Types>`,
+    () => `<Override PartName="/${partName}" ContentType="${COMMENTS_CONTENT_TYPE}"/></Types>`,
   )
 }
 
@@ -368,7 +372,8 @@ function ensureVmlDefault(contentTypes: string): string {
   if (/<Default\b[^>]*Extension="vml"/.test(contentTypes)) return contentTypes
   return contentTypes.replace(
     '</Types>',
-    '<Default Extension="vml"' +
+    () =>
+      '<Default Extension="vml"' +
       ' ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/></Types>',
   )
 }
@@ -376,7 +381,7 @@ function ensureVmlDefault(contentTypes: string): string {
 function appendRel(relsXml: string, id: string, type: string, target: string): string {
   return relsXml.replace(
     '</Relationships>',
-    `<Relationship Id="${id}" Type="${type}" Target="${target}"/></Relationships>`,
+    () => `<Relationship Id="${id}" Type="${type}" Target="${target}"/></Relationships>`,
   )
 }
 
@@ -482,6 +487,11 @@ export async function applySheetNotes(
         pkg.write(existingVmlPath, remaining)
       } else {
         pkg.remove(existingVmlPath)
+        const vmlRelsPath = relsPathFor(existingVmlPath)
+        if (await pkg.has(vmlRelsPath)) {
+          pkg.remove(vmlRelsPath)
+          touchedEntries.add(vmlRelsPath)
+        }
         relsXml = removeRel(relsXml, VML_REL_TYPE)
         const worksheetXml = await pkg.readText(worksheetPath)
         const withoutLegacy = worksheetXml.replace(/<legacyDrawing\b[^>]*\/>/, '')

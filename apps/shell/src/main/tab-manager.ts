@@ -186,8 +186,23 @@ export class TabManager {
     const spare = this.spareSheetsView
     this.spareSheetsView = null
     if (!spare) return
-    this.shellWindow.contentView.removeChildView(spare)
+    if (!this.shellWindow.isDestroyed()) {
+      this.shellWindow.contentView.removeChildView(spare)
+    }
     spare.webContents.close()
+  }
+
+  /** Destroy every live tab WebContentsView and any queued spare view when the shell window closes. */
+  disposeAll(): void {
+    this.discardSpareSheetsView()
+    for (const tab of this.tabs.splice(0)) {
+      if (!tab.view) continue
+      if (!this.shellWindow.isDestroyed()) {
+        this.shellWindow.contentView.removeChildView(tab.view)
+      }
+      destroyView(tab.kind, tab.view)
+      tab.view = null
+    }
   }
 
   private untitled(kind: TabKind, fallback: string): string {

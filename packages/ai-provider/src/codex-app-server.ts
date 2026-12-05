@@ -12,6 +12,7 @@ import {
   throwIfToolJsonOverBudget,
   type StreamCallbacks,
 } from './protocols/shared'
+import { isAllowedCodexCliName } from './ai-settings-guard'
 import { createStreamWatchdog } from './watchdog'
 
 interface CodexAppServerTurn {
@@ -304,13 +305,16 @@ export async function resolveCodexCliPath(
       isAbsolute(configured) && (await stat(configured).catch(() => null))?.isDirectory()
         ? join(configured, platform === 'win32' ? 'codex.exe' : 'codex')
         : configured
-    const managed =
-      managedRoot && isAbsolute(configuredExecutable)
-        ? isInside(configuredExecutable, managedRoot, platform)
-        : false
-    if (!managed) {
-      if (!isAbsolute(configuredExecutable)) return configuredExecutable
-      if (await fileExists(configuredExecutable)) return configuredExecutable
+    const executableBase = configuredExecutable.split(/[\\/]/).pop() ?? ''
+    if (isAllowedCodexCliName(executableBase)) {
+      const managed =
+        managedRoot && isAbsolute(configuredExecutable)
+          ? isInside(configuredExecutable, managedRoot, platform)
+          : false
+      if (!managed) {
+        if (!isAbsolute(configuredExecutable)) return configuredExecutable
+        if (await fileExists(configuredExecutable)) return configuredExecutable
+      }
     }
   }
 

@@ -268,6 +268,7 @@ export function HeaderFooterArea({
               <img
                 key={i}
                 src={img.dataUrl}
+                crossOrigin={img.dataUrl.startsWith('genoffice-docx-media://') ? 'anonymous' : undefined}
                 alt=""
                 draggable={false}
                 style={{
@@ -359,6 +360,9 @@ export function HfContent({
           <img
             className={imgClass}
             src={run.image.dataUrl}
+            crossOrigin={
+              run.image.dataUrl.startsWith('genoffice-docx-media://') ? 'anonymous' : undefined
+            }
             alt=""
             draggable={false}
             style={{
@@ -561,6 +565,7 @@ export function HfContent({
       <img
         key={`img${n}`}
         src={img.dataUrl}
+        crossOrigin={img.dataUrl.startsWith('genoffice-docx-media://') ? 'anonymous' : undefined}
         alt=""
         draggable={false}
         style={hfAnchoredImgStyle(img, boxGeom)}

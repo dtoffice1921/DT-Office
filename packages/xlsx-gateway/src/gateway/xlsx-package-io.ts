@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { closeSync, openSync, readFileSync, writeFileSync, writeSync } from 'node:fs'
-import { copyFile, mkdir, mkdtemp, rename, rm, stat, unlink } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, open, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join } from 'node:path'
 
@@ -145,7 +144,7 @@ export async function readArchiveEntryText(
     )
     const filePath = extracted.entries[0]?.path
     if (!filePath) throw new Error(`Workbook is missing ${entryName}.`)
-    return normalizeOoxmlPartPrefix(readFileSync(filePath, 'utf8'))
+    return normalizeOoxmlPartPrefix(await readFile(filePath, 'utf8'))
   } finally {
     await rm(workDir, { recursive: true, force: true })
   }
@@ -169,7 +168,7 @@ export async function readArchiveEntriesText(
     for (const [index, entry] of extracted.entries.entries()) {
       const name = entryNames[index]
       if (name === undefined || !entry.path) continue
-      out.set(name, normalizeOoxmlPartPrefix(readFileSync(entry.path, 'utf8')))
+      out.set(name, normalizeOoxmlPartPrefix(await readFile(entry.path, 'utf8')))
     }
     return out
   } finally {
@@ -305,7 +304,7 @@ function createSidecarEntrySource(
       )
       const filePath = extracted.entries[0]?.path
       if (!filePath) throw new Error(`Sidecar did not extract ${path}.`)
-      const content = normalizeOoxmlPartPrefix(readFileSync(filePath, 'utf8'))
+      const content = normalizeOoxmlPartPrefix(await readFile(filePath, 'utf8'))
       cache.set(path, content)
       return content
     },
@@ -322,15 +321,15 @@ async function writePlanContents(
   for (const [name, content] of contents) {
     const contentPath = join(workDir, `${prefix}-${index}.bin`)
     index += 1
-    if (typeof content === 'string') writeUtf8StringChunked(contentPath, content)
-    else writeFileSync(contentPath, content)
+    if (typeof content === 'string') await writeUtf8StringChunked(contentPath, content)
+    else await writeFile(contentPath, content)
     written.push({ name, contentPath })
   }
   return written
 }
 
-function writeUtf8StringChunked(path: string, content: string): void {
-  const descriptor = openSync(path, 'wx')
+async function writeUtf8StringChunked(path: string, content: string): Promise<void> {
+  const handle = await open(path, 'wx')
   try {
     const chunkCharacters = 1024 * 1024
     // One reusable buffer (4 bytes/char upper bound) instead of a fresh
@@ -347,14 +346,14 @@ function writeUtf8StringChunked(path: string, content: string): void {
       }
       const bytes = buffer.write(content.slice(start, end), 0, 'utf8')
       for (let offset = 0; offset < bytes;) {
-        const written = writeSync(descriptor, buffer, offset, bytes - offset)
-        if (written === 0) throw new Error(`Could not finish writing ${path}.`)
-        offset += written
+        const { bytesWritten } = await handle.write(buffer, offset, bytes - offset)
+        if (bytesWritten === 0) throw new Error(`Could not finish writing ${path}.`)
+        offset += bytesWritten
       }
       start = end
     }
   } finally {
-    closeSync(descriptor)
+    await handle.close()
   }
 }
 

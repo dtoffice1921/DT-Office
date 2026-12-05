@@ -783,10 +783,13 @@ export function patchSlideTimingXml(bodySuffix: string, anims: SlideAnimation[])
   if (anims.length === 0) return stripped
   const xml = buildTimingXml(anims)
   // Insertion point: before </p:sld>; with a slide-level <p:extLst> (legal after
-  // timing, but PowerPoint emits timing first), insert before the last extLst
-  const ext = stripped.lastIndexOf('<p:extLst')
+  // timing, but PowerPoint emits timing first), insert before that extLst —
+  // never match an <p:extLst> nested inside <p:cSld> or <p:spTree>.
+  const cSldEnd = stripped.lastIndexOf('</p:cSld>')
+  const ext =
+    cSldEnd >= 0 ? stripped.indexOf('<p:extLst', cSldEnd) : stripped.lastIndexOf('<p:extLst')
   const sldEnd = stripped.lastIndexOf('</p:sld>')
-  const at = ext >= 0 ? ext : sldEnd
+  const at = ext >= 0 && (sldEnd < 0 || ext < sldEnd) ? ext : sldEnd
   if (at < 0) return stripped
   return stripped.slice(0, at) + xml + stripped.slice(at)
 }

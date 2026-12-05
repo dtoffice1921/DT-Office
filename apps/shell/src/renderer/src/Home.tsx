@@ -847,7 +847,9 @@ function AccountEntry({
 
   const loggedIn = status?.loggedIn ?? false
   const email = status?.email ?? ''
-  const initial = loggedIn ? 'VL' : '?'
+  const initial = loggedIn
+    ? (status?.name || email || 'U').trim().slice(0, 2).toUpperCase() || 'U'
+    : '?'
   const errorText = loginError
     ? {
         timeout: t('loginTimeout'),

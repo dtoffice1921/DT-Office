@@ -59,6 +59,21 @@ export function loadSharedPdfium<T = unknown>(): Promise<T> {
   return sharedPdfiumPromise as Promise<T>
 }
 
+const GLOBAL_PDFIUM_CHAIN_KEY = '__genofficeSharedPdfiumChain' as const
+
+/**
+ * Process-wide FIFO mutex serializing every @embedpdf/pdfium WASM call across
+ * apps/pdf and apps/shell (text-edit, image-edit, redaction, pdf2docx, pdf2pptx,
+ * pdf2xlsx, pdf2w) so concurrent tabs/conversions never interleave on the shared heap.
+ */
+export function chainPdfium<T>(fn: () => Promise<T>): Promise<T> {
+  const g = globalThis as Record<string, unknown>
+  const prev = (g[GLOBAL_PDFIUM_CHAIN_KEY] as Promise<unknown> | undefined) ?? Promise.resolve()
+  const run = prev.then(fn)
+  g[GLOBAL_PDFIUM_CHAIN_KEY] = run.catch(() => undefined)
+  return run
+}
+
 export function hbSubsetWasmPath(): string {
   const r = req()
   try {

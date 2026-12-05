@@ -5,6 +5,54 @@
  * so re-collecting urls after an edit never reloads or discards progress.
  */
 import { metafileToDataUrl } from '@genoffice/docx-engine/metafile'
+import type { RenderFill, RenderNode, RenderSlide } from '@genoffice/pptx-render'
+
+/** Collect every image/metafile URL referenced by a list of RenderSlides (including fills, charts, tables, groups, bullets). */
+export function collectRenderSlideImageUrls(slides: readonly RenderSlide[]): Set<string> {
+  const urls = new Set<string>()
+  const addFillUrl = (fill: RenderFill | undefined) => {
+    if (!fill) return
+    if (fill.kind === 'image' && fill.dataUrl) urls.add(fill.dataUrl)
+  }
+  const addBulletUrls = (
+    text: { lines: Array<{ runs: Array<{ image?: string }> }> } | undefined,
+  ) => {
+    for (const l of text?.lines ?? []) for (const r of l.runs) if (r.image) urls.add(r.image)
+  }
+  const walk = (nodes: readonly RenderNode[]) => {
+    for (const n of nodes) {
+      if (n.type === 'picture' && n.dataUrl) urls.add(n.dataUrl)
+      if (n.type === 'shape' || n.type === 'text') {
+        if (n.fill) addFillUrl(n.fill)
+        addBulletUrls(n.text)
+      }
+      if (n.type === 'chart') {
+        const ch = n as {
+          bgFill?: RenderFill
+          plotRect?: { fill?: RenderFill }
+          bars?: Array<{ fill?: RenderFill }>
+        }
+        addFillUrl(ch.bgFill)
+        addFillUrl(ch.plotRect?.fill)
+        for (const b of ch.bars ?? []) if (b.fill) addFillUrl(b.fill)
+      }
+      if (n.type === 'group' && Array.isArray(n.children)) walk(n.children)
+      if (n.type === 'table' && Array.isArray(n.cells)) {
+        const tbl = n as { bgFill?: RenderFill; cells: Array<{ fill?: RenderFill; text?: { lines: Array<{ runs: Array<{ image?: string }> }> } }> }
+        addFillUrl(tbl.bgFill)
+        for (const c of tbl.cells) {
+          if (c.fill) addFillUrl(c.fill)
+          addBulletUrls(c.text)
+        }
+      }
+    }
+  }
+  for (const s of slides) {
+    addFillUrl(s.background)
+    walk(s.nodes)
+  }
+  return urls
+}
 
 /** Slide media is cross-origin: without CORS a canvas that draws it is tainted (cutout, export). */
 export function setImageSource(img: HTMLImageElement, url: string): void {

@@ -75,7 +75,7 @@ import {
   type TableDesignContext,
 } from './table-design-actions'
 import { outlineSummarySettings, setOutlineSummary } from './outline-actions'
-import { handleVisualCommand, type VisualArrangeContext } from './visual-arrange-actions'
+import { applyPastedCellImages } from './cell-image-clipboard'
 import { dedupeRows } from './dedupe'
 import { runStreamedErrorCheck } from './error-checking'
 import {
@@ -132,11 +132,15 @@ import { stepSelectionDecimals } from './decimal-step'
 import {
   handleInsertChart,
   handleInsertPicture,
+  handleInsertPictureFile,
   handleInsertPivotChart,
   handleInsertShape,
   startShapeDraw,
   type VisualActionContext,
 } from './visual-actions'
+import { handleVisualCommand, type VisualArrangeContext } from './visual-arrange-actions'
+import { extractStandaloneHtmlImage, htmlIsFromExcel } from './picture-paste'
+import { selectedVisualIds } from './WorkbookVisuals'
 import type { ChartDialogKind, ChartEditData, ShapeEditChanges } from './WorkbookVisuals'
 import { clampZoomPercent, clampZoomRatio, stepZoomPercent } from './zoom-range'
 
@@ -249,6 +253,61 @@ export function parseStyleCommand(command: string): {
   const argumentEnd = rest.indexOf(':')
   if (argumentEnd === -1) return { name, argument: rest, extra: '' }
   return { name, argument: rest.slice(0, argumentEnd), extra: rest.slice(argumentEnd + 1) }
+}
+
+async function handleRibbonPaste(ctx: RibbonCommandContext, runtime: UniverRuntime): Promise<void> {
+  // Ribbon / Context Menu Paste bypasses window DOM `paste` events, so read
+  // image clipboard entries here and route them into editJournal.visualAdds.
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.read) {
+    try {
+      const items = await navigator.clipboard.read()
+      let excelTableHtml = false
+      let imageFile: File | null = null
+      let standaloneHtmlFile: File | null = null
+      let plainText = ''
+      for (const item of items) {
+        if (item.types.includes('text/plain')) {
+          plainText = await (await item.getType('text/plain')).text()
+        }
+        if (item.types.includes('text/html')) {
+          const html = await (await item.getType('text/html')).text()
+          if (
+            htmlIsFromExcel(html) &&
+            (/<(table|tr|td|th)\b/i.test(html) || (plainText.trim() && !/<img\b/i.test(html)))
+          ) {
+            excelTableHtml = true
+          } else if (!standaloneHtmlFile) {
+            standaloneHtmlFile = extractStandaloneHtmlImage(html, plainText)
+          }
+        }
+        if (!imageFile) {
+          const imgType = item.types.find((t) => t.startsWith('image/'))
+          if (imgType) {
+            const blob = await item.getType(imgType)
+            const ext = imgType.split('/')[1]?.replace('+xml', '') || 'png'
+            imageFile = new File([blob], `pasted-image.${ext}`, { type: imgType })
+          }
+        }
+      }
+      const chosen = !excelTableHtml ? (imageFile ?? standaloneHtmlFile) : null
+      if (chosen) {
+        handleInsertPictureFile(ctx.visualContext(), chosen, null)
+        return
+      }
+    } catch {
+      // Clipboard API denied or unavailable: fall through to Univer's command
+    }
+  }
+  await runtime.univerAPI.executeCommand('univer.command.paste')
+  const state = ctx.lazyWorkbookRef.current
+  if (state && applyPastedCellImages(runtime, state, (count) => ctx.setPendingEdits(count))) {
+    queueSparklineInstall(
+      runtime,
+      ctx.lazyWorkbookRef,
+      ctx.sparklineDisposablesRef,
+      ctx.sparklineTimerRef,
+    )
+  }
 }
 
 export function handleRibbonCommand(ctx: RibbonCommandContext, command: string): void {
@@ -421,11 +480,14 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
     }
     case 'copy':
     case 'cut':
-    case 'paste':
-      // The sheet clipboard implementation registers on the shared UI
-      // command ids; paste falls back to the internal copy cache when the
-      // Clipboard API is unavailable.
+      if (!cellEditorHoldsText(runtime) && selectedVisualIds().length > 0) {
+        handleVisualCommand(ctx.visualArrangeContext(), `visual:${command}`)
+        return
+      }
       void runtime.univerAPI.executeCommand(`univer.command.${command}`)
+      return
+    case 'paste':
+      void handleRibbonPaste(ctx, runtime)
       return
     case 'paste-special:value':
       // Excel's Paste Special: Univer ships each variant as its own sheet

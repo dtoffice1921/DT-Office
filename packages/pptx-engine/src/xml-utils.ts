@@ -105,7 +105,38 @@ const DEFAULT_TAG = /<Default\b[^>]*\/?>/g
 
 /** Any <Default> already declaring this extension, whatever its attribute order or quoting. */
 export function hasDefaultFor(ct: string, ext: string): boolean {
-  const re = new RegExp(`\\bExtension\\s*=\\s*(["'])${ext}\\1`)
+  const escaped = ext.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const re = new RegExp(`\\bExtension\\s*=\\s*(["'])${escaped}\\1`, 'i')
   for (const tag of ct.matchAll(DEFAULT_TAG)) if (re.test(tag[0])) return true
   return false
+}
+
+/**
+ * Append a `<Relationship .../>` fragment to a `.rels` XML string, handling both
+ * `</Relationships>` and self-closing `<Relationships .../>`, with a callback
+ * replacer so `$` characters in attributes (e.g. external URLs) are never expanded.
+ */
+export function appendRelationshipXml(relsXml: string, relXml: string): string {
+  if (relsXml.includes('</Relationships>')) {
+    return relsXml.replace('</Relationships>', () => `${relXml}</Relationships>`)
+  }
+  const emptyRoot = /<Relationships\b([^>]*)\/>/.exec(relsXml)
+  if (emptyRoot) {
+    return relsXml.replace(
+      emptyRoot[0],
+      () => `<Relationships${emptyRoot[1]}>${relXml}</Relationships>`,
+    )
+  }
+  return relsXml
+}
+
+/** Highest numeric `id` on `<p:sldMasterId>` / `<p:sldLayoutId>` tags in XML (quote-agnostic). */
+export function maxSldIdAttrInXml(
+  xml: string,
+  tagName: 'p:sldMasterId' | 'p:sldLayoutId',
+): number {
+  let max = 0
+  const re = new RegExp(`<${tagName}\\b[^>]*\\bid\\s*=\\s*(["'])(\\d+)\\1`, 'g')
+  for (const m of xml.matchAll(re)) max = Math.max(max, Number(m[2]))
+  return max
 }

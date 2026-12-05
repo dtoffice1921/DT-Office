@@ -200,7 +200,7 @@ export function applySheetProtection(
   }
   // Schema order: the element follows sheetData (and sheetCalcPr when present).
   const anchor =
-    /<sheetCalcPr\b[^>]*\/?>/.exec(worksheetXml) ??
+    /<sheetCalcPr\b[^>]*\/>|<sheetCalcPr\b[^>]*>[\s\S]*?<\/sheetCalcPr>/.exec(worksheetXml) ??
     /<\/sheetData>|<sheetData\b[^>]*\/>/.exec(worksheetXml)
   if (!anchor) throw new SheetProtectionError('Worksheet has no sheetData element.')
   const at = anchor.index + anchor[0].length
@@ -310,8 +310,10 @@ export function applyProtectedRanges(
   // Schema order: protectedRanges follows sheetProtection (or sheetCalcPr/
   // sheetData when absent) and precedes scenarios/autoFilter.
   const anchor =
-    /<sheetProtection\b[^>]*\/?>/.exec(stripped) ??
-    /<sheetCalcPr\b[^>]*\/?>/.exec(stripped) ??
+    /<sheetProtection\b[^>]*\/>|<sheetProtection\b[^>]*>[\s\S]*?<\/sheetProtection>/.exec(
+      stripped,
+    ) ??
+    /<sheetCalcPr\b[^>]*\/>|<sheetCalcPr\b[^>]*>[\s\S]*?<\/sheetCalcPr>/.exec(stripped) ??
     /<\/sheetData>|<sheetData\b[^>]*\/>/.exec(stripped)
   if (!anchor) throw new SheetProtectionError('Worksheet has no sheetData element.')
   const at = anchor.index + anchor[0].length

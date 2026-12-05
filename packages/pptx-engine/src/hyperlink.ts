@@ -65,9 +65,17 @@ function tooltipOf(tag: string | undefined): string | undefined {
   return raw === undefined ? undefined : unescapeXml(raw)
 }
 
-/** Strip the hlinkClick inside the element XML's first cNvPr (keeping other children). */
+const CNVPR_RE = /<p:cNvPr\b(?:"[^"]*"|'[^']*'|[^"'>])*?(?:\/>|>[\s\S]*?<\/p:cNvPr>)/
+
+/** Strip the hlinkClick inside the element XML's first cNvPr (keeping text-run/group-child links untouched). */
 function stripHlink(xml: string): string {
-  return xml.replace(/<a:hlinkClick\b[^>]*\/>|<a:hlinkClick\b[^>]*>[\s\S]*?<\/a:hlinkClick>/, '')
+  const cNvPr = CNVPR_RE.exec(xml)
+  if (!cNvPr) return xml
+  const stripped = cNvPr[0].replace(
+    /<a:hlinkClick\b[^>]*\/>|<a:hlinkClick\b[^>]*>[\s\S]*?<\/a:hlinkClick>/,
+    () => '',
+  )
+  return xml.slice(0, cNvPr.index) + stripped + xml.slice(cNvPr.index + cNvPr[0].length)
 }
 
 /**
@@ -93,7 +101,8 @@ export function setElementLink(
   if (target) {
     let hlink: string
     // The UI edits the target only; keep PowerPoint's ScreenTip unless the caller sets one
-    const tooltip = target.tooltip ?? tooltipOf(/<a:hlinkClick\b[^>]*>/.exec(existingXml)?.[0])
+    const cNvPrHeader = CNVPR_RE.exec(existingXml)?.[0] ?? ''
+    const tooltip = target.tooltip ?? tooltipOf(/<a:hlinkClick\b[^>]*>/.exec(cNvPrHeader)?.[0])
     const tip = tooltip ? ` tooltip="${escapeXmlAttr(tooltip)}"` : ''
     if (target.kind === 'url') {
       const rid = appendRel(opened, slide, HYPERLINK_REL_TYPE, target.url, true)
@@ -282,7 +291,8 @@ export function getElementLink(
   const slide = opened.deck.slides[slideIndex]
   const el = slide?.elements.find((e) => e.id === elementId)
   if (!slide || !el) return null
-  return resolveLinkInXml(opened, slide, el.anchor.originalXml)
+  const cNvPrHeader = CNVPR_RE.exec(el.anchor.originalXml)?.[0] ?? ''
+  return resolveLinkInXml(opened, slide, cNvPrHeader)
 }
 
 /**

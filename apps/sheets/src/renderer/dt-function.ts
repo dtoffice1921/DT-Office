@@ -153,32 +153,47 @@ export interface LiveDtCellEntry {
 /**
  * FIFO concurrency-limited queue for async Gemini formula calls.
  */
-export function createConcurrencyQueue(maxConcurrent = MAX_CONCURRENT_GEMINI_REQUESTS) {
+export type ConcurrencyQueue = (<T>(task: () => Promise<T>) => Promise<T>) & {
+  clear(): void
+}
+
+export function createConcurrencyQueue(
+  maxConcurrent = MAX_CONCURRENT_GEMINI_REQUESTS,
+): ConcurrencyQueue {
   let active = 0
-  const pending: Array<() => void> = []
+  const pending: Array<{ start: () => void; cancel: () => void }> = []
 
   const runNext = () => {
     if (active >= maxConcurrent || pending.length === 0) return
     const next = pending.shift()
     if (!next) return
     active += 1
-    next()
+    next.start()
   }
 
-  return function enqueue<T>(task: () => Promise<T>): Promise<T> {
+  const enqueue = function enqueue<T>(task: () => Promise<T>): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      pending.push(() => {
-        Promise.resolve()
-          .then(task)
-          .then(resolve, reject)
-          .finally(() => {
-            active = Math.max(0, active - 1)
-            runNext()
-          })
+      pending.push({
+        start: () => {
+          Promise.resolve()
+            .then(task)
+            .then(resolve, reject)
+            .finally(() => {
+              active = Math.max(0, active - 1)
+              runNext()
+            })
+        },
+        cancel: () => reject(new DOMException('Cancelled', 'AbortError')),
       })
       runNext()
     })
+  } as ConcurrencyQueue
+
+  enqueue.clear = () => {
+    for (const item of pending.splice(0)) item.cancel()
   }
+
+  return enqueue
 }
 
 const defaultGeminiQueue = createConcurrencyQueue(MAX_CONCURRENT_GEMINI_REQUESTS)
@@ -191,6 +206,7 @@ export interface CallGeminiOptions {
   retryDelaysMs?: readonly number[] | undefined
   enqueue?: (<T>(task: () => Promise<T>) => Promise<T>) | undefined
   systemPrompt?: string | undefined
+  signal?: AbortSignal | undefined
 }
 
 /**
@@ -202,18 +218,21 @@ export async function callGeminiForPrompt(
 ): Promise<string> {
   const cleanPrompt = promptText.trim()
   if (!cleanPrompt) return ''
+  if (options?.signal?.aborted) return '[Cancelled]'
 
   const enqueue = options?.enqueue ?? defaultGeminiQueue
   const retryDelays = options?.retryDelaysMs ?? [700, 1600]
   const systemPrompt = options?.systemPrompt ?? DT_AI_CHAT_SYSTEM_PROMPT
 
   return enqueue(async () => {
+    if (options?.signal?.aborted) return '[Cancelled]'
     const desktop = typeof window !== 'undefined' ? (window as any).desktopApi : null
     if (!desktop || typeof desktop.aiChat !== 'function') {
       return '[Lỗi: Không tìm thấy desktopApi.aiChat trong DT Office]'
     }
 
     for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+      if (options?.signal?.aborted) return '[Cancelled]'
       try {
         let rawSettings = null
         if (typeof desktop.getAiSettings === 'function') {
@@ -265,9 +284,11 @@ export async function callGeminiForPrompt(
         }
         return `[Lỗi: ${errMsg}]`
       } catch (e: any) {
+        if (options?.signal?.aborted || e?.name === 'AbortError') return '[Cancelled]'
         const msg = e?.message || String(e)
         if (attempt < retryDelays.length && TRANSIENT_AI_ERROR_RE.test(msg)) {
           await sleepMs(retryDelays[attempt] ?? 800)
+          if (options?.signal?.aborted) return '[Cancelled]'
           continue
         }
         console.warn('[DT Formula] desktopApi.aiChat failed', e)
@@ -1509,6 +1530,8 @@ export function installDtFunction(runtime: UniverRuntime): { dispose(): void } {
   const dirtySheets = new Set<string>()
   let undoRedoDepth = 0
   let disposed = false
+  const dtQueue = createConcurrencyQueue(MAX_CONCURRENT_GEMINI_REQUESTS)
+  const abortController = new AbortController()
 
   const makeKey = (sheetId: string, row: number, col: number) => `${sheetId}:${row}:${col}`
 
@@ -2011,8 +2034,10 @@ export function installDtFunction(runtime: UniverRuntime): { dispose(): void } {
       }
 
       const aiResponse = await callGeminiForPrompt(prepared.prompt, {
+        enqueue: dtQueue,
+        signal: abortController.signal,
         systemPrompt: isFormulaMode ? DT_FORMULA_GEN_SYSTEM_PROMPT : DT_VALUE_SYSTEM_PROMPT,
-      })
+      }).catch(() => '')
       if (disposed) {
         resolvePending(loadingText)
         return
@@ -2549,6 +2574,8 @@ export function installDtFunction(runtime: UniverRuntime): { dispose(): void } {
   return {
     dispose() {
       disposed = true
+      abortController.abort()
+      dtQueue.clear()
       releaseUndoHook()
       cancelPendingReactiveRefresh()
       beforeCmdServiceSub?.dispose?.()

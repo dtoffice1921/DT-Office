@@ -30,6 +30,7 @@ import {
   installContextMenu,
   installNavigationGuard,
   isHeadlessMode,
+  isSafeAttachmentPath,
   safeExternalUrl,
   showOpenDialogWithMemory,
   showSaveDialogWithMemory,
@@ -39,6 +40,7 @@ import {
   rendererUrl,
   MAX_REMOTE_IMAGE_BYTES,
   readBodyCapped,
+  loadPrintHtml,
   printHtmlDocument,
   type PrintDialogOutcome,
 } from '@genoffice/electron-utils'
@@ -735,6 +737,14 @@ function statAttachment(filePath: string): { meta?: AttachmentMeta; error?: stri
   const name = basename(filePath)
   const ext = name.split('.').pop()?.toLowerCase() ?? ''
   if (!ATTACHMENT_EXTS.has(ext)) return { error: `${name}: ${tm('errUnsupportedExt', { ext })}` }
+  if (
+    !isSafeAttachmentPath(filePath, {
+      blockedRoots: [app.getPath('userData'), app.getPath('appData')],
+      allowedRoots: [join(app.getPath('temp'), 'genoffice-pasted')],
+    })
+  ) {
+    return { error: `${name}: ${tm('errUnreadable')}` }
+  }
   try {
     const stat = statSync(filePath)
     if (!stat.isFile()) return { error: `${name}: ${tm('errNotFile')}` }
@@ -786,23 +796,29 @@ function prunePastedImages(dir: string): void {
 }
 
 /** clipboard-pasted image bytes → temp file (shared with the docs panel), null for non-images or empty data */
-function savePastedImage(data: unknown, ext: unknown): string | null {
+function savePastedImage(
+  data: unknown,
+  ext: unknown,
+): { path: string } | { error: string } {
   const cleanExt = typeof ext === 'string' ? ext.toLowerCase() : ''
-  if (!ATTACHMENT_IMAGE_EXTS.has(cleanExt)) return null
+  if (!ATTACHMENT_IMAGE_EXTS.has(cleanExt)) return { error: tm('errNotImage') }
   const bytes =
     data instanceof ArrayBuffer
       ? Buffer.from(data)
       : ArrayBuffer.isView(data)
         ? Buffer.from(data.buffer, data.byteOffset, data.byteLength)
         : null
-  if (!bytes || bytes.byteLength === 0) return null
+  if (!bytes || bytes.byteLength === 0) return { error: tm('errNotImage') }
+  if (bytes.byteLength > ATTACHMENT_IMAGE_MAX_BYTES) {
+    return { error: tm('errImageTooLarge') }
+  }
   const dir = join(app.getPath('temp'), 'genoffice-pasted')
   mkdirSync(dir, { recursive: true })
   prunePastedImages(dir)
   const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')
   const filePath = join(dir, `pasted-${stamp}-${++pastedImageSeq}.${cleanExt}`)
   writeFileSync(filePath, bytes)
-  return filePath
+  return { path: filePath }
 }
 
 async function extractAttachmentText(filePath: string): Promise<string> {
@@ -962,29 +978,32 @@ const HTML2DOCX_VIEWPORT = { width: 794, height: 1123, deviceScaleFactor: 2 }
 // the hidden conversion window.
 const HTML_EXPORT_TIMEOUT_MS = 180_000
 
-/** Print the document in a hidden script-free window (sheets-style). Relative assets
- * resolve through html-asset:// against the document's folder, exactly as in the preview. */
+/** Print the document in a hidden sandboxed window (matching Print: waits for scripts, fonts, and images). */
 async function renderPrintPdf(
   html: string,
   docPath: string | undefined,
-  workDir: string,
 ): Promise<Buffer> {
   const base = docPath ? assetBaseHref(dirname(docPath)) : null
-  const htmlPath = join(workDir, 'print.html')
-  await writeFile(htmlPath, buildPreviewDocument(html, base), 'utf8')
   const printWin = new BrowserWindow({
     show: false,
-    webPreferences: { sandbox: true, javascript: false },
+    webPreferences: { sandbox: true },
   })
+  let tempDir: string | undefined
   try {
-    await printWin.loadFile(htmlPath)
+    ;({ tempDir } = await loadPrintHtml(
+      printWin,
+      buildPreviewDocument(html, base),
+      'print.html',
+      'genoffice-html-pdf-',
+    ))
     return await printWin.webContents.printToPDF({
       pageSize: 'A4',
       printBackground: true,
       margins: { top: 0.6, bottom: 0.6, left: 0.6, right: 0.6 },
     })
   } finally {
-    printWin.destroy()
+    if (!printWin.isDestroyed()) printWin.destroy()
+    if (tempDir) await rm(tempDir, { recursive: true, force: true }).catch(() => {})
   }
 }
 
@@ -1568,10 +1587,10 @@ function isAuthorizedAttachmentPath(wcId: number, filePath: unknown): filePath i
   ipcMain.handle(
     HTML_CHANNELS.filesAddPastedImage,
     (e, data: unknown, ext: unknown): AttachmentAddResult => {
-      const filePath = savePastedImage(data, ext)
-      return filePath
-        ? grantAttachmentPaths(e.sender, collectAttachments([filePath]))
-        : { accepted: [], rejected: [tm('errNotImage')] }
+      const saved = savePastedImage(data, ext)
+      return 'path' in saved
+        ? grantAttachmentPaths(e.sender, collectAttachments([saved.path]))
+        : { accepted: [], rejected: [saved.error] }
     },
   )
 
@@ -1806,16 +1825,13 @@ function isAuthorizedAttachmentPath(wcId: number, filePath: unknown): filePath i
               configuredDefaultSaveDir(app),
             )
       if (picked.canceled || !picked.filePath) return { ok: true, canceled: true }
-      const workDir = await mkdtemp(join(tmpdir(), 'genoffice-html-pdf-'))
       try {
         const docPath = savePathByWc.get(e.sender.id)
-        await writeFile(picked.filePath, await renderPrintPdf(request.html, docPath, workDir))
+        await writeFile(picked.filePath, await renderPrintPdf(request.html, docPath))
         openExportedPdf(picked.filePath)
         return { ok: true, path: picked.filePath }
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) }
-      } finally {
-        await rm(workDir, { recursive: true, force: true }).catch(() => {})
       }
     },
   )

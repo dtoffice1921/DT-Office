@@ -42,6 +42,7 @@ import type { DrawRect } from './draw-shape'
 import { paragraphsBlank } from './textbox-insert'
 import { SlideThumb } from './SlideThumb'
 import { useVisibleThumbs } from './use-visible-thumbs'
+import { clearSlideCanvasCaches } from './konva-adapter'
 import { MasterView } from './MasterView'
 import {
   TextEditOverlay,
@@ -877,6 +878,7 @@ export function App() {
       if (!result) return
       imageLoaderRef.current?.dispose()
       imageLoaderRef.current = null
+      clearSlideCanvasCaches()
       setImages(new Map())
       setSlides(result.slides)
       setDefaultFont(result.defaultFont ?? null)
@@ -2416,12 +2418,18 @@ export function App() {
           addBulletUrls(n.text)
         }
         if (n.type === 'chart') {
-          addFillUrl((n as { bgFill?: RenderFill }).bgFill)
-          for (const b of (n as { bars: Array<{ fill?: RenderFill }> }).bars)
-            if (b.fill) addFillUrl(b.fill)
+          const ch = n as {
+            bgFill?: RenderFill
+            plotRect?: { fill?: RenderFill }
+            bars: Array<{ fill?: RenderFill }>
+          }
+          addFillUrl(ch.bgFill)
+          addFillUrl(ch.plotRect?.fill)
+          for (const b of ch.bars) if (b.fill) addFillUrl(b.fill)
         }
         if (n.type === 'group' && Array.isArray(n.children)) walk(n.children)
         if (n.type === 'table' && Array.isArray(n.cells)) {
+          addFillUrl((n as { bgFill?: RenderFill }).bgFill)
           for (const c of n.cells) {
             if (c.fill) addFillUrl(c.fill)
             addBulletUrls(c.text)
@@ -2433,6 +2441,20 @@ export function App() {
       addFillUrl(s.background)
       walk(s.nodes)
     }
+    // Prune URLs no longer referenced by any slide so deleted/replaced images do not leak in `images`.
+    setImages((prev) => {
+      let stale = false
+      for (const k of prev.keys()) {
+        if (!urls.has(k)) {
+          stale = true
+          break
+        }
+      }
+      if (!stale) return prev
+      const next = new Map<string, HTMLImageElement>()
+      for (const [k, v] of prev) if (urls.has(k)) next.set(k, v)
+      return next
+    })
     if (!imageLoaderRef.current) {
       imageLoaderRef.current = createImageLoader((entries) => {
         setImages((prev) => {

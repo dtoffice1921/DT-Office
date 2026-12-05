@@ -202,6 +202,10 @@ export function installedVisualFrames(sheetId: string): readonly InstalledVisual
   return installedFrames.get(sheetId) ?? []
 }
 
+export function clearInstalledVisualFrames(): void {
+  installedFrames.clear()
+}
+
 export function installWorkbookVisuals(
   runtime: UniverRuntime,
   file: VisualHost,

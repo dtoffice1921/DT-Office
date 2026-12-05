@@ -103,6 +103,7 @@ export function PdfPage({
     onRenderState(doc, pageNo, true)
     let cancelled = false
     let renderTask: RenderTask | null = null
+    let textLayer: TextLayer | null = null
     void (async () => {
       let page: Awaited<ReturnType<typeof doc.getPage>> | null = null
       try {
@@ -148,13 +149,14 @@ export function PdfPage({
         // Notify after the bitmap swap, but before the browser paints. A post-save
         // reload uses this to remove the matching edit previews in the same frame.
         onRenderState(doc, pageNo, false)
-        const textLayer = new TextLayer({
+        const currentTextLayer = new TextLayer({
           textContentSource: page.streamTextContent(),
           container: textDiv,
           viewport,
         })
+        textLayer = currentTextLayer
         try {
-          await textLayer.render()
+          await currentTextLayer.render()
         } catch {
           /* cancelled */
         }
@@ -169,6 +171,11 @@ export function PdfPage({
     return () => {
       cancelled = true
       renderTask?.cancel()
+      try {
+        textLayer?.cancel?.()
+      } catch {
+        /* ignore */
+      }
     }
   }, [doc, pageNo, scale, rotationDelta, visible, onRenderState])
   return <div ref={holderRef} className="pdf-page-content" />

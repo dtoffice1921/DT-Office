@@ -33,9 +33,15 @@ const defaultDocSessionId: string =
   `default-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
 
 let activeDocSessionId: string = defaultDocSessionId
+let sessionRotateSeq = 0
 
 export function setClipboardDocSession(sessionId: string): void {
   activeDocSessionId = sessionId || defaultDocSessionId
+}
+
+export function rotateClipboardDocSession(): string {
+  activeDocSessionId = `${defaultDocSessionId}:r${++sessionRotateSeq}`
+  return activeDocSessionId
 }
 
 export function getClipboardDocSession(): string {
@@ -803,6 +809,7 @@ async function fetchImageAsPersistableDataUrl(
     // Transcode webp/bmp/svg to PNG via offscreen canvas
     const pngUrl = await new Promise<string | null>((resolve) => {
       const img = new Image()
+      img.crossOrigin = 'anonymous'
       img.onload = () => {
         if (!img.naturalWidth || !img.naturalHeight) return resolve(null)
         try {

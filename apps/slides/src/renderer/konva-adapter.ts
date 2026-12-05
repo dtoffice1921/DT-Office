@@ -230,6 +230,16 @@ export function linearGradientDirection(
   return [vx / n, vy / n]
 }
 
+function shrinkCanvas(cv: HTMLCanvasElement): void {
+  cv.width = 0
+  cv.height = 0
+}
+
+function clearCanvasCache(cache: Map<string, HTMLCanvasElement>): void {
+  for (const cv of cache.values()) shrinkCanvas(cv)
+  cache.clear()
+}
+
 /** Cached shape-sized pattern canvases for rect/shape path gradients. */
 const pathGradCache = new Map<string, HTMLCanvasElement>()
 
@@ -302,7 +312,13 @@ export function pathGradientCanvas(
     }
   }
   ctx.putImageData(img, 0, 0)
-  if (pathGradCache.size > 64) pathGradCache.delete(pathGradCache.keys().next().value!)
+  shrinkCanvas(strip)
+  if (pathGradCache.size > 64) {
+    const oldestKey = pathGradCache.keys().next().value!
+    const oldest = pathGradCache.get(oldestKey)
+    if (oldest) shrinkCanvas(oldest)
+    pathGradCache.delete(oldestKey)
+  }
   pathGradCache.set(key, cv)
   return cv
 }
@@ -645,7 +661,12 @@ export function shapeShadowOverlay(
   const key = JSON.stringify([shadow, geom, Math.round(boxW * 4), Math.round(boxH * 4)])
   const hit = shadowOverlayCache.get(key)
   if (hit !== undefined) return hit
-  if (shadowOverlayCache.size > 200) shadowOverlayCache.clear()
+  if (shadowOverlayCache.size > 200) {
+    for (const ov of shadowOverlayCache.values()) {
+      if (ov) shrinkCanvas(ov.canvas)
+    }
+    shadowOverlayCache.clear()
+  }
   const dpr = Math.min(globalThis.devicePixelRatio || 1, 2)
   const build = (): ShadowOverlay | null => {
     const path = geomPath2D(geom)
@@ -729,7 +750,7 @@ export function insetFillTile(
     const ctx = c.getContext('2d')
     if (!ctx) return src
     ctx.drawImage(src, fr.l * c.width, fr.t * c.height, rw * c.width, rh * c.height)
-    if (insetTileCache.size > 100) insetTileCache.clear()
+    if (insetTileCache.size > 100) clearCanvasCache(insetTileCache)
     insetTileCache.set(key, c)
   }
   return c
@@ -764,7 +785,7 @@ function patternCellCanvas(
     const ctx = c.getContext('2d')!
     ctx.imageSmoothingEnabled = false
     ctx.drawImage(base, 0, 0, size, size)
-    if (patternCellCache.size > 200) patternCellCache.clear()
+    if (patternCellCache.size > 200) clearCanvasCache(patternCellCache)
     patternCellCache.set(key, c)
   }
   return c
@@ -794,7 +815,7 @@ export function patternCanvas(
     const ctx = c.getContext('2d')!
     for (let y = -py; y < h; y += size)
       for (let x = -px; x < w; x += size) ctx.drawImage(cell, x, y)
-    if (patternCanvasCache.size > 100) patternCanvasCache.clear()
+    if (patternCanvasCache.size > 100) clearCanvasCache(patternCanvasCache)
     patternCanvasCache.set(key, c)
   }
   return c
@@ -869,7 +890,7 @@ export function anchoredTileCanvas(
         ctx.drawImage(src, x, y, tw, th)
       }
     }
-    if (anchoredTileCache.size > 100) anchoredTileCache.clear()
+    if (anchoredTileCache.size > 100) clearCanvasCache(anchoredTileCache)
     anchoredTileCache.set(key, c)
   }
   return c
@@ -896,7 +917,7 @@ export function flatColorImage(
     if (!ctx) return img
     ctx.fillStyle = averageColor(img, cacheKey)
     ctx.fillRect(0, 0, 1, 1)
-    if (flatImageCache.size > 100) flatImageCache.clear()
+    if (flatImageCache.size > 100) clearCanvasCache(flatImageCache)
     flatImageCache.set(cacheKey, c)
   }
   return c
@@ -934,6 +955,7 @@ export function averageColor(img: HTMLImageElement | HTMLCanvasElement, cacheKey
     } catch {
       // tainted canvas → keep white
     }
+    if (avgColorCache.size > 200) avgColorCache.clear()
     avgColorCache.set(cacheKey, c)
   }
   return c
@@ -1021,7 +1043,7 @@ export function biLevelImage(
     } catch {
       /* tainted canvas: keep the original pixels */
     }
-    if (biLevelCache.size > 100) biLevelCache.clear()
+    if (biLevelCache.size > 100) clearCanvasCache(biLevelCache)
     biLevelCache.set(key, c)
   }
   return c
@@ -1064,7 +1086,7 @@ export function lumImage(
     } catch {
       /* tainted canvas: keep the original pixels */
     }
-    if (lumCache.size > 100) lumCache.clear()
+    if (lumCache.size > 100) clearCanvasCache(lumCache)
     lumCache.set(key, c)
   }
   return c
@@ -1114,7 +1136,7 @@ export function clrChangeImage(
     } catch {
       /* tainted canvas: keep the original pixels */
     }
-    if (clrChangeCache.size > 100) clrChangeCache.clear()
+    if (clrChangeCache.size > 100) clearCanvasCache(clrChangeCache)
     clrChangeCache.set(key, c)
   }
   return c
@@ -1154,7 +1176,7 @@ export function duotoneImage(
     } catch {
       /* tainted canvas: keep the original pixels */
     }
-    if (duotoneCache.size > 100) duotoneCache.clear()
+    if (duotoneCache.size > 100) clearCanvasCache(duotoneCache)
     duotoneCache.set(key, c)
   }
   return c
@@ -1265,7 +1287,7 @@ export function clippedImageCanvas(
         dh,
       )
     else ctx.drawImage(img, dx, dy, dw, dh)
-    if (clippedImageCache.size > 100) clippedImageCache.clear()
+    if (clippedImageCache.size > 100) clearCanvasCache(clippedImageCache)
     clippedImageCache.set(key, c)
   }
   return c
@@ -1360,7 +1382,7 @@ export function featheredShapeCanvas(
     ctx.filter = `blur(${(rad * 2) / 3}px)`
     ctx.fillStyle = '#000'
     ctx.fillRect(rad * 0.5, rad * 0.5, c.width - rad, c.height - rad)
-    if (featherShapeCache.size > 100) featherShapeCache.clear()
+    if (featherShapeCache.size > 100) clearCanvasCache(featherShapeCache)
     featherShapeCache.set(key, c)
   }
   return { canvas: c, pad }
@@ -1388,10 +1410,33 @@ export function featheredImage(
     ctx.filter = `blur(${(rad * 2) / 3}px)`
     ctx.fillStyle = '#000'
     ctx.fillRect(rad * 0.5, rad * 0.5, c.width - rad, c.height - rad)
-    if (featherCache.size > 100) featherCache.clear()
+    if (featherCache.size > 100) clearCanvasCache(featherCache)
     featherCache.set(key, c)
   }
   return c
+}
+
+/** Release all cached offscreen canvas backing stores (called when switching or closing decks). */
+export function clearSlideCanvasCaches(): void {
+  clearCanvasCache(pathGradCache)
+  for (const ov of shadowOverlayCache.values()) {
+    if (ov) shrinkCanvas(ov.canvas)
+  }
+  shadowOverlayCache.clear()
+  clearCanvasCache(featherCache)
+  clearCanvasCache(insetTileCache)
+  clearCanvasCache(patternCellCache)
+  clearCanvasCache(patternCanvasCache)
+  clearCanvasCache(anchoredTileCache)
+  clearCanvasCache(flatImageCache)
+  avgColorCache.clear()
+  clearCanvasCache(duotoneCache)
+  clearCanvasCache(biLevelCache)
+  clearCanvasCache(lumCache)
+  clearCanvasCache(clrChangeCache)
+  alphaCache.clear()
+  clearCanvasCache(clippedImageCache)
+  clearCanvasCache(featherShapeCache)
 }
 
 /**

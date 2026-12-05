@@ -140,6 +140,7 @@ export { installRendererProtocol, registerRendererScheme } from './renderer-prot
 export { atomicCopyFile, atomicWriteFile, atomicWriteVia, writeJsonAtomic } from './atomic-write'
 export {
   PRINT_READY_SCRIPT,
+  loadPrintHtml,
   printHtmlDocument,
   type PrintDialogOutcome,
   type PrintDialogWindow,
@@ -179,3 +180,7 @@ export {
   writeLegacyImportSkip,
   type LegacyImportKind,
 } from './legacy-import-prefs'
+export {
+  isSafeAttachmentPath,
+  type SafeAttachmentPathOptions,
+} from './safe-attachment-path'

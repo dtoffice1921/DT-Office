@@ -105,6 +105,8 @@ export interface SaveContext {
       viewColumn: number
     } | null,
   ) => void
+  /** Reinstalls visual/cell-image overlays when late edits are carried across save reopen. */
+  refreshVisuals?: () => void
 }
 
 /// CSV files whose "keep this format?" question was already answered with
@@ -986,6 +988,7 @@ async function reopenCarryingLateEdits(
   if (!next || next === state) return true
   if (carryLateJournalCells(state.editJournal, cellsAtSave, next.editJournal) > 0) {
     ctx.setPendingEdits?.(journalSize(next.editJournal))
+    ctx.refreshVisuals?.()
   }
   return true
 }

@@ -1,10 +1,11 @@
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 
 const handlers = new Map<string, (...args: never[]) => unknown>()
 
 vi.mock('electron', () => ({
-  app: { getPath: () => tmpdir() },
+  app: { getPath: (name: string) => join(tmpdir(), `genoffice-test-${name}`) },
   dialog: {},
   ipcMain: {
     handle: (channel: string, fn: (...args: never[]) => unknown) => handlers.set(channel, fn),
@@ -18,7 +19,10 @@ vi.mock('@genoffice/file-parse', () => ({
 }))
 vi.mock('@genoffice/cli/agent-skills', () => ({}))
 vi.mock('@genoffice/cli/install', () => ({}))
-vi.mock('@genoffice/electron-utils', () => ({ showOpenDialogWithMemory: vi.fn() }))
+vi.mock('@genoffice/electron-utils', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@genoffice/electron-utils')>()
+  return { ...actual, showOpenDialogWithMemory: vi.fn() }
+})
 // session-state pulls the font/shaping chain (harfbuzz wasm) which cannot
 // load in the unit-test env; the paste handler under test never reaches it.
 vi.mock('../src/main/session-state', () => ({ dialogParent: vi.fn(() => null) }))

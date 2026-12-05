@@ -634,6 +634,58 @@ describe('combined sheet operations', () => {
     expect(summary).toContain('<c r="B1"><v>42</v></c>')
   })
 
+  it('clones drawings, charts, and shared images when duplicating a sheet', async () => {
+    const zip = await JSZip.loadAsync(await buildSheetsFixture())
+    zip.file(
+      'xl/worksheets/_rels/sheet1.xml.rels',
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>' +
+        '</Relationships>',
+    )
+    zip.file(
+      'xl/drawings/drawing1.xml',
+      '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"/>',
+    )
+    zip.file(
+      'xl/drawings/_rels/drawing1.xml.rels',
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/>' +
+        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart1.xml"/>' +
+        '</Relationships>',
+    )
+    zip.file('xl/media/image1.png', Buffer.from([137, 80, 78, 71]))
+    const source = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })
+    const mutation = await applyCellEditsToXlsx(source, [], [], [], {
+      renames: [],
+      additions: [{ name: 'Data Copy', sourceSheetName: 'Data' }],
+      removals: [],
+      order: ['Data', 'Data Copy', 'Other', 'My Sheet'],
+    })
+    expect(() => assertOnlyTouchedEntriesChanged(mutation)).not.toThrow()
+    const clonedSheetRels = await entryText(mutation.buffer, 'xl/worksheets/_rels/sheet4.xml.rels')
+    expect(clonedSheetRels).toContain('Target="../drawings/drawing2.xml"')
+    const clonedDrawingRels = await entryText(
+      mutation.buffer,
+      'xl/drawings/_rels/drawing2.xml.rels',
+    )
+    expect(clonedDrawingRels).toContain('Target="../media/image1.png"')
+    expect(clonedDrawingRels).toContain('Target="../charts/chart2.xml"')
+    const ct = await entryText(mutation.buffer, '[Content_Types].xml')
+    expect(ct).toContain('PartName="/xl/drawings/drawing2.xml"')
+    expect(ct).toContain('PartName="/xl/charts/chart2.xml"')
+  })
+
+  it('skips fullCalcOnLoad="1" when edits contain a =DT() formula', async () => {
+    const mutation = await applyCellEditsToXlsx(
+      await buildSheetsFixture(),
+      [{ sheetName: 'Data', row: 0, column: 2, writeValue: true, cell: { value: 'ok', formula: '=DT("hi")' } }],
+      [],
+      [],
+    )
+    const workbook = await entryText(mutation.buffer, 'xl/workbook.xml')
+    expect(workbook).not.toContain('fullCalcOnLoad="1"')
+  })
+
   it('rejects an order that does not match the final sheet set', async () => {
     await expect(
       applyCellEditsToXlsx(await buildSheetsFixture(), [], [], [], {

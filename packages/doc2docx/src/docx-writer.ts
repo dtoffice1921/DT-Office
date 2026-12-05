@@ -474,7 +474,7 @@ function paragraphXml(
   if (!mark) return xml
   const rPr = mergeRPrModel('', toDocxRun({ text: '', formatting: mark }), false)
   if (rPr === '') return xml
-  if (xml.includes('</w:pPr>')) return xml.replace('</w:pPr>', rPr + '</w:pPr>')
+  if (xml.includes('</w:pPr>')) return xml.replace('</w:pPr>', () => rPr + '</w:pPr>')
   if (xml.startsWith('<w:p/>')) return '<w:p><w:pPr>' + rPr + '</w:pPr></w:p>'
   return xml.replace(/^<w:p(?: [^>]*)?>/, (open) => open + '<w:pPr>' + rPr + '</w:pPr>')
 }
@@ -518,8 +518,12 @@ const DOCUMENT_RELS_PATH = 'word/_rels/document.xml.rels'
 const SETTINGS_PATH = 'word/settings.xml'
 const STORY_XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n'
 
+// eslint-disable-next-line no-control-regex
+const ILLEGAL_XML_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g
+
 function escapeXmlText(text: string): string {
   return text
+    .replace(ILLEGAL_XML_CHARS, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -2010,7 +2014,10 @@ export async function writeLegacyDocx(
       (fontTable
         ? `<Relationship Id="rId${nextRelId}" Type="${FONT_TABLE_REL_TYPE}" Target="fontTable.xml"/>`
         : '')
-    relationships = relationships.replace('</Relationships>', `${newRelationships}</Relationships>`)
+    relationships = relationships.replace(
+      '</Relationships>',
+      () => `${newRelationships}</Relationships>`,
+    )
     zip.file(DOCUMENT_RELS_PATH, relationships)
     for (const part of parts) {
       zip.file(part.path, partXml.get(part)!)

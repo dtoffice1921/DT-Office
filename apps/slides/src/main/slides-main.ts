@@ -157,6 +157,7 @@ import {
   reparseDeck,
   savePptx,
   savePptxToFile,
+  slideIsDirty,
   commitSaved,
   builtinLayoutInfos,
   ensureBuiltinLayout,
@@ -330,7 +331,12 @@ import {
   type Session,
 } from './session-state'
 import { registerAiIpc, registerSlidesOnlyAiIpc } from './ai-ipc'
-import { listPrivateFontFaces, getPrivateFontData, registerEmbeddedFonts } from './fonts'
+import {
+  cleanupEmbeddedFontsDir,
+  listPrivateFontFaces,
+  getPrivateFontData,
+  registerEmbeddedFonts,
+} from './fonts'
 import { listMetafileFonts } from './metafile-fonts'
 import {
   downloadFontFamily,
@@ -481,6 +487,10 @@ function trackSlidesWebContents(wc: WebContents): void {
     closeSaveWaiters.delete(wc.id)
     autoSavePrefByWc.delete(wc.id)
     if (windowRefs.activeWebContents === wc) windowRefs.activeWebContents = null
+    if (sessions.size === 0) {
+      cleanupEmbeddedFontsDir()
+      resetFontMetrics()
+    }
   })
 }
 
@@ -622,12 +632,21 @@ const autosavePathFor = (filePath: string) =>
   join(autosaveDir(), `${createHash('sha1').update(filePath).digest('hex').slice(0, 16)}.pptx`)
 
 function sessionDirty(session: Session): boolean {
-  return (
-    !!session.metaDirty ||
-    session.opened.deck.slides.some(
-      (s) => s.structureDirty || s.elements.some((el) => el.dirty || el.dirtyTransform),
-    )
+  return !!session.metaDirty || session.opened.deck.slides.some((s) => slideIsDirty(s))
+}
+
+const sessionIoQueues = new WeakMap<Session, Promise<unknown>>()
+
+/** Serialize manual save, save-as, and background autosave per session so concurrent
+ *  writeDeckFile + commitSaved calls never interleave on the shared OpenedPptx. */
+function enqueueSessionIo<T>(session: Session, fn: () => Promise<T>): Promise<T> {
+  const prev = sessionIoQueues.get(session) ?? Promise.resolve()
+  const run = prev.then(fn)
+  sessionIoQueues.set(
+    session,
+    run.catch(() => undefined),
   )
+  return run
 }
 
 /**
@@ -681,8 +700,11 @@ setInterval(() => {
         continue
       }
       try {
-        await mkdir(dirname(target), { recursive: true })
-        await writeDeckFile(session.opened, target)
+        await enqueueSessionIo(session, async () => {
+          if (session.masterEdit || !sessionDirty(session)) return
+          await mkdir(dirname(target), { recursive: true })
+          await writeDeckFile(session.opened, target)
+        })
         autosaveBackoff.delete(backoffKey)
       } catch (error) {
         autosaveBackoff.set(backoffKey, AUTOSAVE_BACKOFF_TICKS)
@@ -3145,6 +3167,9 @@ export function registerSlidesIpc(): void {
       session.undoStack.pop()
       return null
     }
+    markMetaDirty(session)
+    scheduleHistoryNotify(session)
+    scheduleDeckBroadcast(session)
     return rebuildSlide(session, op.slideIndex)
   })
 
@@ -4674,46 +4699,42 @@ export function registerSlidesIpc(): void {
 
   ipcMain.handle('slides:is-dirty', (e) => {
     const session = sessions.get(e.sender.id)
-    if (!session) return false
-    return (
-      !!session.metaDirty ||
-      session.opened.deck.slides.some(
-        (s) => s.structureDirty || s.elements.some((el) => el.dirty || el.dirtyTransform),
-      )
-    )
+    return session ? sessionDirty(session) : false
   })
 
   ipcMain.handle('slides:save', async (e) => {
     const session = sessions.get(e.sender.id)
     if (!session) return { ok: false, error: 'no file open' }
-    // Untitled (new blank file): the first save lands silently in the drafts folder (Save As keeps its dialog)
-    if (!session.path) {
-      const draftsDir = getDraftsDir()
-      if (!existsSync(draftsDir)) mkdirSync(draftsDir, { recursive: true })
-      session.path = pickDraftPath(draftsDir, tm('untitledDeck'))
-      await pushRecent(session.path)
-      slidesOpenedHook?.(e.sender, session.path)
-    }
-    try {
-      const metaRevAtSave = session.metaRev ?? 0
-      await writeDeckFile(session.opened, session.path)
-      autosaveBackoff.delete(session.path)
-      void rm(autosavePathFor(session.path), { force: true }).catch(() => {})
-      dropUntitledRecovery(e.sender.id)
-      // Bake the saved patches back into the in-memory model (clears dirty, syncs
-      // anchor.originalXml with disk) — a full reopen would re-read and unzip the
-      // whole package, doubling save latency on large decks. Element ids survive,
-      // but the renderer still expects the render tree in the response.
-      commitSaved(session.opened)
-      if ((session.metaRev ?? 0) === metaRevAtSave) session.metaDirty = false
-      return {
-        ok: true,
-        path: session.path,
-        slides: buildAllRenderSlides(session.opened, session.fitWidthPx),
+    return enqueueSessionIo(session, async () => {
+      // Untitled (new blank file): the first save lands silently in the drafts folder (Save As keeps its dialog)
+      if (!session.path) {
+        const draftsDir = getDraftsDir()
+        if (!existsSync(draftsDir)) mkdirSync(draftsDir, { recursive: true })
+        session.path = pickDraftPath(draftsDir, tm('untitledDeck'))
+        await pushRecent(session.path)
+        slidesOpenedHook?.(e.sender, session.path)
       }
-    } catch (err) {
-      return { ok: false, error: String(err) }
-    }
+      try {
+        const metaRevAtSave = session.metaRev ?? 0
+        await writeDeckFile(session.opened, session.path)
+        autosaveBackoff.delete(session.path)
+        void rm(autosavePathFor(session.path), { force: true }).catch(() => {})
+        dropUntitledRecovery(e.sender.id)
+        // Bake the saved patches back into the in-memory model (clears dirty, syncs
+        // anchor.originalXml with disk) — a full reopen would re-read and unzip the
+        // whole package, doubling save latency on large decks. Element ids survive,
+        // but the renderer still expects the render tree in the response.
+        commitSaved(session.opened)
+        if ((session.metaRev ?? 0) === metaRevAtSave) session.metaDirty = false
+        return {
+          ok: true,
+          path: session.path,
+          slides: buildAllRenderSlides(session.opened, session.fitWidthPx),
+        }
+      } catch (err) {
+        return { ok: false, error: String(err) }
+      }
+    })
   })
 
   ipcMain.handle('slides:save-as', async (e, defaultName: string) => {
@@ -4726,30 +4747,33 @@ export function registerSlidesIpc(): void {
     }
     const r = await showSaveDialogWithMemory(dialog, parent, options, getDraftsDir())
     if (r.canceled || !r.filePath) return { ok: false }
-    try {
-      const metaRevAtSave = session.metaRev ?? 0
-      const prevPath = session.path
-      await writeDeckFile(session.opened, r.filePath)
-      session.path = r.filePath
-      if (prevPath && prevPath !== r.filePath) {
-        autosaveBackoff.delete(prevPath)
-        void rm(autosavePathFor(prevPath), { force: true }).catch(() => {})
+    const targetPath = r.filePath
+    return enqueueSessionIo(session, async () => {
+      try {
+        const metaRevAtSave = session.metaRev ?? 0
+        const prevPath = session.path
+        await writeDeckFile(session.opened, targetPath)
+        session.path = targetPath
+        if (prevPath && prevPath !== targetPath) {
+          autosaveBackoff.delete(prevPath)
+          void rm(autosavePathFor(prevPath), { force: true }).catch(() => {})
+        }
+        autosaveBackoff.delete(targetPath)
+        void rm(autosavePathFor(targetPath), { force: true }).catch(() => {})
+        dropUntitledRecovery(e.sender.id)
+        await pushRecent(targetPath)
+        syncAttachedPaths(session, targetPath)
+        commitSaved(session.opened)
+        if ((session.metaRev ?? 0) === metaRevAtSave) session.metaDirty = false
+        return {
+          ok: true,
+          path: targetPath,
+          slides: buildAllRenderSlides(session.opened, session.fitWidthPx),
+        }
+      } catch (err) {
+        return { ok: false, error: String(err) }
       }
-      autosaveBackoff.delete(r.filePath)
-      void rm(autosavePathFor(r.filePath), { force: true }).catch(() => {})
-      dropUntitledRecovery(e.sender.id)
-      await pushRecent(r.filePath)
-      syncAttachedPaths(session, r.filePath)
-      commitSaved(session.opened)
-      if ((session.metaRev ?? 0) === metaRevAtSave) session.metaDirty = false
-      return {
-        ok: true,
-        path: r.filePath,
-        slides: buildAllRenderSlides(session.opened, session.fitWidthPx),
-      }
-    } catch (err) {
-      return { ok: false, error: String(err) }
-    }
+    })
   })
 
   // ── Export (PDF / images): the renderer renders hi-res PNGs with offscreen Konva; the main process handles dialogs/writing ──

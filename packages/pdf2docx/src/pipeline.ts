@@ -50,6 +50,8 @@ export interface ConvertOptions {
    * text-free render of the page instead of collapsing to one bitmap.
    */
   absoluteLayout?: boolean
+  /** optional cancellation signal checked between pages */
+  signal?: AbortSignal
 }
 
 /** per-page conversion outcome (P4): lets callers surface degraded/scanned pages */
@@ -586,6 +588,7 @@ export async function extractIrDocumentAsync(
       if (total <= 0) throw new PdfLoadError('corrupt', 0)
       const extractedPages: ExtractedPage[] = []
       for (let i = 0; i < total; i++) {
+        if (opts.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
         if (i > 0) await yieldEventLoop()
         extractedPages.push(
           extractPage(m, doc, i, {
@@ -617,6 +620,7 @@ export async function extractIrDocumentAsync(
       const listSeq: ListSeq = { next: 0 }
 
       for (let i = 0; i < total; i++) {
+        if (opts.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
         if (i > 0) await yieldEventLoop()
         const extracted = extractedPages[i]!
         const dropSet = furniture.drop[i]!

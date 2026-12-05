@@ -1568,7 +1568,25 @@ function inlineFormattingSignature(content: PmNode[] | undefined): string[] {
               .map((mark) => [mark.type, mark.attrs ?? null]),
           )
         : atom
-          ? JSON.stringify([node.type, node.attrs?.widthPx ?? null, node.attrs?.heightPx ?? null])
+          ? JSON.stringify([
+              node.type,
+              node.attrs?.dataUrl ?? null,
+              node.attrs?.widthPx ?? null,
+              node.attrs?.heightPx ?? null,
+              node.attrs?.rotDeg ?? null,
+              node.attrs?.flipH ?? false,
+              node.attrs?.flipV ?? false,
+              node.attrs?.wrap ?? null,
+              node.attrs?.offsetXEmu ?? null,
+              node.attrs?.offsetYEmu ?? null,
+              node.attrs?.relH ?? null,
+              node.attrs?.relV ?? null,
+              node.attrs?.posH ?? null,
+              node.attrs?.posV ?? null,
+              node.attrs?.border ?? null,
+              node.attrs?.rule ?? null,
+              node.attrs?.xml ?? null,
+            ])
           : node.type
     if (atom || styles[styles.length - 1] !== style) styles.push(style)
   }

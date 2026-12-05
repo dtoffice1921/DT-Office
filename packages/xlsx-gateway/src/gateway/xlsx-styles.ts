@@ -259,35 +259,38 @@ function buildFont(baseFontXml: string, delta: WorkbookStyleEdit): string {
     inner = inner.replace(pattern, '')
     if (replacement !== '') added.push(replacement)
   }
-  if (delta.bold !== undefined) override(/<b\b[^>]*\/?>/g, delta.bold ? '<b/>' : '')
-  if (delta.italic !== undefined) override(/<i\b[^>]*\/?>/g, delta.italic ? '<i/>' : '')
+  if (delta.bold !== undefined) override(/<b\b[^>]*\/>|<b\b[^>]*>[\s\S]*?<\/b>/g, delta.bold ? '<b/>' : '')
+  if (delta.italic !== undefined) override(/<i\b[^>]*\/>|<i\b[^>]*>[\s\S]*?<\/i>/g, delta.italic ? '<i/>' : '')
   if (delta.underline !== undefined || delta.underlineStyle !== undefined) {
     const on = delta.underline ?? true
     override(
-      /<u\b[^>]*\/?>/g,
+      /<u\b[^>]*\/>|<u\b[^>]*>[\s\S]*?<\/u>/g,
       on ? (delta.underlineStyle === 'double' ? '<u val="double"/>' : '<u/>') : '',
     )
   }
   if (delta.strikethrough !== undefined) {
-    override(/<strike\b[^>]*\/?>/g, delta.strikethrough ? '<strike/>' : '')
+    override(/<strike\b[^>]*\/>|<strike\b[^>]*>[\s\S]*?<\/strike>/g, delta.strikethrough ? '<strike/>' : '')
   }
   if (delta.vertAlign !== undefined) {
     override(
-      /<vertAlign\b[^>]*\/?>/g,
+      /<vertAlign\b[^>]*\/>|<vertAlign\b[^>]*>[\s\S]*?<\/vertAlign>/g,
       delta.vertAlign === null ? '' : `<vertAlign val="${delta.vertAlign}"/>`,
     )
   }
   if (delta.fontSize !== undefined) {
-    override(/<sz\b[^>]*\/?>/g, `<sz val="${delta.fontSize}"/>`)
+    override(/<sz\b[^>]*\/>|<sz\b[^>]*>[\s\S]*?<\/sz>/g, `<sz val="${delta.fontSize}"/>`)
   }
   if (delta.fontColor !== undefined) {
     override(
-      /<color\b[^>]*\/?>/g,
+      /<color\b[^>]*\/>|<color\b[^>]*>[\s\S]*?<\/color>/g,
       delta.fontColor === null ? '' : `<color ${colorAttributes(delta.fontColor)}/>`,
     )
   }
   if (delta.fontFamily !== undefined) {
-    override(/<name\b[^>]*\/?>/g, `<name val="${escapeXmlAttribute(delta.fontFamily)}"/>`)
+    override(
+      /<name\b[^>]*\/>|<name\b[^>]*>[\s\S]*?<\/name>/g,
+      `<name val="${escapeXmlAttribute(delta.fontFamily)}"/>`,
+    )
     // A theme-provenance <scheme val="major|minor"/> wins over the cached
     // <name val> on read (Excel resolves the family from the theme, and the
     // name may be a stale cache), so an explicit family that left the scheme
@@ -302,7 +305,7 @@ function buildFont(baseFontXml: string, delta: WorkbookStyleEdit): string {
     // theme-font changes; we drop it unconditionally, pinning the cell to that
     // family. Aligning needs the theme fonts (xl/theme/theme1.xml) here, which
     // only receives styles.xml.
-    override(/<scheme\b[^>]*\/?>/g, '')
+    override(/<scheme\b[^>]*\/>|<scheme\b[^>]*>[\s\S]*?<\/scheme>/g, '')
   }
   const content = `${added.join('')}${inner}`
   return content === '' ? '<font/>' : `<font>${content}</font>`

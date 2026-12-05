@@ -21,6 +21,7 @@ import { AnimatedSlideStage, useAnimPlayer } from './AnimatedSlide'
 import { ShowMediaLayer } from './ShowMediaLayer'
 import { useI18n } from '../i18n/locale'
 import { SlideThumb } from '../SlideThumb'
+import { useVisibleThumbs } from '../use-visible-thumbs'
 import { InkLayer, type InkStroke } from './ShowInk'
 import {
   gotoPosition,
@@ -315,6 +316,7 @@ export function PresenterView({
 
   // Scroll the current thumbnail into view
   const filmRef = useRef<HTMLDivElement>(null)
+  const visibleFilmThumbs = useVisibleThumbs(filmRef, '.pv-film-item', [order.length], 24)
   useEffect(() => {
     filmRef.current
       ?.querySelector('.pv-film-cur')
@@ -609,6 +611,7 @@ export function PresenterView({
         {order.map((idx, i) => (
           <div
             key={idx}
+            data-index={i}
             className={`pv-film-item${i === pos ? ' pv-film-cur' : ''}`}
             onClick={() => {
               setEnded(false)
@@ -616,7 +619,18 @@ export function PresenterView({
             }}
             data-tip={t('panePresenterFilmSlideN', { n: i + 1 })}
           >
-            <SlideThumb slide={slides[idx]!} images={images} width={150} />
+            {visibleFilmThumbs.has(i) || i === pos ? (
+              <SlideThumb slide={slides[idx]!} images={images} width={150} />
+            ) : (
+              <div
+                style={{
+                  width: 150,
+                  height: Math.round(
+                    150 * ((slides[idx]!.heightPx || 540) / (slides[idx]!.widthPx || 960)),
+                  ),
+                }}
+              />
+            )}
           </div>
         ))}
       </div>

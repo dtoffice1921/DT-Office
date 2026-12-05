@@ -357,6 +357,12 @@ function toRef(range: CellArea): string {
   )
 }
 
+function isSingleCellRange(ref: string): boolean {
+  const parts = ref.split(':')
+  if (parts.length === 1) return true
+  return parts[0] === parts[1]
+}
+
 function applyMergeOp(xml: string, op: Extract<StructuralOp, { range: CellArea }>): string {
   const ref = toRef(op.range)
   if (op.kind === 'unmerge-cells') {
@@ -364,23 +370,58 @@ function applyMergeOp(xml: string, op: Extract<StructuralOp, { range: CellArea }
     return refreshMergeCount(without)
   }
   const element = `<mergeCell ref="${ref}"/>`
-  if (xml.includes('</mergeCells>')) {
-    return refreshMergeCount(xml.replace('</mergeCells>', () => `${element}</mergeCells>`))
+  // Skip duplicate merges and replace any overlapping merge range so Excel
+  // never receives intersecting <mergeCell> entries.
+  let cleaned = xml
+  for (const m of xml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"[^>]*\/>/g)) {
+    const existingRef = m[1]!
+    if (existingRef === ref) return xml
+    const parts = existingRef.split(':')
+    const s = parseA1(parts[0] ?? '')
+    const e = parseA1(parts[1] ?? parts[0] ?? '')
+    if (
+      s &&
+      e &&
+      op.range.startRow <= e.row &&
+      op.range.endRow >= s.row &&
+      op.range.startColumn <= e.column &&
+      op.range.endColumn >= s.column
+    ) {
+      cleaned = cleaned.replace(m[0], '')
+    }
   }
-  // Schema order places mergeCells after autoFilter (when present), which in
-  // turn follows sheetData.
+  if (cleaned.includes('</mergeCells>')) {
+    return refreshMergeCount(cleaned.replace('</mergeCells>', () => `${element}</mergeCells>`))
+  }
+  const selfClosingMerges = /<mergeCells\b[^>]*\/>/.exec(cleaned)
+  if (selfClosingMerges) {
+    return (
+      cleaned.slice(0, selfClosingMerges.index) +
+      `<mergeCells count="1">${element}</mergeCells>` +
+      cleaned.slice(selfClosingMerges.index + selfClosingMerges[0].length)
+    )
+  }
+  // CT_Worksheet XSD order places mergeCells after customSheetViews /
+  // dataConsolidate / sortState / autoFilter / scenarios / protectedRanges /
+  // sheetProtection / sheetCalcPr / sheetData.
   const section = `<mergeCells count="1">${element}</mergeCells>`
-  const autoFilter = /<autoFilter\b[^>]*\/>|<autoFilter\b[^>]*>[\s\S]*?<\/autoFilter>/.exec(xml)
-  if (autoFilter) {
-    const insertAt = autoFilter.index + autoFilter[0].length
-    return xml.slice(0, insertAt) + section + xml.slice(insertAt)
+  let insertAt = -1
+  for (const pattern of [
+    /<sheetData\s*\/>|<\/sheetData>/,
+    /<sheetCalcPr\b[^>]*\/>|<sheetCalcPr\b[^>]*>[\s\S]*?<\/sheetCalcPr>/,
+    /<sheetProtection\b[^>]*\/>|<sheetProtection\b[^>]*>[\s\S]*?<\/sheetProtection>/,
+    /<protectedRanges\b[^>]*\/>|<protectedRanges\b[^>]*>[\s\S]*?<\/protectedRanges>/,
+    /<scenarios\b[^>]*\/>|<scenarios\b[^>]*>[\s\S]*?<\/scenarios>/,
+    /<autoFilter\b[^>]*\/>|<autoFilter\b[^>]*>[\s\S]*?<\/autoFilter>/,
+    /<sortState\b[^>]*\/>|<sortState\b[^>]*>[\s\S]*?<\/sortState>/,
+    /<dataConsolidate\b[^>]*\/>|<dataConsolidate\b[^>]*>[\s\S]*?<\/dataConsolidate>/,
+    /<customSheetViews\b[^>]*\/>|<customSheetViews\b[^>]*>[\s\S]*?<\/customSheetViews>/,
+  ]) {
+    const match = pattern.exec(cleaned)
+    if (match) insertAt = Math.max(insertAt, match.index + match[0].length)
   }
-  if (xml.includes('</sheetData>')) {
-    return xml.replace('</sheetData>', () => `</sheetData>${section}`)
-  }
-  const emptySheetData = /<sheetData\s*\/>/
-  if (emptySheetData.test(xml)) {
-    return xml.replace(emptySheetData, (match) => `${match}${section}`)
+  if (insertAt >= 0) {
+    return cleaned.slice(0, insertAt) + section + cleaned.slice(insertAt)
   }
   throw new StructuralShiftError('Worksheet has no sheetData element.')
 }
@@ -1439,11 +1480,12 @@ function moveRange(
 }
 
 function transformSheetRows(xml: string, shift: Shift): string {
+  const maxRow = MAX_GRID_ROWS - 1
   const renumbered = xml.replace(
     /<row\b[^>]*?\br="([0-9]+)"[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g,
     (full, rowNumber: string) => {
       const moved = movePosition(Number(rowNumber) - 1, shift)
-      if (moved === null) return ''
+      if (moved === null || moved > maxRow) return ''
       if (moved === Number(rowNumber) - 1) return full
       const patched = full.replace(
         /(<row\b[^>]*?\br=")[0-9]+(")/,
@@ -1553,12 +1595,13 @@ function transformColumnOperation(xml: string, sheetName: string, shift: Shift):
     if (!hasFormula && columnShiftSkipsRow(body, lastReference, rowEnd, affectsFrom)) continue
     const full = body.slice(rowStart, rowEnd)
     let row = full.replace(/(<row\b[^>]*?)\s+spans="[^"]*"/, (_match, start: string) => start)
+    const maxCol = MAX_GRID_COLUMNS - 1
     row = row.replace(
       /<c\b[^>]*?\br="([A-Z]{1,3})[0-9]+"[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g,
       (cell, letters: string) => {
         const column = lettersToColumn(letters)
         const moved = movePosition(column, shift)
-        if (moved === null) return ''
+        if (moved === null || moved > maxCol) return ''
         if (moved === column) return cell
         return cell.replace(
           /(<c\b[^>]*?\br=")[A-Z]{1,3}([0-9]+")/,
@@ -1607,13 +1650,14 @@ function columnShiftSkipsRow(
 }
 
 function transformSheetColumns(xml: string, shift: Shift): string {
+  const maxCol = MAX_GRID_COLUMNS - 1
   // Row span hints go stale after a column shift; Excel rebuilds them.
   let result = xml.replace(/(<row\b[^>]*?)\s+spans="[^"]*"/g, (_m, prefix: string) => prefix)
   result = result.replace(
     /<c\b[^>]*?\br="([A-Z]{1,3})[0-9]+"[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g,
     (full, letters: string) => {
       const moved = movePosition(lettersToColumn(letters), shift)
-      if (moved === null) return ''
+      if (moved === null || moved > maxCol) return ''
       if (moved === lettersToColumn(letters)) return full
       return full.replace(
         /(<c\b[^>]*?\br=")[A-Z]{1,3}([0-9]+")/,
@@ -1625,6 +1669,7 @@ function transformSheetColumns(xml: string, shift: Shift): string {
 }
 
 function transformColDefinitions(xml: string, shift: Shift): string {
+  const maxCol = MAX_GRID_COLUMNS - 1
   // Attribute order carries no meaning in XML, so read min/max by name rather
   // than assuming min comes first: the old pattern only matched the schema
   // order, and a <col> written max-before-min was left unshifted, stranding
@@ -1634,11 +1679,12 @@ function transformColDefinitions(xml: string, shift: Shift): string {
     const max = readPositiveInteger(readTagAttribute(attributes, 'max'))
     if (min === undefined || max === undefined) return full
     const moved = moveRange(min - 1, max - 1, shift)
-    if (moved === null) return ''
+    if (moved === null || moved.start > maxCol) return ''
+    const clampedEnd = Math.min(moved.end, maxCol)
     return setTagAttribute(
       setTagAttribute(full, 'min', String(moved.start + 1)),
       'max',
-      String(moved.end + 1),
+      String(clampedEnd + 1),
     )
   })
 }
@@ -1687,7 +1733,8 @@ function transformFormulas(xml: string, sheetName: string, shift: Shift, axis: A
 function transformRangedFeatures(xml: string, shift: Shift, axis: Axis): string {
   let result = xml.replace(/<mergeCell\b[^>]*\bref="([^"]+)"[^>]*\/>/g, (full, ref: string) => {
     const moved = moveRefRange(ref, shift, axis)
-    return moved === null ? '' : full.replace(/ref="[^"]+"/, () => `ref="${moved}"`)
+    if (moved === null || isSingleCellRange(moved)) return ''
+    return full.replace(/ref="[^"]+"/, () => `ref="${moved}"`)
   })
   result = result.replace(
     /<mergeCells\b[^>]*>([\s\S]*?)<\/mergeCells>|<mergeCells\b[^>]*\/>/g,
@@ -1731,6 +1778,7 @@ function transformRangedFeatures(xml: string, shift: Shift, axis: Axis): string 
       },
     )
   }
+  result = result.replace(/<hyperlinks\b[^>]*>\s*<\/hyperlinks>/g, '')
   result = result.replace(
     /(<dataValidations\b[^>]*\bcount=")[0-9]+("[^>]*>)([\s\S]*?)(<\/dataValidations>)/g,
     (_full, prefix: string, mid: string, inner: string, close: string) => {
@@ -1745,7 +1793,7 @@ function shiftAutoFilterCriteria(element: string, shift: Shift, axis: Axis): str
   const ref = /\bref="([^"]+)"/.exec(element)?.[1]
   if (ref === undefined) return element
   const movedRef = moveRefRange(ref, shift, axis)
-  if (movedRef === null) return element
+  if (movedRef === null) return ''
   let result = element.replace(/\bref="[^"]+"/, () => `ref="${movedRef}"`)
   if (result.endsWith('/>')) return result
 
@@ -1797,12 +1845,13 @@ function assertSwapKeepsAnchorIntact(ref: string, swap: BlockSwap['swap']): void
 }
 
 function moveRefRange(ref: string, shift: Shift, axis: Axis): string | null {
+  const maxAxis = (axis === 'row' ? MAX_GRID_ROWS : MAX_GRID_COLUMNS) - 1
   const parts = ref.split(':')
   const start = parseA1(parts[0] ?? '')
   if (!start) return ref
   if (parts.length === 1) {
     const moved = movePosition(axis === 'row' ? start.row : start.column, shift)
-    if (moved === null) return null
+    if (moved === null || moved > maxAxis) return null
     return axis === 'row'
       ? `${columnToLetters(start.column)}${moved + 1}`
       : `${columnToLetters(moved)}${start.row + 1}`
@@ -1819,14 +1868,16 @@ function moveRefRange(ref: string, shift: Shift, axis: Axis): string | null {
 }
 
 function moveArea(area: CellArea, shift: Shift, axis: Axis): CellArea | null {
+  const maxAxis = (axis === 'row' ? MAX_GRID_ROWS : MAX_GRID_COLUMNS) - 1
   const moved =
     axis === 'row'
       ? moveRange(area.startRow, area.endRow, shift)
       : moveRange(area.startColumn, area.endColumn, shift)
-  if (moved === null) return null
+  if (moved === null || moved.start > maxAxis) return null
+  const clampedEnd = Math.min(moved.end, maxAxis)
   return axis === 'row'
-    ? { ...area, startRow: moved.start, endRow: moved.end }
-    : { ...area, startColumn: moved.start, endColumn: moved.end }
+    ? { ...area, startRow: moved.start, endRow: clampedEnd }
+    : { ...area, startColumn: moved.start, endColumn: clampedEnd }
 }
 
 /// Where a file range lands after the journaled ops, by the rule shiftTablePart
@@ -2074,8 +2125,27 @@ function columnToLetters(column: number): string {
   return letters
 }
 
+function isValidXmlCodePoint(cp: number): boolean {
+  return (
+    cp === 0x9 ||
+    cp === 0xa ||
+    cp === 0xd ||
+    (cp >= 0x20 && cp <= 0xd7ff) ||
+    (cp >= 0xe000 && cp <= 0xfffd) ||
+    (cp >= 0x10000 && cp <= 0x10ffff)
+  )
+}
+
 function decodeEntities(input: string): string {
   return input
+    .replace(/&#(\d+);/g, (whole, dec: string) => {
+      const cp = Number(dec)
+      return isValidXmlCodePoint(cp) ? String.fromCodePoint(cp) : whole
+    })
+    .replace(/&#x([0-9a-fA-F]+);/g, (whole, hex: string) => {
+      const cp = parseInt(hex, 16)
+      return isValidXmlCodePoint(cp) ? String.fromCodePoint(cp) : whole
+    })
     .replaceAll('&quot;', '"')
     .replaceAll('&apos;', "'")
     .replaceAll('&gt;', '>')
@@ -2083,8 +2153,15 @@ function decodeEntities(input: string): string {
     .replaceAll('&amp;', '&')
 }
 
+// eslint-disable-next-line no-control-regex
+const ILLEGAL_XML_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g
+
 function escapeXmlText(input: string): string {
-  return input.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  return input
+    .replace(ILLEGAL_XML_CHARS, '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
 }
 
 function escapeXmlAttribute(input: string): string {

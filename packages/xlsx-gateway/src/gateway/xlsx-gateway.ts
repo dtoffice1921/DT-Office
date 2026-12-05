@@ -33,10 +33,13 @@ import { applyChartEdit } from './xlsx-chart'
 import { applyVisualEdits } from './xlsx-drawing-edit'
 import { applyCellImageAdditions } from './xlsx-cell-image-add'
 import {
+  allocatePartPath,
   applyVisualAdditions,
   type ChartAdd,
   type DrawingAnchor,
   type ImageAdd,
+  registerContentTypeOverride,
+  relativeTarget,
   relsPathFor,
   resolveChartPivotSource,
   resolveRelTarget,
@@ -92,7 +95,6 @@ import {
   parseSheetElements,
   partPathForRels,
   pivotCacheReadsFromSheet,
-  prepareClonedSheetRels,
   removePartOverride,
   removeRelationshipById,
   tableDisplayName,
@@ -1235,15 +1237,19 @@ export async function planCellEditsToXlsx(
     }
     assertNoSheetScopedDefinedNames(await pkg.readText('xl/workbook.xml'), sourceSheetName)
     let cloneXml = sanitizeClonedWorksheetXml(await pkg.readText(sourcePath))
-    const sourceRelsPath = sourcePath.replace(/^(xl\/worksheets\/)([^/]+)$/, '$1_rels/$2.rels')
+    const sourceRelsPath = relsPathFor(sourcePath)
     if (await pkg.has(sourceRelsPath)) {
-      const rels = prepareClonedSheetRels(await pkg.readText(sourceRelsPath), sourceSheetName)
+      const rels = await prepareClonedSheetRelsWithParts(
+        pkg,
+        sourcePath,
+        addition.path,
+        await pkg.readText(sourceRelsPath),
+        sourceSheetName,
+        touchedEntries,
+      )
       if (rels.droppedPrinterSettings) cloneXml = stripPageSetupRelIds(cloneXml)
       if (rels.relsXml !== null) {
-        pkg.add(
-          addition.path.replace(/^(xl\/worksheets\/)([^/]+)$/, '$1_rels/$2.rels'),
-          rels.relsXml,
-        )
+        pkg.add(relsPathFor(addition.path), rels.relsXml)
       }
     }
     pkg.add(addition.path, cloneXml)
@@ -1812,7 +1818,7 @@ export async function planCellEditsToXlsx(
     const contentTypesPath = '[Content_Types].xml'
     const contentTypes = await pkg.readText(contentTypesPath)
     const strippedTypes = contentTypes.replace(
-      /<Override\b[^>]*PartName="\/xl\/calcChain\.xml"[^>]*\/>/,
+      /<Override\b[^>]*\bPartName=["']\/xl\/calcChain\.xml["'][^>]*(?:\/>|>[\s\S]*?<\/Override>)/i,
       '',
     )
     if (strippedTypes !== contentTypes) {
@@ -1822,7 +1828,7 @@ export async function planCellEditsToXlsx(
     const workbookRelsPath = 'xl/_rels/workbook.xml.rels'
     const workbookRels = await pkg.readText(workbookRelsPath)
     const strippedRels = workbookRels.replace(
-      /<Relationship\b[^>]*Target="calcChain\.xml"[^>]*\/>/,
+      /<Relationship\b[^>]*\bTarget=["'](?:\.?\/|\/xl\/)?calcChain\.xml["'][^>]*(?:\/>|>[\s\S]*?<\/Relationship>)/i,
       '',
     )
     if (strippedRels !== workbookRels) {
@@ -1933,9 +1939,22 @@ export async function planCellEditsToXlsx(
     workbookXml = await applySlicerState(pkg, resolved, workbookXml, touchedEntries)
   }
 
+  const hasDtFormula =
+    edits.some(
+      (edit) =>
+        typeof edit.cell.formula === 'string' &&
+        /^\s*=?\s*dt(?=$|[\s(])/i.test(edit.cell.formula),
+    ) ||
+    [...worksheetXmls.values()].some((xml) =>
+      /<f(?:\s[^>]*)?>\s*(?:_xlfn\.)?DT(?=$|[\s(<])/i.test(xml),
+    )
   // Excel trusts cached formula values on open, so formulas that depend on an
-  // edited cell would show stale results without a forced recalculation.
-  workbookXml = ensureFullCalcOnLoad(workbookXml)
+  // edited cell would show stale results without a forced recalculation —
+  // except workbooks carrying DT() formulas, where fullCalcOnLoad="1" causes
+  // Excel to overwrite cached AI results with #NAME? on open.
+  if (!hasDtFormula) {
+    workbookXml = ensureFullCalcOnLoad(workbookXml)
+  }
 
   // The defined-name mirror goes in last, on the final XML: it records each
   // sheet by its position in workbook order, so it has to be written against
@@ -2863,9 +2882,13 @@ function patchFormulaCachedValue(
     typeAttr = ' t="str"'
     valueXml = `<v>${escapeCellText(String(value))}</v>`
   }
-  // Keep <f> (and any other children apart from the cached value) verbatim.
+  // Keep <f> (and any other children apart from the cached value) verbatim,
+  // placing <v> before <extLst> to satisfy CT_Cell XSD element ordering.
   const kept = body.replace(/<v\b[^>]*\/>|<v\b[^>]*>[\s\S]*?<\/v>/g, '')
-  const replacement = `<c r="${address}"${stripped ? ` ${stripped}` : ''}${typeAttr}>${kept}${valueXml}</c>`
+  const extAt = kept.search(/<extLst[\s/>]/)
+  const orderedBody =
+    extAt === -1 ? `${kept}${valueXml}` : `${kept.slice(0, extAt)}${valueXml}${kept.slice(extAt)}`
+  const replacement = `<c r="${address}"${stripped ? ` ${stripped}` : ''}${typeAttr}>${orderedBody}</c>`
   return worksheetXml.replace(cellPattern, () => replacement)
 }
 
@@ -3448,6 +3471,192 @@ function ensureFullCalcOnLoad(workbookXml: string): string {
   return workbookXml.replace(anchor, `${anchor}<calcPr fullCalcOnLoad="1"/>`)
 }
 
+function escapeXmlAttrValue(input: string): string {
+  return escapeXmlText(input).replaceAll('"', '&quot;').replaceAll("'", '&apos;')
+}
+
+function rewriteRelationshipTargetAttr(tag: string, newTarget: string): string {
+  return tag.replace(
+    /\bTarget=(["'])([^"']*)\1/,
+    () => `Target="${escapeXmlAttrValue(newTarget)}"`,
+  )
+}
+
+async function readContentTypeOverride(pkg: PackageEditor, partPath: string): Promise<string | null> {
+  const xml = await pkg.readText('[Content_Types].xml')
+  const partName = `/${partPath}`
+  for (const match of xml.matchAll(/<Override\b([^>]*?)\/?>/g)) {
+    const attrs = match[1] ?? ''
+    if (readXmlAttribute(attrs, 'PartName') === partName) {
+      return readXmlAttribute(attrs, 'ContentType') ?? null
+    }
+  }
+  return null
+}
+
+function numberedPartPrefix(partPath: string, fallbackPrefix: string): string {
+  const match = /^(.*?)(\d+)\.xml$/i.exec(partPath)
+  if (match && match[1]) return match[1]
+  return fallbackPrefix
+}
+
+async function cloneChartAndXmlChildren(
+  pkg: PackageEditor,
+  sourceChartPath: string,
+  touchedEntries: Set<string>,
+  unsupported: () => never,
+): Promise<string> {
+  if (!(await pkg.has(sourceChartPath)) || !/\.xml$/i.test(sourceChartPath)) unsupported()
+  const chartPrefix = numberedPartPrefix(sourceChartPath, 'xl/charts/chart')
+  const newChartPath = await allocatePartPath(pkg, chartPrefix, '.xml')
+  pkg.add(newChartPath, await pkg.readText(sourceChartPath))
+  const chartCt =
+    (await readContentTypeOverride(pkg, sourceChartPath)) ??
+    'application/vnd.openxmlformats-officedocument.drawingml.chart+xml'
+  await registerContentTypeOverride(pkg, newChartPath, chartCt, touchedEntries)
+
+  const sourceChartRelsPath = relsPathFor(sourceChartPath)
+  if (await pkg.has(sourceChartRelsPath)) {
+    const sourceChartRelsXml = await pkg.readText(sourceChartRelsPath)
+    let clonedChartRelsXml = sourceChartRelsXml
+    for (const match of sourceChartRelsXml.matchAll(
+      /<Relationship\b([^>]*?)(?:\/>|>\s*<\/Relationship>)/g,
+    )) {
+      const tag = match[0]
+      const attrs = match[1] ?? ''
+      if (readXmlAttribute(attrs, 'TargetMode')?.toLowerCase() === 'external') continue
+      const target = readXmlAttribute(attrs, 'Target')
+      if (!target) continue
+      const resolvedChild = resolveRelTarget(sourceChartPath, target)
+      if (/\/image$/i.test(readXmlAttribute(attrs, 'Type') ?? '')) {
+        clonedChartRelsXml = clonedChartRelsXml.replace(tag, () =>
+          rewriteRelationshipTargetAttr(tag, relativeTarget(newChartPath, resolvedChild)),
+        )
+        continue
+      }
+      if (!/\.xml$/i.test(resolvedChild) || !(await pkg.has(resolvedChild))) unsupported()
+      const childPrefix = numberedPartPrefix(
+        resolvedChild,
+        resolvedChild.replace(/\.xml$/i, ''),
+      )
+      const newChildPath = await allocatePartPath(pkg, childPrefix, '.xml')
+      pkg.add(newChildPath, await pkg.readText(resolvedChild))
+      const childCt = await readContentTypeOverride(pkg, resolvedChild)
+      if (childCt) await registerContentTypeOverride(pkg, newChildPath, childCt, touchedEntries)
+      clonedChartRelsXml = clonedChartRelsXml.replace(tag, () =>
+        rewriteRelationshipTargetAttr(tag, relativeTarget(newChartPath, newChildPath)),
+      )
+    }
+    pkg.add(relsPathFor(newChartPath), clonedChartRelsXml)
+  }
+  return newChartPath
+}
+
+async function cloneDrawingAndOwnedParts(
+  pkg: PackageEditor,
+  sourceDrawingPath: string,
+  touchedEntries: Set<string>,
+  unsupported: () => never,
+): Promise<string> {
+  if (!(await pkg.has(sourceDrawingPath)) || !/\.xml$/i.test(sourceDrawingPath)) unsupported()
+  const newDrawingPath = await allocatePartPath(pkg, 'xl/drawings/drawing', '.xml')
+  pkg.add(newDrawingPath, await pkg.readText(sourceDrawingPath))
+  const drawingCt =
+    (await readContentTypeOverride(pkg, sourceDrawingPath)) ??
+    'application/vnd.openxmlformats-officedocument.drawing+xml'
+  await registerContentTypeOverride(pkg, newDrawingPath, drawingCt, touchedEntries)
+
+  const sourceDrawingRelsPath = relsPathFor(sourceDrawingPath)
+  if (await pkg.has(sourceDrawingRelsPath)) {
+    const sourceDrawingRelsXml = await pkg.readText(sourceDrawingRelsPath)
+    let clonedDrawingRelsXml = sourceDrawingRelsXml
+    for (const match of sourceDrawingRelsXml.matchAll(
+      /<Relationship\b([^>]*?)(?:\/>|>\s*<\/Relationship>)/g,
+    )) {
+      const tag = match[0]
+      const attrs = match[1] ?? ''
+      if (readXmlAttribute(attrs, 'TargetMode')?.toLowerCase() === 'external') continue
+      const type = readXmlAttribute(attrs, 'Type') ?? ''
+      const target = readXmlAttribute(attrs, 'Target')
+      if (!target) continue
+      const resolved = resolveRelTarget(sourceDrawingPath, target)
+      if (/\/(?:image|hyperlink)$/i.test(type)) {
+        if (!(await pkg.has(resolved))) unsupported()
+        clonedDrawingRelsXml = clonedDrawingRelsXml.replace(tag, () =>
+          rewriteRelationshipTargetAttr(tag, relativeTarget(newDrawingPath, resolved)),
+        )
+        continue
+      }
+      if (/\/chart(?:Ex)?$/i.test(type)) {
+        const newChartPath = await cloneChartAndXmlChildren(
+          pkg,
+          resolved,
+          touchedEntries,
+          unsupported,
+        )
+        clonedDrawingRelsXml = clonedDrawingRelsXml.replace(tag, () =>
+          rewriteRelationshipTargetAttr(tag, relativeTarget(newDrawingPath, newChartPath)),
+        )
+        continue
+      }
+      unsupported()
+    }
+    pkg.add(relsPathFor(newDrawingPath), clonedDrawingRelsXml)
+  }
+  return newDrawingPath
+}
+
+async function prepareClonedSheetRelsWithParts(
+  pkg: PackageEditor,
+  sourceSheetPath: string,
+  targetSheetPath: string,
+  relsXml: string,
+  sourceName: string,
+  touchedEntries: Set<string>,
+): Promise<{ relsXml: string | null; droppedPrinterSettings: boolean }> {
+  const unsupported = (): never => {
+    throw new SheetEditError(
+      `Sheet "${sourceName}" carries charts, images, tables, or comments — ` +
+        'duplicating it is not supported yet.',
+    )
+  }
+  let droppedPrinterSettings = false
+  let result = relsXml
+  for (const match of relsXml.matchAll(
+    /<Relationship\b([^>]*?)(?:\/>|>\s*<\/Relationship>)\s*/g,
+  )) {
+    const full = match[0]
+    const attrs = match[1] ?? ''
+    const type = readXmlAttribute(attrs, 'Type') ?? ''
+    if (/\/hyperlink$/.test(type)) continue
+    if (/\/printerSettings$/.test(type)) {
+      droppedPrinterSettings = true
+      result = result.replace(full, () => '')
+      continue
+    }
+    if (/\/drawing$/.test(type)) {
+      const target = readXmlAttribute(attrs, 'Target')
+      if (!target) return unsupported()
+      const sourceDrawingPath = resolveRelTarget(sourceSheetPath, target)
+      const newDrawingPath = await cloneDrawingAndOwnedParts(
+        pkg,
+        sourceDrawingPath,
+        touchedEntries,
+        unsupported,
+      )
+      result = result.replace(full, () =>
+        rewriteRelationshipTargetAttr(full, relativeTarget(targetSheetPath, newDrawingPath)),
+      )
+      continue
+    }
+    unsupported()
+  }
+  return {
+    relsXml: /<Relationship\b/.test(result) ? result : null,
+    droppedPrinterSettings,
+  }
+}
+
 function parseA1Column(address: string): number {
   const letters = /^[A-Z]{1,3}/.exec(address)?.[0]
   if (!letters) throw new Error(`Invalid cell address: ${address}`)
@@ -3470,7 +3679,9 @@ function lettersToColumn(letters: string): number {
 /// keep stale cached values.
 function existingArrayRef(cellXml: string): string | undefined {
   if (cellXml === '') return undefined
-  const ref = /<f\b[^>]*\bt="array"[^>]*\bref="([^"]+)"/.exec(cellXml)?.[1]
+  const fOpen = /<f\b([^>]*)>/.exec(cellXml)?.[1]
+  if (!fOpen || !/\bt="array"/.test(fOpen)) return undefined
+  const ref = /\bref="([^"]+)"/.exec(fOpen)?.[1]
   if (ref === undefined) return undefined
   // The extent must name a real range; anything else is left to the default
   // spelling rather than written out as a broken array master.
@@ -3604,8 +3815,15 @@ function cellsEqual(left: CellState, right: CellState): boolean {
   return left.value === right.value && left.formula === right.formula
 }
 
+// eslint-disable-next-line no-control-regex
+const ILLEGAL_XML_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g
+
 function escapeXmlText(input: string): string {
-  return input.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  return input
+    .replace(ILLEGAL_XML_CHARS, '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
 }
 
 function escapeCellText(input: string): string {

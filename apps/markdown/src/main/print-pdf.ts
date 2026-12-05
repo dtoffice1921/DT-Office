@@ -1,27 +1,23 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { rm } from 'node:fs/promises'
 import { BrowserWindow } from 'electron'
+import { loadPrintHtml } from '@genoffice/electron-utils'
 
-/** Shared pagination for PDF and PNG export. Document scripts remain disabled. */
+/** Shared pagination for PDF and PNG export; waits for fonts & decoded images before printing. */
 export async function printMarkdownPdf(html: string): Promise<Buffer> {
-  const workDir = await mkdtemp(join(tmpdir(), 'genoffice-md-print-'))
-  let printWin: BrowserWindow | undefined
+  const printWin = new BrowserWindow({
+    show: false,
+    webPreferences: { sandbox: true },
+  })
+  let tempDir: string | undefined
   try {
-    printWin = new BrowserWindow({
-      show: false,
-      webPreferences: { sandbox: true, javascript: false },
-    })
-    const htmlPath = join(workDir, 'print.html')
-    await writeFile(htmlPath, html, 'utf8')
-    await printWin.loadFile(htmlPath)
+    ;({ tempDir } = await loadPrintHtml(printWin, html, 'print.html', 'genoffice-md-print-'))
     return await printWin.webContents.printToPDF({
       pageSize: 'A4',
       printBackground: true,
       margins: { top: 0.6, bottom: 0.6, left: 0.6, right: 0.6 },
     })
   } finally {
-    printWin?.destroy()
-    await rm(workDir, { recursive: true, force: true })
+    if (!printWin.isDestroyed()) printWin.destroy()
+    if (tempDir) await rm(tempDir, { recursive: true, force: true })
   }
 }

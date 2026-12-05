@@ -46,23 +46,36 @@ function expandHome(value: string): string {
   return value
 }
 
+/** Only Codex CLI executable names are accepted (blocks arbitrary binaries/shells). */
+const ALLOWED_CODEX_CLI_NAME_RE = /^codex(?:\.(?:exe|cmd|bat))?$/i
+
+export function isAllowedCodexCliName(name: string): boolean {
+  return ALLOWED_CODEX_CLI_NAME_RE.test(name)
+}
+
 /**
  * Executable path accepted from the renderer. The Codex app-server hands it to
- * child_process.spawn() without a shell, so metacharacters are inert and no
- * character is rejected — including the non-ASCII user and directory names
- * common in real home paths (`/Users/<name>/bin/codex`,
- * `C:\Users\Ana María\codex.exe`). When the value looks like a path (`/`, `\`
- * or `.` anywhere, or a leading `~`) rather than a bare command, it must exist
- * as a file (`~` expanded for the check). A bare command name ("codex") is
- * kept: it resolves via PATH at spawn time and a miss is a handled ENOENT.
+ * child_process.spawn() without a shell, and only Codex CLI binaries (`codex`,
+ * `codex.exe`, `codex.cmd`, `codex.bat`) are permitted — either as a bare
+ * command resolved via PATH or as an existing file path (with `~` expanded).
  * Empty means auto-detect.
  */
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
+
 export function validCliPath(raw: unknown): raw is string {
   if (typeof raw !== 'string') return false
   const value = raw.trim()
-  if (value === '') return false
-  if (value.length > MAX_CLI_PATH_LENGTH) return false
-  if (/[./\\~]/.test(value)) {
+  if (value === '' || value.length > MAX_CLI_PATH_LENGTH) return false
+  if (hasControlChar(value)) return false
+  const base = value.split(/[\\/]/).pop() ?? ''
+  if (!isAllowedCodexCliName(base)) return false
+  if (/[\\/~]|^\.|^[a-zA-Z]:/.test(value)) {
     // a path, not a bare command: it must be an existing file
     try {
       return statSync(expandHome(value)).isFile()

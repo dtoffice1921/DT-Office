@@ -20,6 +20,9 @@ const EA_CODE_PAGES = 0x3e0000 // ulCodePageRange1 bits 17-21
 
 /** the IPC rejected: neither installed nor the snapshot, the store/substitution chain answers */
 const UNKNOWN = Symbol('unknown')
+const MAX_FONT_RESOLVE_CACHE = 2048
+const MAX_FONT_RESOLVE_DIFF = 256
+
 /** IPC answers; null = not installed, absent = not asked yet */
 const installed = new Map<string, StoredFace | null | typeof UNKNOWN>()
 const inflight = new Map<string, Promise<void>>()
@@ -27,6 +30,11 @@ let provider: ((family: string) => Promise<FaceVerticalMetrics | null>) | null |
 let hints = new Map<string, FaceHints>()
 let embedded = new Map<string, FaceMetrics>()
 const resolved = new Map<string, ResolvedFace | null>()
+
+function boundedSet<K, V>(map: Map<K, V>, key: K, value: V): void {
+  if (map.size >= MAX_FONT_RESOLVE_CACHE) map.clear()
+  map.set(key, value)
+}
 
 function fromVertical(key: string, m: FaceVerticalMetrics): StoredFace {
   const u = m.unitsPerEm
@@ -145,7 +153,7 @@ export function resolveDeclaredFace(name: string): ResolvedFace | null {
   const cached = resolved.get(key)
   if (cached !== undefined) return cached
   const out = resolveFace(name, ctx)
-  resolved.set(key, out)
+  boundedSet(resolved, key, out)
   return out
 }
 
@@ -167,6 +175,7 @@ const reported = new Set<string>()
 export function recordResolveDiff(name: string, legacy: number, face: ResolvedFace | null): void {
   const key = faceKey(name)
   if (reported.has(key)) return
+  if (reported.size >= MAX_FONT_RESOLVE_CACHE) reported.clear()
   reported.add(key)
   const diff: FontResolveDiff = {
     name,
@@ -175,6 +184,7 @@ export function recordResolveDiff(name: string, legacy: number, face: ResolvedFa
     face: face?.family ?? null,
     source: face?.source ?? null,
   }
-  ;(globalThis.__fontResolveDiff ??= []).push(diff)
+  const diffs = (globalThis.__fontResolveDiff ??= [])
+  if (diffs.length < MAX_FONT_RESOLVE_DIFF) diffs.push(diff)
   if (import.meta.env?.DEV) console.warn('[font-resolve] shadow disagreement', diff)
 }

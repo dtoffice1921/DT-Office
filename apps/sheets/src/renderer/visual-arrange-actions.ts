@@ -44,7 +44,7 @@ import {
   sheetMetrics,
   type SheetMetrics,
 } from './visual-geometry'
-import { workbookMediaDataUrl } from './workbook-media'
+import { rasterizeDataUrlToPng, workbookMediaDataUrl } from './workbook-media'
 import {
   clearVisualSelection,
   EMU_PER_PIXEL,
@@ -75,10 +75,41 @@ export interface VisualFrameInfo {
   readonly height: number
 }
 
+const VISUAL_CLIPBOARD_STORAGE_KEY = 'genoffice:sheets:visual-clipboard'
 let clipboard: WorkbookVisualObject | null = null
+
+function readStoredVisualClipboard(): WorkbookVisualObject | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(VISUAL_CLIPBOARD_STORAGE_KEY)
+    return raw ? (JSON.parse(raw) as WorkbookVisualObject) : null
+  } catch {
+    return null
+  }
+}
+
+function writeStoredVisualClipboard(visual: WorkbookVisualObject): void {
+  clipboard = visual
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(VISUAL_CLIPBOARD_STORAGE_KEY, JSON.stringify(visual))
+    } catch {
+      /* quota exceeded for large media: keep in-memory clipboard for this tab */
+    }
+  }
+}
+
 /// True while nothing is on the visual clipboard; the cell context menu's
 /// Paste Picture/Shape entry disables on it.
-export const visualPasteDisabled$ = new BehaviorSubject(true)
+export const visualPasteDisabled$ = new BehaviorSubject(readStoredVisualClipboard() === null)
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === VISUAL_CLIPBOARD_STORAGE_KEY) {
+      clipboard = readStoredVisualClipboard()
+      visualPasteDisabled$.next(clipboard === null)
+    }
+  })
+}
 
 /// The visual as it currently renders: file object with pending edits, or
 /// the session add.
@@ -473,9 +504,7 @@ async function copyVisual(
   const state = ctx.lazyWorkbookRef.current
   const copyable =
     (visual.kind === 'shape' && ADDABLE_SHAPE_TYPES.some((type) => type === visual.shapeType)) ||
-    (visual.kind === 'image' &&
-      (visual.mediaDataUrl !== undefined ||
-        ['image/png', 'image/jpeg', 'image/gif'].includes(visual.mediaType ?? '')))
+    visual.kind === 'image'
   if (!copyable || !state) {
     ctx.setMessage(t('appVisualNoCopy'))
     return false
@@ -485,25 +514,38 @@ async function copyVisual(
     ? { frameWidth: size.width * EMU_PER_PIXEL, frameHeight: size.height * EMU_PER_PIXEL }
     : {}
   let copy: WorkbookVisualObject = { ...visual, ...frame }
-  if (visual.kind === 'image' && visual.mediaDataUrl === undefined) {
-    // File pictures carry no bytes in the model; a cut must hold them
-    // before the original goes, so the fetch completes first.
-    try {
-      const media = await window.desktopApi.readWorkbookMedia({
-        sessionId: state.file.sessionId,
-        visualId: visual.id,
-      })
-      copy = {
-        ...copy,
-        mediaType: media.mediaType,
-        mediaDataUrl: `data:${media.mediaType};base64,${media.base64}`,
+  if (visual.kind === 'image') {
+    let rawUrl = visual.mediaDataUrl
+    let rawType = visual.mediaType
+    if (rawUrl === undefined) {
+      // File pictures carry no bytes in the model; a cut must hold them
+      // before the original goes, so the fetch completes first.
+      try {
+        const media = await window.desktopApi.readWorkbookMedia({
+          sessionId: state.file.sessionId,
+          visualId: visual.id,
+        })
+        rawUrl = (await workbookMediaDataUrl(media)) ?? undefined
+        rawType = media.mediaType
+      } catch {
+        ctx.setMessage(t('appVisualNoCopy'))
+        return false
       }
-    } catch {
+    }
+    if (!rawUrl) {
       ctx.setMessage(t('appVisualNoCopy'))
       return false
     }
+    const pngSafe = await rasterizeDataUrlToPng(rawUrl)
+    const finalUrl = pngSafe ?? rawUrl
+    const finalMime = /^data:([^;,]+)[;,]/i.exec(finalUrl)?.[1]?.toLowerCase() ?? rawType
+    copy = {
+      ...copy,
+      mediaType: finalMime,
+      mediaDataUrl: finalUrl,
+    }
   }
-  clipboard = copy
+  writeStoredVisualClipboard(copy)
   visualPasteDisabled$.next(false)
   return true
 }
@@ -605,7 +647,7 @@ function embeddedImageType(dataUrl: string): 'image/png' | 'image/jpeg' | 'image
 function pasteVisual(ctx: VisualArrangeContext): void {
   const runtime = ctx.univerRef.current
   const state = ctx.lazyWorkbookRef.current
-  const source = clipboard
+  const source = clipboard ?? readStoredVisualClipboard()
   if (!runtime || !state || !source) return
   const workbook = runtime.univerAPI.getActiveWorkbook()
   const worksheet = workbook?.getActiveSheet()

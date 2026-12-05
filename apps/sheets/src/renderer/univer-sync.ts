@@ -8090,11 +8090,17 @@ export function mergeCellImages(
   fileImages: readonly CellImageState[],
   sessionAdds: readonly CellImageAdd[],
   sheetId: string,
+  journalCells?: ReadonlyMap<string, { readonly hasValue: boolean }>,
 ): CellImageState[] {
   const session = sessionAdds.filter((entry) => entry.sheetId === sheetId)
   const taken = new Set(session.map((entry) => `${entry.row}:${entry.column}`))
   return [
-    ...fileImages.filter((image) => !taken.has(`${image.row}:${image.column}`)),
+    ...fileImages.filter((image) => {
+      const key = `${image.row}:${image.column}`
+      if (taken.has(key)) return false
+      if (journalCells?.get(key)?.hasValue) return false
+      return true
+    }),
     ...session.map((entry) => ({
       id: `session-${entry.row}-${entry.column}`,
       row: entry.row,
@@ -8137,6 +8143,7 @@ export function queueSparklineInstall(
       sheetMeta?.cellImages ?? [],
       state.editJournal.cellImageAdds,
       sheetId,
+      state.editJournal.cells.get(sheetId),
     )
     sparklineDisposablesRef.current = [
       ...(sparklines.length === 0 ? [] : installSparklines(runtime, sparklines, sheetId)),

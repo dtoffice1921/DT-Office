@@ -944,7 +944,7 @@ if (winSignMode) {
   }
 }
 
-let pkgPublish = null
+let pkgPublish
 try {
   pkgPublish = JSON.parse(readFileSync(join(__dirname, 'package.json'), 'utf8')).build?.publish ?? null
 } catch {

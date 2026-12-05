@@ -428,6 +428,46 @@ export async function resolveSafeVaultImagePath(
   }
 }
 
+/**
+ * Resolves a local image `src` for DOCX export: first relative to the active
+ * document's directory, then falling back to the vault root (for unsaved notes
+ * or cross-folder vault embeds like `../attachments/pic.png`).
+ */
+export async function resolveSafeExportImagePath(
+  vaultRoot: string,
+  docPath: string | undefined,
+  src: string,
+): Promise<string | null> {
+  if (docPath) {
+    const relativeTarget = await resolveSafeRelativeImagePath(docPath, src)
+    if (relativeTarget) return relativeTarget
+  }
+  const trimmed = src.trim()
+  if (!trimmed || trimmed.includes('\0') || trimmed.includes('?') || trimmed.includes('#')) {
+    return null
+  }
+  if (/^[a-zA-Z]{2,}:/.test(trimmed)) return null
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(trimmed)
+  } catch {
+    return null
+  }
+  const normalized = decoded.replace(/[\\/]/g, sep)
+  const candidates: string[] = []
+  if (isAbsolute(normalized)) {
+    candidates.push(resolve(normalized))
+  } else {
+    if (docPath) candidates.push(resolve(dirname(resolve(docPath)), normalized))
+    candidates.push(resolve(vaultRoot, normalized))
+  }
+  for (const candidate of candidates) {
+    const safe = await resolveSafeVaultImagePath(vaultRoot, candidate)
+    if (safe) return safe
+  }
+  return null
+}
+
 function ownedNameForSource(source: string): string | null {
   const decoded = decodeLocalSource(source)
   if (!decoded) return null

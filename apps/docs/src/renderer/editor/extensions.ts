@@ -704,10 +704,12 @@ export const DocInlineImage = Node.create({
       if (decls.length > 0) ruleAttrs.style = decls.join(';')
       return ['span', ruleAttrs]
     }
+    const dataUrl = String(node.attrs.dataUrl)
     const attrs: Record<string, string> = {
       'data-inline-image': '1',
       class: 'doc-inline-img',
-      src: String(node.attrs.dataUrl),
+      src: dataUrl,
+      ...(dataUrl.startsWith('genoffice-docx-media://') ? { crossOrigin: 'anonymous' } : {}),
       loading: 'lazy',
       decoding: 'async',
     }
@@ -4210,9 +4212,11 @@ export const ImageCopyExtension = Extension.create({
       if (typeof dataUrl !== 'string') return false
       if (!dataUrl.startsWith('data:image/') && !isLazyImage(dataUrl)) return false
       const lazyPart = parseLazyMediaUrl(dataUrl)?.partPath
+      // Electron nativeImage.createFromBuffer() only accepts PNG/JPEG; GIFs and
+      // other formats must transcode through <canvas> to PNG before IPC copy.
       const directlyCopyable = lazyPart
-        ? /\.(?:png|jpe?g|gif)$/i.test(lazyPart)
-        : PERSISTABLE_IMAGE_URL.test(dataUrl)
+        ? /\.(?:png|jpe?g)$/i.test(lazyPart)
+        : /^data:image\/(?:png|jpe?g);base64,/i.test(dataUrl)
       // the save pipeline persists only png/jpeg/gif; display-only formats
       // (bmp/webp/svg/tiff...) are transcoded to PNG from the already-decoded
       // DOM img so the copy stays saveable — undecodable ones keep the
@@ -5561,8 +5565,10 @@ function protectedDomSpec(node: PmNode): DomSpec {
         if (guard) attrs.style = `${attrs.style ? `${attrs.style};` : ''}${guard}`
       }
     }
+    const imgSrc = String(imageDataUrl)
     const imgAttrs: Record<string, string> = {
-      src: String(imageDataUrl),
+      src: imgSrc,
+      ...(imgSrc.startsWith('genoffice-docx-media://') ? { crossOrigin: 'anonymous' } : {}),
       class: 'doc-protected-img',
       loading: 'lazy',
       decoding: 'async',
@@ -6156,24 +6162,31 @@ function wireProtectedInteractionMode(
   }
 
   setEditing(false)
+  const needsGlobalSelectionListeners = Boolean(
+    contentEditor || dom.querySelector(TEXT_SELECTABLE_SELECTOR),
+  )
   dom.addEventListener('mousedown', onMouseDown, true)
-  document.addEventListener('mouseup', onMouseUp, true)
+  if (needsGlobalSelectionListeners) {
+    document.addEventListener('mouseup', onMouseUp, true)
+    document.addEventListener('mousedown', onDocumentMouseDown, true)
+    document.addEventListener('selectionchange', onSelectionChange)
+  }
   dom.addEventListener('dragstart', onDragStart, true)
   dom.addEventListener('dblclick', onDoubleClick, true)
   dom.addEventListener('ai-docs-edit-textbox', onEditTextbox)
-  document.addEventListener('mousedown', onDocumentMouseDown, true)
   dom.addEventListener('keydown', onKeyDown, true)
-  document.addEventListener('selectionchange', onSelectionChange)
   return () => {
     dom.removeEventListener('mousedown', onMouseDown, true)
-    document.removeEventListener('mouseup', onMouseUp, true)
+    if (needsGlobalSelectionListeners) {
+      document.removeEventListener('mouseup', onMouseUp, true)
+      document.removeEventListener('mousedown', onDocumentMouseDown, true)
+      document.removeEventListener('selectionchange', onSelectionChange)
+    }
     dom.removeEventListener('dragstart', onDragStart, true)
     dom.removeEventListener('dblclick', onDoubleClick, true)
     dom.removeEventListener('ai-docs-edit-textbox', onEditTextbox)
-    document.removeEventListener('mousedown', onDocumentMouseDown, true)
     dom.removeEventListener('keydown', onKeyDown, true)
     keyGuardRoot?.removeEventListener('keydown', onViewKeyDown, true)
-    document.removeEventListener('selectionchange', onSelectionChange)
   }
 }
 
@@ -7502,7 +7515,7 @@ function pointOnTextGlyph(x: number, y: number, opts?: { allowFillChars?: boolea
   const tn = range?.startContainer
   // `Node` in this module is TipTap's node class, so use the DOM Text check
   if (!range || !(tn instanceof Text)) return false
-  const ignoreRe = opts?.allowFillChars ? /^[\s\u00A0.\u2026_\u00B7\-]+$/ : /^[\s\u00A0]+$/
+  const ignoreRe = opts?.allowFillChars ? /^[\s\u00A0.\u2026_\u00B7-]+$/ : /^[\s\u00A0]+$/
   const from = Math.max(0, range.startOffset - 1)
   const to = Math.min(tn.length, range.startOffset + 1)
   const probe = document.createRange()

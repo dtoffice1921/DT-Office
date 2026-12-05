@@ -81,8 +81,9 @@ export function PdfThumb({
       // cancel(). Never hand the same canvas to the replacement task sooner.
       await previousRenderSettled
       if (disposed) return
+      let page: Awaited<ReturnType<typeof doc.getPage>> | null = null
       try {
-        const page = await doc.getPage(pageNo)
+        page = await doc.getPage(pageNo)
         if (disposed) return
         const rotation = (page.rotate + rotationDelta) % 360
         const scale = rasterW / page.getViewport({ scale: 1, rotation }).width
@@ -101,6 +102,11 @@ export function PdfThumb({
         if (!disposed) renderedRef.current = null
       } finally {
         renderTask = null
+        try {
+          page?.cleanup?.()
+        } catch {
+          /* older pdf.js without cleanup */
+        }
       }
     })()
     renderSettledRef.current = renderSettled

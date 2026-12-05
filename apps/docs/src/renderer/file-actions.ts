@@ -66,7 +66,10 @@ import { documentTextContext } from './text-layout/document-context'
 import { setNoteNumFmts } from './note-format'
 import type { CompareEntry } from './editor/compare'
 import { blocksToPmDoc, pmDocOptions, pmDocToSavePlan, type PmNode } from './editor/convert'
-import { materializeLazyPastedImages } from './editor/clipboard-roundtrip'
+import {
+  materializeLazyPastedImages,
+  rotateClipboardDocSession,
+} from './editor/clipboard-roundtrip'
 import { TABLE_TRAILING_SKIP, setLazyMediaHashes } from './editor/extensions'
 import { setStaticAsciiResolver } from './editor/protected-render'
 import { FORMAT_MARKS, serializeMarks } from './editor/caret-marks'
@@ -1012,9 +1015,14 @@ export async function buildDocBytes(
  * default folder first (same save-new path as the first manual save); every
  * later tick then covers it like any opened file.
  */
+let lastRecoveredDoc: unknown = null
+let lastRecoveredMeta = ''
+let recoveryInFlight = false
+let recoveryPromise: Promise<void> | null = null
+
 export async function writeRecoveryCopy(ctx: FileActionContext): Promise<void> {
   const { doc, editor } = ctx
-  if (!doc || !editor || ctx.saveInFlightRef.current || !isDocDirty(ctx)) return
+  if (!doc || !editor || ctx.saveInFlightRef.current || recoveryInFlight || !isDocDirty(ctx)) return
   // an edit during a phased open marks the document dirty while the tail is
   // still streaming: a snapshot now would persist a truncated document. The
   // next tick covers it.
@@ -1027,17 +1035,45 @@ export async function writeRecoveryCopy(ctx: FileActionContext): Promise<void> {
     await save(ctx, false, true)
     return
   }
-  try {
-    const bytes = await buildDocBytes(ctx)
-    if (!bytes) return
-    const buffer = bytes.buffer.slice(
-      bytes.byteOffset,
-      bytes.byteOffset + bytes.byteLength,
-    ) as ArrayBuffer
-    await window.desktop.writeRecoveryCopy(doc.filePath, buffer)
-  } catch {
-    /* best-effort */
-  }
+  const metaSig = JSON.stringify([
+    ctx.sectionDirty,
+    ctx.pageColorDirty,
+    ctx.headerDirty,
+    ctx.footerDirty,
+    ctx.hfVariantsDirty,
+    ctx.commentsDirty,
+    ctx.notesDirty,
+    ctx.watermarkDirty,
+    ctx.inksDirty,
+    ctx.sourcesDirty,
+    ctx.trackRevisionsDirty,
+  ])
+  if (lastRecoveredDoc === editor.state.doc && lastRecoveredMeta === metaSig) return
+  recoveryInFlight = true
+  const run = (async () => {
+    try {
+      const generation = docGeneration
+      const snapshotDoc = editor.state.doc
+      const bytes = await buildDocBytes(ctx)
+      if (!bytes || docGeneration !== generation) return
+      const buffer = bytes.buffer.slice(
+        bytes.byteOffset,
+        bytes.byteOffset + bytes.byteLength,
+      ) as ArrayBuffer
+      await window.desktop.writeRecoveryCopy(doc.filePath!, buffer)
+      if (docGeneration === generation) {
+        lastRecoveredDoc = editor.state.doc === snapshotDoc ? snapshotDoc : editor.state.doc
+        lastRecoveredMeta = metaSig
+      }
+    } catch {
+      /* best-effort */
+    } finally {
+      recoveryInFlight = false
+      recoveryPromise = null
+    }
+  })()
+  recoveryPromise = run
+  await run
 }
 
 const runSerializedSave = createSaveSerializer()
@@ -1074,6 +1110,8 @@ let docGeneration = 0
 
 export function noteDocumentSwapped(): void {
   pathlessDocSavedPath = null
+  lastRecoveredDoc = null
+  lastRecoveredMeta = ''
   docGeneration++
 }
 
@@ -1197,6 +1235,7 @@ async function saveOnce(
   newDocName?: string,
   explicitTarget?: ExplicitSaveTarget,
 ): Promise<boolean> {
+  if (recoveryPromise) await recoveryPromise
   const { doc, editor } = ctx
   if (!doc || !editor) return false
   ctx.saveInFlightRef.current = true
@@ -1209,6 +1248,10 @@ async function saveOnce(
     if (docGeneration !== generation) return false
     // flush pending in-place table cell / textbox edits into the PM doc first
     window.dispatchEvent(new Event('ai-docs-commit-tables'))
+    // Materialize lazy pasted images before taking docSnapshot so the
+    // materialization transaction is not misread as a mid-save user edit.
+    await materializeLazyPastedImages(editor)
+    if (docGeneration !== generation) return false
     // identity snapshot: detects edits that arrive while the save is in flight
     const fontSettingsVersion = ctx.fontSettingsVersionRef?.current
     const docSnapshot = editor.state.doc
@@ -1333,6 +1376,11 @@ async function saveOnce(
       return true
     }
     // Reload from saved bytes so docxIndex anchors point at the new file.
+    // Rotate clipboard doc session so prior clipboard items do not reuse
+    // docxIndex or word/media rIds that cleanupDocxOwnedResources removed/renumbered.
+    rotateClipboardDocSession()
+    lastRecoveredDoc = null
+    lastRecoveredMeta = ''
     setLazyMediaHashes(reparsed.extras.lazyMediaHashes)
     setDocFontTable(reparsed.fontTable)
     editor.storage.listNumbering.styles = reparsed.styles

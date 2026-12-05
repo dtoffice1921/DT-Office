@@ -11,6 +11,7 @@ import {
   resolve,
   sep,
 } from 'node:path'
+import { isSafeAttachmentPath } from '@genoffice/electron-utils'
 import { parseArgs, type ParsedArgs } from '@genoffice/cli/args'
 import type { CliRunRequest, CliRunResult, CliStagedFile } from '@genoffice/agent-core'
 import type { CliRunner } from './mcp/cli-runner'
@@ -180,12 +181,13 @@ export interface HomeCliRunRequest extends CliRunRequest {
   sources?: string[]
 }
 
-/** absolute paths of existing regular files; anything else is dropped silently */
+/** absolute paths of existing safe regular files; anything else is dropped silently */
 export function validateSources(raw: unknown): string[] {
   if (!Array.isArray(raw)) return []
   const out: string[] = []
   for (const item of raw) {
     if (typeof item !== 'string' || !isAbsolute(item)) continue
+    if (!isSafeAttachmentPath(item)) continue
     try {
       if (statSync(item).isFile()) out.push(item)
     } catch {

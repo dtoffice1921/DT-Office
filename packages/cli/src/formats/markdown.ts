@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ensureDom } from '../dom'
@@ -70,10 +70,39 @@ export async function markdownToDocx(
   )
 }
 
+const DOCX_MAX_IMAGE_PX = 620
+
+function scaleDocxImageDims(
+  width: number,
+  height: number,
+  maxWidth = DOCX_MAX_IMAGE_PX,
+): { widthPx: number; heightPx: number } {
+  if (width <= maxWidth) return { widthPx: width, heightPx: height }
+  const scale = maxWidth / width
+  return { widthPx: maxWidth, heightPx: Math.max(1, Math.round(height * scale)) }
+}
+
+function decodeDataUrlImage(src: string) {
+  const match = /^data:image\/[^;,]+(?:;charset=[^;,]+)?;base64,([A-Za-z0-9+/=\s]+)$/i.exec(
+    src.trim(),
+  )
+  if (!match?.[1]) return null
+  const bytes = new Uint8Array(Buffer.from(match[1], 'base64'))
+  const size = imageSize(bytes)
+  if (!size) return null
+  return {
+    base64: Buffer.from(bytes).toString('base64'),
+    mime: size.mime,
+    ...scaleDocxImageDims(size.width, size.height),
+  }
+}
+
 async function loadLocalImage(src: string, images?: MarkdownImageSource) {
-  if (!images || !src) return null
+  if (!src) return null
+  if (/^data:/i.test(src)) return decodeDataUrlImage(src)
+  if (!images) return null
   // only real URL schemes are remote; a Windows drive letter (C:\...) is a path
-  if (/^(https?|data|blob):/i.test(src)) return null
+  if (/^(https?|blob):/i.test(src)) return null
   const local = src.startsWith('file:') ? fileURLToPath(src) : src
   const candidates = [local]
   try {
@@ -84,7 +113,7 @@ async function loadLocalImage(src: string, images?: MarkdownImageSource) {
   }
   const path = candidates
     .map((c) => (isAbsolute(c) ? c : resolve(dirname(images.file), c)))
-    .find((c) => existsSync(c))
+    .find((c) => existsSync(c) && statSync(c).isFile())
   if (!path) return null
   assertAllowed(path, images.ctx.env, 'read')
   const bytes = new Uint8Array(readFileSync(path))
@@ -93,8 +122,7 @@ async function loadLocalImage(src: string, images?: MarkdownImageSource) {
   return {
     base64: Buffer.from(bytes).toString('base64'),
     mime: size.mime,
-    widthPx: size.width,
-    heightPx: size.height,
+    ...scaleDocxImageDims(size.width, size.height),
   }
 }
 

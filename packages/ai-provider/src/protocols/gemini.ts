@@ -268,6 +268,7 @@ async function geminiTurn(
     if (status === 503 || status === 404 || status === 429) {
       const nextModel = nextGeminiFallbackModel(config.model)
       if (nextModel) {
+        await response.body?.cancel?.().catch(() => {})
         return geminiTurn(
           { ...config, model: nextModel },
           system,
@@ -282,12 +283,15 @@ async function geminiTurn(
       }
     }
     if (status === 429) {
+      await response.body?.cancel?.().catch(() => {})
       throw new Error('Quá giới hạn số lượng yêu cầu (Rate Limit 429) từ Gemini API. Vui lòng thử lại sau giây lát.')
     }
     if (status === 503) {
+      await response.body?.cancel?.().catch(() => {})
       throw new Error('Mô hình Gemini hiện đang quá tải tạm thời (503 Service Unavailable). Vui lòng thử lại sau giây lát.')
     }
     if (status === 401 || status === 403) {
+      await response.body?.cancel?.().catch(() => {})
       throw new Error('Khóa API không hợp lệ hoặc không có quyền truy cập (Unauthorized 401/403). Vui lòng kiểm tra lại GEMINI_API_KEY trong tệp .env.')
     }
     throw new Error(

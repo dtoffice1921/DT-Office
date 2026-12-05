@@ -177,7 +177,8 @@ function insertAfterSheetData(worksheetXml: string, element: string): string {
   let insertAt = -1
   for (const pattern of [
     /<sheetData\s*\/>|<\/sheetData>/,
-    /<sheetProtection\b[^>]*\/>/,
+    /<sheetCalcPr\b[^>]*\/>|<sheetCalcPr\b[^>]*>[\s\S]*?<\/sheetCalcPr>/,
+    /<sheetProtection\b[^>]*\/>|<sheetProtection\b[^>]*>[\s\S]*?<\/sheetProtection>/,
     /<protectedRanges\b[^>]*\/>|<\/protectedRanges>/,
     /<\/scenarios>/,
   ]) {

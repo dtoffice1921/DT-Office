@@ -1013,7 +1013,7 @@ function injectShapeText(
       const bodyPrAt = shapeXml.search(/<wps:bodyPr[\s/>]/)
       shapeXml =
         bodyPrAt === -1
-          ? shapeXml.replace('</wps:wsp>', `${txbx}<wps:bodyPr anchor="ctr"/></wps:wsp>`)
+          ? shapeXml.replace('</wps:wsp>', () => `${txbx}<wps:bodyPr anchor="ctr"/></wps:wsp>`)
           : shapeXml.slice(0, bodyPrAt) +
             txbx +
             shapeXml
@@ -1293,19 +1293,21 @@ export function patchShapeStyles(
         spPr = replaceFillSlot(head, style.fillHex) + tail
       }
       if (style.borderHex !== undefined) {
+        const borderHex = style.borderHex
         const lnMatch = /<a:ln[\s>][\s\S]*?<\/a:ln>/.exec(spPr)
         if (lnMatch) {
-          spPr = spPr.replace(lnMatch[0], replaceFillSlot(lnMatch[0], style.borderHex))
-        } else if (style.borderHex) {
+          spPr = spPr.replace(lnMatch[0], () => replaceFillSlot(lnMatch[0], borderHex))
+        } else if (borderHex) {
           spPr = spPr.replace(
             '</wps:spPr>',
-            `<a:ln><a:solidFill><a:srgbClr val="${style.borderHex}"/></a:solidFill></a:ln></wps:spPr>`,
+            () =>
+              `<a:ln><a:solidFill><a:srgbClr val="${borderHex}"/></a:solidFill></a:ln></wps:spPr>`,
           )
         }
       }
       if (style.rotDeg !== undefined) spPr = patchShapeRotation(spPr, style.rotDeg)
       if (style.borderWidthPx !== undefined) spPr = patchShapeLineWidth(spPr, style.borderWidthPx)
-      drawingXml = drawingXml.replace(spPrMatch[0], spPr)
+      drawingXml = drawingXml.replace(spPrMatch[0], () => spPr)
     }
     out += paragraphXml.slice(cursor, drawing.start) + drawingXml
     cursor = drawing.end
@@ -2922,7 +2924,7 @@ function resizeDrawingExtents(xml: string, widthPx: number, heightPx: number): s
     tag.replace(/\bcx="\d+"/, `cx="${cx}"`).replace(/\bcy="\d+"/, `cy="${cy}"`)
   let out = xml.replace(/<wp:extent\b[^>]*>/, ext)
   const pic = /<pic:spPr[\s>][\s\S]*?<\/pic:spPr>/.exec(out)
-  if (pic) out = out.replace(pic[0], pic[0].replace(/<a:ext\b[^>]*>/, ext))
+  if (pic) out = out.replace(pic[0], () => pic[0].replace(/<a:ext\b[^>]*>/, ext))
   return out
 }
 

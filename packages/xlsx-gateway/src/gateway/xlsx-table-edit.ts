@@ -195,7 +195,7 @@ async function rewriteTable(
     attributes.delete('totalsRowCount')
     if (edit.totalsRow === false) attributes.set('totalsRowShown', '0')
   }
-  xml = xml.replace(openMatch[0], `<table ${serializeAttributes(attributes)}>`)
+  xml = xml.replace(openMatch[0], () => `<table ${serializeAttributes(attributes)}>`)
 
   const previousArea = parseRef(currentRef)
   xml = rewriteColumns(xml, edit, area, previousArea)
@@ -215,11 +215,11 @@ async function rewriteTable(
   } else if (columnsMoved || edit.headerRow !== undefined) {
     // Criteria index columns from the filter's left edge: a column shift or
     // a re-headed table would point them at the wrong cells, so they drop.
-    xml = xml.replace(filterPattern, `<autoFilter ref="${filterRef}"/>`)
+    xml = xml.replace(filterPattern, () => `<autoFilter ref="${filterRef}"/>`)
   } else {
     xml = xml.replace(
       existingFilter,
-      existingFilter.replace(/(<autoFilter\b[^>]*?\bref=")[^"]*(")/, `$1${filterRef}$2`),
+      () => existingFilter.replace(/(<autoFilter\b[^>]*?\bref=")[^"]*(")/, (_m, p1: string, p2: string) => `${p1}${filterRef}${p2}`),
     )
   }
 
@@ -323,12 +323,12 @@ function rewriteColumns(
       return `<tableColumn id="${nextId}" name="${escaped}"/>`
     }
     return /\bname="/.test(element)
-      ? element.replace(/\bname="[^"]*"/, `name="${escaped}"`)
-      : element.replace(/<tableColumn\b/, `<tableColumn name="${escaped}"`)
+      ? element.replace(/\bname="[^"]*"/, () => `name="${escaped}"`)
+      : element.replace(/<tableColumn\b/, () => `<tableColumn name="${escaped}"`)
   })
   return xml.replace(
     block[0],
-    `<tableColumns count="${columns.length}">${columns.join('')}</tableColumns>`,
+    () => `<tableColumns count="${columns.length}">${columns.join('')}</tableColumns>`,
   )
 }
 
@@ -355,10 +355,10 @@ function rewriteStyleInfo(xml: string, edit: TableEdit): string {
     if (typeof value === 'boolean') attributes.set(attribute, value ? '1' : '0')
   }
   const element = `<tableStyleInfo ${serializeAttributes(attributes)}/>`
-  if (existing) return xml.replace(existing[0], element)
+  if (existing) return xml.replace(existing[0], () => element)
   const extLstAt = xml.search(/<extLst\b/)
   if (extLstAt >= 0) return xml.slice(0, extLstAt) + element + xml.slice(extLstAt)
-  return xml.replace('</table>', `${element}</table>`)
+  return xml.replace('</table>', () => `${element}</table>`)
 }
 
 function parseAttributes(openTag: string): Map<string, string> {

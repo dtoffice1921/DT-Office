@@ -26,6 +26,7 @@
     "./renderer-protocol": "./src/renderer-protocol.ts",
     "./renderer-scheme": "./src/renderer-scheme.ts",
     "./safe-external-url": "./src/safe-external-url.ts",
+    "./safe-attachment-path": "./src/safe-attachment-path.ts",
     "./safe-remote-url": "./src/safe-remote-url.ts"
   },
   "scripts": {

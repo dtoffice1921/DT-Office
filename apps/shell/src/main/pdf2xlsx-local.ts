@@ -8,6 +8,7 @@
 import { readFileSync } from 'node:fs'
 import { convertPdfToXlsx } from '../../../../packages/pdf2docx/src'
 import type { ConvertXlsxResult } from '../../../../packages/pdf2docx/src'
+import { chainPdfium } from '../../../pdf/src/main/wasm-path'
 import { convertWithPasswordRetry, ensurePdfium } from './pdf2docx-local'
 
 export type { ConvertXlsxResult } from '../../../../packages/pdf2docx/src'
@@ -18,13 +19,15 @@ export async function convertPdfFileToXlsxLocal(
   onProgress?: (page: number, total: number) => void,
   password?: string,
 ): Promise<ConvertXlsxResult> {
-  const pdfium = await ensurePdfium()
   const bytes = readFileSync(pdfPath)
   const pdf = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  return convertPdfToXlsx(pdf, {
-    pdfium,
-    ...(onProgress !== undefined ? { onProgress } : {}),
-    ...(password !== undefined ? { password } : {}),
+  return chainPdfium(async () => {
+    const pdfium = await ensurePdfium()
+    return convertPdfToXlsx(pdf, {
+      pdfium,
+      ...(onProgress !== undefined ? { onProgress } : {}),
+      ...(password !== undefined ? { password } : {}),
+    })
   })
 }
 

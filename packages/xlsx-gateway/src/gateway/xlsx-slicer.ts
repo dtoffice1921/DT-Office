@@ -655,7 +655,7 @@ async function ensureControlFrame(
     // frame Excel repairs the drawing ('Repaired Records: Drawing').
     '<xdr:clientData/>' +
     '</xdr:twoCellAnchor>'
-  pkg.write(drawing.path, xml.replace('</xdr:wsDr>', `${frame}</xdr:wsDr>`))
+  pkg.write(drawing.path, xml.replace('</xdr:wsDr>', () => `${frame}</xdr:wsDr>`))
   touchedEntries.add(drawing.path)
 }
 
@@ -1026,7 +1026,7 @@ function addSlicerDefinedName(workbookXml: string, cacheName: string): string {
   const existing = new RegExp(
     `<definedName\\b[^>]*\\bname="${escapeRegExp(escapeAttribute(cacheName))}"[^>]*>[^<]*</definedName>`,
   )
-  if (existing.test(workbookXml)) return workbookXml.replace(existing, element)
+  if (existing.test(workbookXml)) return workbookXml.replace(existing, () => element)
   // A self-closing <definedNames/> (openpyxl and others write it) is opened up
   // in place; appending a second container after </sheets> is a schema
   // violation Excel repairs.

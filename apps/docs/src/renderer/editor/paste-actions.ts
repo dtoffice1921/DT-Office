@@ -43,10 +43,18 @@ export async function readClipboardPayload(): Promise<ClipboardPayload> {
   return payload
 }
 
-function clipboardEvent(html: string | null, text: string): ClipboardEvent {
+function clipboardEvent(
+  html: string | null,
+  text: string,
+  image: Blob | null = null,
+): ClipboardEvent {
   const data = new DataTransfer()
   if (html) data.setData('text/html', html)
   if (text) data.setData('text/plain', text)
+  if (image) {
+    const ext = image.type.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'png'
+    data.items.add(new File([image], `pasted-image.${ext}`, { type: image.type || 'image/png' }))
+  }
   return new ClipboardEvent('paste', { clipboardData: data })
 }
 
@@ -89,6 +97,19 @@ export function pastePayload(
     return true
   }
   if (html) {
+    // Browser "Copy Image" places both a remote <img src="https://..."> HTML
+    // wrapper and a raster Blob on the clipboard. Prefer the Blob when the HTML
+    // carries no substantial text, so Ribbon/Context Paste works like Ctrl+V.
+    if (
+      image &&
+      mode !== 'text' &&
+      /<img\b/i.test(html) &&
+      !/<img\b[^>]*data-dt-clip=/i.test(html) &&
+      !htmlText(html)
+    ) {
+      insertBlobImage(editor, image)
+      return true
+    }
     // Only the document editor installs the transformPasted / handlePaste
     // lanes that consume the mode handshake; text-box and header/footer
     // sub-editors must not arm it (the mode would leak into the next paste)
@@ -97,9 +118,28 @@ export function pastePayload(
       if (mode) forceNextPasteMode(mode)
       if (beginForeignPaste(html)) {
         stashPastePayload({ html, text, mode: mode ?? defaultPasteMode() })
-        editor.view.pasteHTML(html, clipboardEvent(html, text))
+        editor.view.pasteHTML(html, clipboardEvent(html, text, image))
         editor.commands.focus()
         return true
+      }
+    }
+    // Sub-editors without handlePaste cannot decode external https:// <img> tags
+    // when the browser also placed a bitmap on the clipboard: insert the bitmap.
+    if (!consumes && image && mode !== 'text') {
+      try {
+        const body = new window.DOMParser().parseFromString(html, 'text/html').body
+        const imgs = [...body.querySelectorAll('img')]
+        const hasText = (body.textContent ?? '').trim().length > 0
+        if (
+          imgs.length > 0 &&
+          !hasText &&
+          imgs.every((el) => /^https?:\/\//i.test(el.getAttribute('src') ?? ''))
+        ) {
+          insertBlobImage(editor, image)
+          return true
+        }
+      } catch {
+        /* fall through to HTML paste */
       }
     }
     // the default mode only ever applies to HTML from other programs
@@ -109,7 +149,7 @@ export function pastePayload(
     // our own clipboard HTML keeps its exact runs; Keep Text Only still
     // strips them like Word does for an in-document copy
     if (!textOnly) {
-      editor.view.pasteHTML(html, clipboardEvent(html, text))
+      editor.view.pasteHTML(html, clipboardEvent(html, text, image))
       editor.commands.focus()
       return true
     }

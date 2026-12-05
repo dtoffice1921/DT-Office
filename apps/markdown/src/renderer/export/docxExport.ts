@@ -165,23 +165,34 @@ function walkList(
     let firstPara = true
     for (const child of item.content ?? []) {
       if (child.type === 'paragraph') {
-        const runs = runsFromInline(child.content)
         if (item.type === 'taskItem') {
-          runs.unshift({ text: item.attrs?.checked ? '☑ ' : '☐ ' })
-        }
-        if (firstPara && item.type !== 'taskItem') {
-          pushParagraph(ctx, {
-            type: 'listItem',
-            list: { kind, numId, ilvl: Math.min(ilvl, MAX_LIST_LEVEL) },
-            runs,
-            format: base,
-          })
-        } else {
-          // task items and continuation paragraphs indent under the marker
-          pushParagraph(ctx, {
+          const checkbox: JSONContent = {
+            type: 'text',
+            text: item.attrs?.checked ? '☑ ' : '☐ ',
+          }
+          pushTextblock(ctx, [checkbox, ...(child.content ?? [])], (runs) => ({
             type: 'paragraph',
             runs,
             format: mergeFormat(base, { indentLeft: INDENT_STEP * (ilvl + 1) }),
+          }))
+        } else {
+          let usedListMarker = !firstPara
+          pushTextblock(ctx, child.content, (runs) => {
+            if (!usedListMarker) {
+              usedListMarker = true
+              return {
+                type: 'listItem',
+                list: { kind, numId, ilvl: Math.min(ilvl, MAX_LIST_LEVEL) },
+                runs,
+                format: base,
+              }
+            }
+            // continuation paragraphs indent under the marker
+            return {
+              type: 'paragraph',
+              runs,
+              format: mergeFormat(base, { indentLeft: INDENT_STEP * (ilvl + 1) }),
+            }
           })
         }
         firstPara = false

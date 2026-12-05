@@ -11,7 +11,7 @@
  * the whole show.
  */
 import React, { useEffect, useRef, useState } from 'react'
-import type { RenderFill, RenderNode, RenderSlide } from '@genoffice/pptx-render'
+import type { RenderSlide } from '@genoffice/pptx-render'
 import type { AnimationItem, ShapeKey, ShowSyncState, TransitionKind } from '../../shared/ipc'
 import { AnimatedSlideStage, useAnimPlayer } from './AnimatedSlide'
 import { ShowMediaLayer } from './ShowMediaLayer'
@@ -19,59 +19,35 @@ import { useI18n } from '../i18n/locale'
 import { MorphStage } from './MorphStage'
 import { InkLayer, type InkStroke } from './ShowInk'
 import { mergeBroadcastUpdate } from '../../shared/slide-update'
-import { setImageSource } from '../image-loader'
+import { collectRenderSlideImageUrls, createImageLoader } from '../image-loader'
 
 const ANIMATED = ['fade', 'push', 'wipe', 'split', 'circle'] as const
 
-/** dataUrl → HTMLImageElement (picture elements/picture fills/background images, recursing into groups and table cells) */
+/** dataUrl → HTMLImageElement via shared createImageLoader (supports chart/table fills, bullets, and EMF/WMF rasterization) */
 function useSlideImages(slides: RenderSlide[] | null): Map<string, HTMLImageElement> {
   const [images, setImages] = useState<Map<string, HTMLImageElement>>(new Map())
+  const loaderRef = useRef<ReturnType<typeof createImageLoader> | null>(null)
   useEffect(() => {
     if (!slides || slides.length === 0) return
-    const urls = new Set<string>()
-    const addFillUrl = (fill: RenderFill | undefined) => {
-      if (fill && fill.kind === 'image' && fill.dataUrl) urls.add(fill.dataUrl)
-    }
-    const walk = (nodes: readonly RenderNode[]) => {
-      for (const n of nodes) {
-        if (n.type === 'picture' && n.dataUrl) urls.add(n.dataUrl)
-        if ((n.type === 'shape' || n.type === 'text') && n.fill) addFillUrl(n.fill)
-        if (n.type === 'group' && Array.isArray(n.children)) walk(n.children)
-        if (n.type === 'table' && Array.isArray(n.cells)) {
-          for (const c of n.cells) if (c.fill) addFillUrl(c.fill)
-        }
-      }
-    }
-    for (const s of slides) {
-      addFillUrl(s.background)
-      walk(s.nodes)
-    }
-    let cancelled = false
-    const loaded = new Map<string, HTMLImageElement>()
-    let pending = 0
-    const done = () => {
-      if (--pending === 0 && !cancelled && loaded.size > 0) {
+    const urls = collectRenderSlideImageUrls(slides)
+    if (!loaderRef.current) {
+      loaderRef.current = createImageLoader((entries) => {
         setImages((prev) => {
           const m = new Map(prev)
-          for (const [k, v] of loaded) m.set(k, v)
+          for (const [k, v] of entries) m.set(k, v)
           return m
         })
-      }
+      })
     }
-    urls.forEach((u) => {
-      pending++
-      const img = new Image()
-      img.onload = () => {
-        loaded.set(u, img)
-        done()
-      }
-      img.onerror = done
-      setImageSource(img, u)
-    })
-    return () => {
-      cancelled = true
-    }
+    loaderRef.current.load(urls)
   }, [slides])
+  useEffect(
+    () => () => {
+      loaderRef.current?.dispose()
+      loaderRef.current = null
+    },
+    [],
+  )
   return images
 }
 

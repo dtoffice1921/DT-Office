@@ -265,6 +265,18 @@ const SETTINGS_CHILD_ORDER = [
   'listSeparator',
 ] as const
 
+/** Pure POSIX relative path from one OOXML part (e.g. `word/hf/header1.xml`) to another (`word/media/image1.png`). */
+function relativePartTarget(fromPart: string, toPart: string): string {
+  const fromDir = fromPart.split('/').slice(0, -1)
+  const toParts = toPart.split('/')
+  let common = 0
+  while (common < fromDir.length && common < toParts.length - 1 && fromDir[common] === toParts[common]) {
+    common += 1
+  }
+  const ups = Array<string>(fromDir.length - common).fill('..')
+  return [...ups, ...toParts.slice(common)].join('/')
+}
+
 /** an element start tag anywhere in the part, capturing the local name */
 const ELEMENT_LOCAL_NAME = /<(?:[A-Za-z0-9._-]+:)?([A-Za-z0-9._-]+)[\s/>]/g
 
@@ -295,7 +307,7 @@ function insertSettingsChild(xml: string, localName: string, childXml: string): 
   if (close?.index !== undefined) {
     return xml.slice(0, close.index) + childXml + xml.slice(close.index)
   }
-  return xml.replace(/(<([A-Za-z0-9._-]+:)?settings\b[^>]*>)/, `$1${childXml}`)
+  return xml.replace(/(<([A-Za-z0-9._-]+:)?settings\b[^>]*>)/, (open) => `${open}${childXml}`)
 }
 
 /**
@@ -619,7 +631,7 @@ function replaceAbstractNumLevel(
   )
   let body = abs[0]
   const existing = lvlRe.exec(body)?.[0]
-  if (existing) body = body.replace(existing, mergeLevelXml(existing, level, ilvl))
+  if (existing) body = body.replace(existing, () => mergeLevelXml(existing, level, ilvl))
   else {
     const lvlXml = customLevelXml(level, ilvl)
     const later = new RegExp(`<w:lvl [^>]*w:ilvl="(\\d)"`, 'g')
@@ -632,7 +644,7 @@ function replaceAbstractNumLevel(
     }
     body = body.slice(0, insertAt) + lvlXml + body.slice(insertAt)
   }
-  return xml.replace(abs[0], body)
+  return xml.replace(abs[0], () => body)
 }
 
 const IMAGE_EXT: Record<NewImage['mime'], string> = {
@@ -923,7 +935,7 @@ export async function saveDocx(
     mime: NewImage['mime']
     sourcePart?: string
   }): string => {
-    if (image.sourcePart) return image.sourcePart
+    if (image.sourcePart && zip.file(image.sourcePart)) return image.sourcePart
     const contentKey = `${image.mime}:${image.base64}`
     let mediaPath = mediaPathByContent.get(contentKey)
     if (mediaPath === undefined) {
@@ -960,6 +972,7 @@ export async function saveDocx(
     return rId
   }
   const embedImage = (image: NewImage): string => {
+    if (image.sourcePart && !zip.file(image.sourcePart) && !image.base64) return ''
     const rId = embedImageMedia(image)
     // dedup means imageSeq does not advance for repeated bytes — docPr ids need their own counter
     const docPrId = DOCPR_ID_BASE + ++docPrSeq
@@ -1102,7 +1115,7 @@ export async function saveDocx(
     })
     newMedia.push({ path: mediaPath, base64: ink.base64 })
     usedExtensions.add('png')
-    return anchoredInkRunXml(ink, rId, 9000 + inkSeq)
+    return anchoredInkRunXml(ink, rId, DOCPR_ID_BASE + ++docPrSeq)
   }
 
   // ---- header / footer: overwrite the existing default part or create one ----
@@ -1159,7 +1172,7 @@ export async function saveDocx(
     originalXml: string | null,
   ): Promise<string | undefined> => {
     if (watermark === undefined) return undefined
-    const relsPath = partPath.replace(/^word\/([^/]+)$/, 'word/_rels/$1.rels')
+    const relsPath = partPath.replace(/^(.*\/)?([^/]+)$/, '$1_rels/$2.rels')
     const relsFile = zip.file(relsPath)
     let relsXml =
       (await relsFile?.async('string')) ??
@@ -1181,9 +1194,10 @@ export async function saveDocx(
     else {
       const mediaPath = landMedia(watermark.image)
       const rId = nextFreeRelId(relsXml)
+      const target = relativePartTarget(partPath, mediaPath)
       relsXml = relsXml.replace(
         '</Relationships>',
-        `<Relationship Id="${rId}" Type="${IMAGE_REL_TYPE}" Target="${mediaPath.replace(/^word\//, '')}"/></Relationships>`,
+        () => `<Relationship Id="${rId}" Type="${IMAGE_REL_TYPE}" Target="${target}"/></Relationships>`,
       )
       relsChanged = true
       xml = pictureWatermarkParagraphXml(watermark, rId, marginBoxPt)
@@ -1196,7 +1210,7 @@ export async function saveDocx(
   const resolveHfNewPictures = async (partPath: string, xml: string, hf: HeaderFooter) => {
     const pictures = hf.newPictures
     if (!pictures || !xml.includes(NEW_PICTURE_TOKEN_PREFIX)) return xml
-    const relsPath = partPath.replace(/^word\/([^/]+)$/, 'word/_rels/$1.rels')
+    const relsPath = partPath.replace(/^(.*\/)?([^/]+)$/, '$1_rels/$2.rels')
     let relsXml =
       hfRelsOut.get(relsPath) ??
       (await zip.file(relsPath)?.async('string')) ??
@@ -1213,9 +1227,10 @@ export async function saveDocx(
           let rId = rIds.get(token)
           if (rId === undefined) {
             rId = nextFreeRelId(relsXml)
+            const target = relativePartTarget(partPath, landMedia(picture))
             relsXml = relsXml.replace(
               '</Relationships>',
-              `<Relationship Id="${rId}" Type="${IMAGE_REL_TYPE}" Target="${landMedia(picture).replace(/^word\//, '')}"/></Relationships>`,
+              () => `<Relationship Id="${rId}" Type="${IMAGE_REL_TYPE}" Target="${target}"/></Relationships>`,
             )
             rIds.set(token, rId)
           }
@@ -1443,16 +1458,16 @@ export async function saveDocx(
       // Schema order: numPicBullet* precedes abstractNum*
       xml = /<w:abstractNum[\s>]/.test(xml)
         ? xml.replace(/<w:abstractNum[\s>]/, (m) => picXmls.join('') + m)
-        : xml.replace('</w:numbering>', `${picXmls.join('')}</w:numbering>`)
+        : xml.replace('</w:numbering>', () => `${picXmls.join('')}</w:numbering>`)
       numberingRelsOut = { path: relsPath, xml: relsXml, isNew: !relsFile }
     }
     // Schema order: abstractNum* comes before num* — insert new abstracts before the first w:num
     if (absXmls.length > 0) {
       xml = /<w:num[\s>]/.test(xml)
         ? xml.replace(/<w:num[\s>]/, (m) => absXmls.join('') + m)
-        : xml.replace('</w:numbering>', `${absXmls.join('')}</w:numbering>`)
+        : xml.replace('</w:numbering>', () => `${absXmls.join('')}</w:numbering>`)
     }
-    xml = xml.replace('</w:numbering>', `${numXmls.join('')}</w:numbering>`)
+    xml = xml.replace('</w:numbering>', () => `${numXmls.join('')}</w:numbering>`)
     numberingXmlOut = xml
   }
 
@@ -1538,7 +1553,7 @@ export async function saveDocx(
       const relsXml: string | null = relsFile ? await relsFile.async('string') : null
       if (!relsXml) commentsRelsIsNew = true
       let relSeq = 0
-      for (const m of (relsXml ?? '').matchAll(/Id="rId(\d+)"/g)) {
+      for (const m of (relsXml ?? '').matchAll(/\bId=["']rId(\d+)["']/g)) {
         relSeq = Math.max(relSeq, parseInt(m[1]!, 10))
       }
       const added: string[] = []
@@ -1562,7 +1577,7 @@ export async function saveDocx(
       commentsRelsXml = (
         relsXml ??
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>'
-      ).replace('</Relationships>', `${added.join('')}</Relationships>`)
+      ).replace('</Relationships>', () => `${added.join('')}</Relationships>`)
     }
     commentsXml = buildCommentsXml(
       withParaIds,
@@ -2142,7 +2157,7 @@ export async function saveDocx(
           `<Relationship Id="${escapeXmlAttr(r.rId)}" Type="${r.type}" Target="${escapeXmlAttr(r.target)}"${r.external ? ' TargetMode="External"' : ''}/>`,
       )
       .join('')
-    relsXml = relsXml.replace('</Relationships>', `${inserts}</Relationships>`)
+    relsXml = relsXml.replace('</Relationships>', () => `${inserts}</Relationships>`)
     relsChanged = true
   }
 
@@ -2167,26 +2182,29 @@ export async function saveDocx(
     if (file) {
       contentTypesXml = await file.async('string')
       const addOverride = (partName: string, contentType: string) => {
-        if (!contentTypesXml!.includes(`PartName="${partName}"`)) {
+        const partRe = new RegExp(`\\bPartName=["']${partName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']`, 'i')
+        if (!partRe.test(contentTypesXml!)) {
           contentTypesXml = contentTypesXml!.replace(
             '</Types>',
-            `<Override PartName="${partName}" ContentType="${contentType}"/></Types>`,
+            () => `<Override PartName="${partName}" ContentType="${contentType}"/></Types>`,
           )
         }
       }
       for (const ext of usedExtensions) {
-        if (!new RegExp(`Extension="${ext}"`).test(contentTypesXml)) {
+        const extRe = new RegExp(`\\bExtension=["']${ext.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']`, 'i')
+        if (!extRe.test(contentTypesXml)) {
           const mime = ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : 'image/jpeg'
           contentTypesXml = contentTypesXml.replace(
             '</Types>',
-            `<Default Extension="${ext}" ContentType="${mime}"/></Types>`,
+            () => `<Default Extension="${ext}" ContentType="${mime}"/></Types>`,
           )
         }
       }
       for (const override of hfOverrides) {
-        const partName = /PartName="([^"]+)"/.exec(override)?.[1] ?? ''
-        if (!contentTypesXml.includes(`PartName="${partName}"`)) {
-          contentTypesXml = contentTypesXml.replace('</Types>', `${override}</Types>`)
+        const partName = /PartName=["']([^"']+)["']/.exec(override)?.[1] ?? ''
+        const partRe = new RegExp(`\\bPartName=["']${partName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']`, 'i')
+        if (!partRe.test(contentTypesXml)) {
+          contentTypesXml = contentTypesXml.replace('</Types>', () => `${override}</Types>`)
         }
       }
       if (commentsIsNew) {
@@ -2244,6 +2262,27 @@ export async function saveDocx(
     if (tag) part.xml = ensureRootXmlNamespaces(part.xml, tag)
   }
 
+  const seenDocPrIds = new Set<string>()
+  let nextUniqueDocPr = Math.max(
+    DOCPR_ID_BASE + docPrSeq + 1,
+    maxDocPrId(newDocumentXml) + 1,
+    ...hfParts.map((p) => maxDocPrId(p.xml) + 1),
+  )
+  const dedupeDocPrIds = (xml: string): string =>
+    xml.replace(
+      /(<wp:docPr\b[^>]*?\bid=["'])(\d+)(["'])/g,
+      (whole, pre: string, id: string, post: string) => {
+        if (!seenDocPrIds.has(id)) {
+          seenDocPrIds.add(id)
+          return whole
+        }
+        let fresh = String(nextUniqueDocPr++)
+        while (seenDocPrIds.has(fresh)) fresh = String(nextUniqueDocPr++)
+        seenDocPrIds.add(fresh)
+        return `${pre}${fresh}${post}`
+      },
+    )
+
   const out = new JSZip()
   for (const [name, entry] of Object.entries(zip.files)) {
     // source folder entries are not copied over: Word does not write them and
@@ -2253,9 +2292,10 @@ export async function saveDocx(
     if (entry.dir) continue
     const hfPart = hfParts.find((p) => p.path === name)
     if (name === docPath) {
-      out.file(name, newDocumentXml, { date: entry.date })
+      // Ensure every <wp:docPr id="..."/> across document.xml and headers/footers is unique.
+      out.file(name, dedupeDocPrIds(newDocumentXml), { date: entry.date })
     } else if (hfPart) {
-      out.file(name, hfPart.xml, { date: entry.date })
+      out.file(name, dedupeDocPrIds(hfPart.xml), { date: entry.date })
     } else if (hfRelsOut.has(name)) {
       out.file(name, hfRelsOut.get(name)!, { date: entry.date })
     } else if (name === relsPath && relsChanged && relsXml) {
@@ -2300,7 +2340,7 @@ export async function saveDocx(
     out.file(media.path, media.base64, { base64: true })
   }
   for (const part of hfParts) {
-    if (!zip.file(part.path)) out.file(part.path, part.xml)
+    if (!zip.file(part.path)) out.file(part.path, dedupeDocPrIds(part.xml))
   }
   for (const [path, xml] of hfRelsOut) {
     if (!zip.file(path)) out.file(path, xml)
@@ -2495,6 +2535,7 @@ const IGNORABLE_ROOT_PREFIXES = new Set([
   'w16cex',
   'w16se',
   'w16sdtdh',
+  'w16du',
   REDACT_PREFIX,
 ])
 
@@ -3005,7 +3046,7 @@ function buildCommentsXml(
       // commentsExtended link key on the final w:p
       const run = imageRuns?.get(c.id) ?? keptImageRuns?.get(c.id)
       if (run && paras.length > 0) {
-        paras[paras.length - 1] = paras[paras.length - 1]!.replace(/<\/w:p>$/, `${run}</w:p>`)
+        paras[paras.length - 1] = paras[paras.length - 1]!.replace(/<\/w:p>$/, () => `${run}</w:p>`)
       }
       return `<w:comment ${attrs}>${paras.join('')}</w:comment>`
     })
@@ -3461,6 +3502,23 @@ function nextBookmarkIdAllocator(documentXml: string): (name: string) => number 
  * drops the paragraph, reject keeps it. An existing record of the same kind
  * is left alone.
  */
+function findMatchingPPrClose(xml: string, openStart: number): number {
+  const tagRe = /<\/?w:pPr(?:\s[^>]*)?\/?>/g
+  tagRe.lastIndex = openStart
+  let depth = 0
+  let m: RegExpExecArray | null
+  while ((m = tagRe.exec(xml))) {
+    const tag = m[0]
+    if (tag.startsWith('</')) {
+      depth--
+      if (depth === 0) return m.index
+    } else if (!tag.endsWith('/>')) {
+      depth++
+    }
+  }
+  return -1
+}
+
 function markParagraphRevision(paragraphXml: string, kind: 'ins' | 'del', attrs: string): string {
   const record = `<w:${kind}${attrs}/>`
   const selfClosedMatch = /^<w:p(?:\s[^>]*)?\/>/.exec(paragraphXml)
@@ -3471,18 +3529,34 @@ function markParagraphRevision(paragraphXml: string, kind: 'ins' | 'del', attrs:
   const rest = selfClosed
     ? `</w:p>${paragraphXml.slice(selfClosedMatch[0].length)}`
     : paragraphXml.slice(open.length)
-  const pPrAt = rest.search(/<w:pPr(?:\s|>)/)
-  if (pPrAt !== -1) {
-    // already marked: a redline saved again must not grow a second record
-    const marked = new RegExp(`<w:rPr[\\s>]((?:(?!</w:rPr>)[\\s\\S])*)<w:${kind}[\\s/]`).test(rest)
-    if (marked) return paragraphXml
-  }
-  if (pPrAt === -1) {
+  const pPrMatch = /<w:pPr(?:\s[^>]*\/?>|>|\/>)/.exec(rest)
+  if (!pPrMatch) {
     return `${open}<w:pPr><w:rPr>${record}</w:rPr></w:pPr>${rest}`
   }
-  const rPrAt = rest.search(/<w:rPr(?:\s|>|\/>)/)
-  const pPrCloseAt = rest.indexOf('</w:pPr>', pPrAt)
-  if (rPrAt !== -1 && rPrAt > pPrAt && (pPrCloseAt === -1 || rPrAt < pPrCloseAt)) {
+  const pPrAt = pPrMatch.index
+  // Self-closing <w:pPr/> must be expanded rather than duplicated.
+  if (pPrMatch[0].endsWith('/>')) {
+    const pPrOpen = `${pPrMatch[0].slice(0, -2)}>`
+    return (
+      open +
+      rest.slice(0, pPrAt) +
+      `${pPrOpen}<w:rPr>${record}</w:rPr></w:pPr>` +
+      rest.slice(pPrAt + pPrMatch[0].length)
+    )
+  }
+  const pPrCloseAt = findMatchingPPrClose(rest, pPrAt)
+  const changeAt = rest.indexOf('<w:pPrChange', pPrAt)
+  // Scope rPr search to the paragraph's own pPr (before any nested pPrChange).
+  const ownPPrEnd =
+    changeAt !== -1 && (pPrCloseAt === -1 || changeAt < pPrCloseAt) ? changeAt : pPrCloseAt
+  const ownSlice = ownPPrEnd !== -1 ? rest.slice(pPrAt, ownPPrEnd) : rest.slice(pPrAt)
+  const marked = new RegExp(`<w:rPr[\\s>]((?:(?!</w:rPr>)[\\s\\S])*)<w:${kind}[\\s/]`).test(
+    ownSlice,
+  )
+  if (marked) return paragraphXml
+  const rPrLocalAt = ownSlice.search(/<w:rPr(?:\s|>|\/>)/)
+  if (rPrLocalAt !== -1) {
+    const rPrAt = pPrAt + rPrLocalAt
     // CT_ParaRPr order: w:ins/w:del come first
     const rPrSelf = /^<w:rPr(?:\s[^>]*)?\/>/.exec(rest.slice(rPrAt))
     if (rPrSelf) {
@@ -3499,10 +3573,8 @@ function markParagraphRevision(paragraphXml: string, kind: 'ins' | 'del', attrs:
   }
   // no rPr yet: it goes before a pPrChange if one is there (CT_PPr order),
   // else right before the pPr closes
-  const changeAt = rest.indexOf('<w:pPrChange', pPrAt)
-  const at = changeAt !== -1 && (pPrCloseAt === -1 || changeAt < pPrCloseAt) ? changeAt : pPrCloseAt
-  if (at === -1) return `${open}<w:pPr><w:rPr>${record}</w:rPr></w:pPr>${rest}`
-  return open + rest.slice(0, at) + `<w:rPr>${record}</w:rPr>` + rest.slice(at)
+  if (ownPPrEnd === -1) return `${open}<w:pPr><w:rPr>${record}</w:rPr></w:pPr>${rest}`
+  return open + rest.slice(0, ownPPrEnd) + `<w:rPr>${record}</w:rPr>` + rest.slice(ownPPrEnd)
 }
 
 /**

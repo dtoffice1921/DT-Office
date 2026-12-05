@@ -2,7 +2,10 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { resolveSafeVaultImagePath } from '../src/main/asset-lifecycle'
+import {
+  resolveSafeExportImagePath,
+  resolveSafeVaultImagePath,
+} from '../src/main/asset-lifecycle'
 
 /** symlinkSync needs privilege on Windows (developer mode); a machine without it skips those cases */
 const canSymlink = (() => {
@@ -91,4 +94,19 @@ describe('resolveSafeVaultImagePath (md-asset serve gate widened to the vault ro
       expect(served).toBeTruthy()
     },
   )
+
+  it('resolveSafeExportImagePath resolves cross-folder and unsaved vault embeds while rejecting traversal', async () => {
+    const root = vault('export-vault')
+    const outside = vault('export-outside')
+    mkdirSync(join(root, 'attachments'))
+    mkdirSync(join(root, 'notes'))
+    const docPath = join(root, 'notes', 'sub.md')
+    writeFileSync(docPath, 'text')
+    writeFileSync(join(root, 'attachments', 'pic.png'), 'png')
+    writeFileSync(join(outside, 'secret.png'), 'png')
+
+    expect(await resolveSafeExportImagePath(root, docPath, '../attachments/pic.png')).toBeTruthy()
+    expect(await resolveSafeExportImagePath(root, undefined, 'attachments/pic.png')).toBeTruthy()
+    expect(await resolveSafeExportImagePath(root, docPath, '../../export-outside/secret.png')).toBeNull()
+  })
 })

@@ -49,12 +49,18 @@ export function loadEnv(force = false): void {
 
     const home = os.homedir()
     const cwd = typeof process.cwd === 'function' ? process.cwd() : ''
+    const appDataBase =
+      process.platform === 'win32'
+        ? process.env.APPDATA || path.join(home, 'AppData', 'Roaming')
+        : process.platform === 'linux'
+          ? process.env.XDG_CONFIG_HOME || path.join(home, '.config')
+          : path.join(home, 'Library', 'Application Support')
 
     // 1. Prioritize DT Office Settings (ai-settings.json)
     for (const p of [
-      path.join(home, 'Library', 'Application Support', 'DT Office', 'ai-settings.json'),
-      path.join(home, 'Library', 'Application Support', 'GenOffice', 'ai-settings.json'),
-      path.join(home, 'Library', 'Application Support', 'GenOffice-Dev', 'ai-settings.json'),
+      path.join(appDataBase, 'DT Office', 'ai-settings.json'),
+      path.join(appDataBase, 'GenOffice', 'ai-settings.json'),
+      path.join(appDataBase, 'GenOffice-Dev', 'ai-settings.json'),
     ]) {
       if (fs.existsSync(p)) {
         try {
@@ -74,12 +80,12 @@ export function loadEnv(force = false): void {
     // 2. Fallback to .env files (parsed natively, zero dependency on dotenv)
     const possiblePaths = [
       path.resolve(cwd, '.env'),
-      path.join(home, 'GenOffice', 'genoffice-main', '.env'),
-      path.join(home, 'GenOffice', '.env'),
+      path.join(home, 'DT Office', 'DToffice-main', '.env'),
+      path.join(home, 'DT Office', '.env'),
       path.join(home, '.env'),
-      path.join(home, 'Library', 'Application Support', 'DT Office', '.env'),
-      path.join(home, 'Library', 'Application Support', 'GenOffice', '.env'),
-      path.join(home, 'Library', 'Application Support', 'GenOffice-Dev', '.env'),
+      path.join(appDataBase, 'DT Office', '.env'),
+      path.join(appDataBase, 'GenOffice', '.env'),
+      path.join(appDataBase, 'GenOffice-Dev', '.env'),
       path.resolve(cwd, '..', '.env'),
     ]
     if (typeof __dirname !== 'undefined') {
@@ -217,6 +223,7 @@ export async function generateStreamingContent(options: GeminiStreamOptions): Pr
     onComplete,
   } = options
 
+  let hasEmittedChunk = false
   try {
     const key = getGeminiApiKey(apiKey)
     if (!key) {
@@ -241,7 +248,10 @@ export async function generateStreamingContent(options: GeminiStreamOptions): Pr
       throw new Error('Yêu cầu đã bị hủy')
     }
 
-    const result = await model.generateContentStream(fullPrompt)
+    const result = await model.generateContentStream(
+      fullPrompt,
+      signal ? { signal } : undefined,
+    )
 
     for await (const chunk of result.stream) {
       if (signal?.aborted) {
@@ -249,6 +259,7 @@ export async function generateStreamingContent(options: GeminiStreamOptions): Pr
       }
       const text = chunk.text()
       if (text) {
+        hasEmittedChunk = true
         onChunk(text)
       }
     }
@@ -257,15 +268,17 @@ export async function generateStreamingContent(options: GeminiStreamOptions): Pr
   } catch (rawError) {
     const rawMsg = String(rawError)
     const isRetryable =
-      rawMsg.includes('503') ||
-      rawMsg.includes('404') ||
-      rawMsg.includes('429') ||
-      rawMsg.includes('quota') ||
-      rawMsg.includes('RESOURCE_EXHAUSTED') ||
-      rawMsg.includes('overloaded') ||
-      rawMsg.includes('no longer available') ||
-      rawMsg.includes('not found') ||
-      rawMsg.includes('Service Unavailable')
+      !hasEmittedChunk &&
+      !signal?.aborted &&
+      (rawMsg.includes('503') ||
+        rawMsg.includes('404') ||
+        rawMsg.includes('429') ||
+        rawMsg.includes('quota') ||
+        rawMsg.includes('RESOURCE_EXHAUSTED') ||
+        rawMsg.includes('overloaded') ||
+        rawMsg.includes('no longer available') ||
+        rawMsg.includes('not found') ||
+        rawMsg.includes('Service Unavailable'))
     const nextModel = isRetryable ? nextServiceFallbackModel(modelName) : null
     if (nextModel) {
       return generateStreamingContent({ ...options, modelName: nextModel })

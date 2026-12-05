@@ -1,13 +1,17 @@
+import { createHash, generateKeyPairSync, sign as cryptoSign } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 // @ts-expect-error -- plain ESM release verification helper
 import {
   EXPECTED_APP_MODULES,
   findMacAppBundles,
+  findWinUnpackedDirs,
   verifyMacAppBundle,
+  verifyWinUnpacked,
 } from '../../../scripts/release-verify.mjs'
+import { UPDATE_MANIFEST_DOMAIN_V1 } from '../src/shared/update-signing'
 
 const tempDirs: string[] = []
 
@@ -24,6 +28,7 @@ function makeFakeMacApp(opts?: { withMainModule?: string; omitRendererIndexFor?:
   const resources = join(appPath, 'Contents', 'Resources')
   mkdirSync(join(resources, 'native'), { recursive: true })
   writeFileSync(join(resources, 'native', 'xlsx-sidecar'), 'macho-placeholder')
+  writeFileSync(join(resources, 'app.asar'), 'asar-placeholder')
 
   for (const mod of EXPECTED_APP_MODULES) {
     const preloadDir = join(resources, 'modules', mod, 'preload')
@@ -119,5 +124,158 @@ describe('scripts/release-verify.mjs', () => {
         }) as never,
       }),
     ).toThrow(/codesign --verify --deep --strict failed/i)
+  })
+})
+
+function makeFakeWinRelease(opts?: {
+  omitSidecar?: boolean
+  omitAsar?: boolean
+  omitExe?: boolean
+  omitSig?: boolean
+  withMainModule?: string
+  tamperSig?: boolean
+}) {
+  const root = mkdtempSync(join(tmpdir(), 'release-verify-win-'))
+  tempDirs.push(root)
+  const winUnpackedDir = join(root, 'win-unpacked')
+  const resources = join(winUnpackedDir, 'resources')
+  mkdirSync(join(resources, 'native'), { recursive: true })
+  if (!opts?.omitSidecar) {
+    writeFileSync(join(resources, 'native', 'xlsx-sidecar.exe'), 'pe-placeholder')
+  }
+  if (!opts?.omitAsar) {
+    writeFileSync(join(resources, 'app.asar'), 'asar-placeholder')
+  }
+  for (const mod of EXPECTED_APP_MODULES) {
+    const preloadDir = join(resources, 'modules', mod, 'preload')
+    const rendererDir = join(resources, 'modules', mod, 'renderer')
+    mkdirSync(preloadDir, { recursive: true })
+    mkdirSync(rendererDir, { recursive: true })
+    writeFileSync(join(preloadDir, 'index.js'), '// preload')
+    writeFileSync(join(rendererDir, 'index.html'), '<html></html>')
+    if (opts?.withMainModule === mod) {
+      const mainDir = join(resources, 'modules', mod, 'main')
+      mkdirSync(mainDir, { recursive: true })
+      writeFileSync(join(mainDir, 'index.js'), '// redundant main')
+    }
+  }
+
+  const exeBytes = Buffer.from('fake-nsis-installer-payload')
+  const installerExePath = join(root, 'DT Office Setup 1.0.8.exe')
+  if (!opts?.omitExe) {
+    writeFileSync(installerExePath, exeBytes)
+  }
+
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519', {
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  })
+  const sigPath = `${installerExePath}.sig`
+  if (!opts?.omitSig) {
+    const sha512 = createHash('sha512').update(exeBytes).digest('base64')
+    const file = basename(installerExePath)
+    const canonical = [
+      UPDATE_MANIFEST_DOMAIN_V1,
+      'win32',
+      '1.0.8',
+      file,
+      String(exeBytes.length),
+      sha512,
+    ].join('\n')
+    const signature = cryptoSign(null, Buffer.from(canonical, 'utf8'), privateKey).toString(
+      'base64',
+    )
+    const manifest = {
+      v: 1,
+      platform: 'win32',
+      version: '1.0.8',
+      file,
+      size: exeBytes.length,
+      sha512,
+      signature: opts?.tamperSig ? 'AAAA' : signature,
+    }
+    writeFileSync(sigPath, JSON.stringify(manifest))
+  }
+
+  return { root, winUnpackedDir, installerExePath, sigPath, publicKey }
+}
+
+describe('scripts/release-verify.mjs (verifyWinUnpacked)', () => {
+  it('passes for complete win-unpacked + .exe + valid signed .exe.sig verified with verifySignedUpdateArtifact', async () => {
+    const { root, winUnpackedDir, installerExePath, sigPath, publicKey } = makeFakeWinRelease()
+    const res = await verifyWinUnpacked({
+      winUnpackedDir,
+      installerExePath,
+      sigPath,
+      expectedVersion: '1.0.8',
+      currentVersion: '1.0.7',
+      publicKeys: [publicKey],
+      requireSigVerification: true,
+    })
+    expect(res.modules).toEqual(expect.arrayContaining([...EXPECTED_APP_MODULES]))
+    expect(res.manifest?.version).toBe('1.0.8')
+    expect(findWinUnpackedDirs(root)).toEqual([winUnpackedDir])
+  })
+
+  it('fails on missing xlsx-sidecar.exe, app.asar, modules/*/main, missing .exe, missing .sig, or invalid .sig', async () => {
+    const noSidecar = makeFakeWinRelease({ omitSidecar: true })
+    await expect(
+      verifyWinUnpacked({
+        winUnpackedDir: noSidecar.winUnpackedDir,
+        installerExePath: noSidecar.installerExePath,
+        expectedVersion: '1.0.8',
+        publicKeys: [noSidecar.publicKey],
+      }),
+    ).rejects.toThrow(/xlsx-sidecar\.exe missing/i)
+
+    const noAsar = makeFakeWinRelease({ omitAsar: true })
+    await expect(
+      verifyWinUnpacked({
+        winUnpackedDir: noAsar.winUnpackedDir,
+        installerExePath: noAsar.installerExePath,
+        expectedVersion: '1.0.8',
+        publicKeys: [noAsar.publicKey],
+      }),
+    ).rejects.toThrow(/app\.asar missing/i)
+
+    const withMain = makeFakeWinRelease({ withMainModule: 'sheets' })
+    await expect(
+      verifyWinUnpacked({
+        winUnpackedDir: withMain.winUnpackedDir,
+        installerExePath: withMain.installerExePath,
+        expectedVersion: '1.0.8',
+        publicKeys: [withMain.publicKey],
+      }),
+    ).rejects.toThrow(/Unexpected entries inside.*modules\/sheets: \[main\]/i)
+
+    const noExe = makeFakeWinRelease({ omitExe: true })
+    await expect(
+      verifyWinUnpacked({
+        winUnpackedDir: noExe.winUnpackedDir,
+        installerExePath: noExe.installerExePath,
+        expectedVersion: '1.0.8',
+        publicKeys: [noExe.publicKey],
+      }),
+    ).rejects.toThrow(/Windows installer \.exe missing/i)
+
+    const noSig = makeFakeWinRelease({ omitSig: true })
+    await expect(
+      verifyWinUnpacked({
+        winUnpackedDir: noSig.winUnpackedDir,
+        installerExePath: noSig.installerExePath,
+        expectedVersion: '1.0.8',
+        publicKeys: [noSig.publicKey],
+      }),
+    ).rejects.toThrow(/Detached Windows \.exe\.sig manifest missing/i)
+
+    const badSig = makeFakeWinRelease({ tamperSig: true })
+    await expect(
+      verifyWinUnpacked({
+        winUnpackedDir: badSig.winUnpackedDir,
+        installerExePath: badSig.installerExePath,
+        expectedVersion: '1.0.8',
+        publicKeys: [badSig.publicKey],
+      }),
+    ).rejects.toThrow(/verification failed/i)
   })
 })

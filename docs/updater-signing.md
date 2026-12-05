@@ -125,3 +125,20 @@ Hiện tại bản Windows chưa dùng `scripts/win-sign.cjs` và **không** c�
 1. Mua chứng chỉ Authenticode OV/EV hoặc thiết lập **Microsoft Trusted Signing** (`azureSignOptions`) / DigiCert KeyLocker (`CSC_LINK` hoặc `signtoolOptions`).
 2. Ký **toàn bộ** PE binaries trước/trong đóng gói: cả helper binaries trong `extraResources` (`xlsx-sidecar.exe`, `win-ocr.exe` — Smart App Control / WDAC có thể chặn tiến trình con chưa ký) lẫn `DT Office.exe`, NSIS uninstaller và bộ cài NSIS Setup `.exe`.
 3. **Chỉ sau khi có chứng chỉ Authenticode thật**, cấu hình `win.publisherName` khớp chính xác `CN` trên chứng chỉ để `electron-builder` ghi `publisherName` vào `app-update.yml` và kích hoạt xác thực Authenticode gốc của `NsisUpdater` song song với lớp Ed25519 trong `updater.ts`.
+
+---
+
+## 7. Opt-in Compression & DMG Format Benchmarks (Phase 5.2)
+
+By default, [`apps/shell/electron-builder.cjs`](../apps/shell/electron-builder.cjs) leaves `compression` (`"normal"`) and `dmg.format` (`"UDZO"`) unchanged for fast contributor builds and broad compatibility (`"LSMinimumSystemVersion" = "12.0"` in Electron `43.8.3` comfortably supports `"ULFO"` which targets macOS `10.11+`; `"ULMO"` is not supported by `electron-builder` `app-builder-lib` schema).
+
+To measure installer size differences locally before switching defaults:
+
+```bash
+# Baseline (default normal / UDZO)
+npm run dist:mac && npm run dist:win
+
+# Maximum archive compression + LZFSE DMG (macOS 10.11+)
+GENOFFICE_BUILD_COMPRESSION=maximum GENOFFICE_DMG_FORMAT=ULFO npm run dist:mac
+GENOFFICE_BUILD_COMPRESSION=maximum npm run dist:win
+```

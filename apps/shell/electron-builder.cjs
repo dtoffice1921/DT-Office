@@ -573,6 +573,45 @@ const FILE_ASSOCIATIONS = [
   },
 ]
 
+// Chromium .pak (hyphenated) and macOS .lproj (underscore regional) locales covering all
+// 22 UI languages in packages/i18n (`LANGS`) while always retaining `en-US` (`en.lproj`).
+const ELECTRON_LANGUAGES = [
+  'en-US',
+  'en-GB',
+  'en_GB',
+  'zh-CN',
+  'zh_CN',
+  'zh-TW',
+  'zh_TW',
+  'pt-BR',
+  'pt_BR',
+  'pt-PT',
+  'pt_PT',
+  'es',
+  'es-419',
+  'es_419',
+  'ja',
+  'ko',
+  'fr',
+  'de',
+  'th',
+  'id',
+  'ru',
+  'ar',
+  'it',
+  'pl',
+  'cs',
+  'nl',
+  'ms',
+  'he',
+  'hi',
+  'vi',
+  'tr',
+]
+
+const VALID_BUILD_COMPRESSIONS = ['store', 'normal', 'maximum']
+const VALID_DMG_FORMATS = ['UDRW', 'UDRO', 'UDCO', 'UDZO', 'UDBZ', 'ULFO']
+
 const config = {
   appId: 'com.genoffice.app',
   productName: 'DT Office',
@@ -581,10 +620,21 @@ const config = {
   // never leave a stale hard-coded pin behind (packaging would silently ship
   // the old runtime).
   electronVersion: require('electron/package.json').version,
+  electronLanguages: ELECTRON_LANGUAGES,
   directories: {
     output: process.env.BUILD_DIR || 'release',
   },
-  files: ['out/**'],
+  // Exclude source maps and non-license markdown strictly from updater runtime
+  // packages inside app.asar while always preserving LICENSE/LICENCE/NOTICE files.
+  files: [
+    'out/**',
+    '!**/node_modules/electron-updater/**/*.map',
+    '!**/node_modules/builder-util-runtime/**/*.map',
+    '!**/node_modules/electron-updater/**/*.md',
+    '!**/node_modules/builder-util-runtime/**/*.md',
+    '**/node_modules/electron-updater/{LICENSE,LICENCE,NOTICE}*',
+    '**/node_modules/builder-util-runtime/{LICENSE,LICENCE,NOTICE}*',
+  ],
   extraResources: [
     {
       from: 'build/dt-office.png',
@@ -998,5 +1048,25 @@ if (ga4MeasurementId && ga4ApiSecret) {
 }
 if (fontCdnUrl) extraMetadata.genofficeFontCdn = { baseUrl: fontCdnUrl }
 if (Object.keys(extraMetadata).length) config.extraMetadata = extraMetadata
+
+const requestedCompression = process.env.GENOFFICE_BUILD_COMPRESSION?.trim()
+if (requestedCompression) {
+  if (!VALID_BUILD_COMPRESSIONS.includes(requestedCompression)) {
+    throw new Error(
+      `Invalid GENOFFICE_BUILD_COMPRESSION="${requestedCompression}" (expected one of: ${VALID_BUILD_COMPRESSIONS.join(', ')})`,
+    )
+  }
+  config.compression = requestedCompression
+}
+
+const requestedDmgFormat = process.env.GENOFFICE_DMG_FORMAT?.trim()
+if (requestedDmgFormat) {
+  if (!VALID_DMG_FORMATS.includes(requestedDmgFormat)) {
+    throw new Error(
+      `Invalid GENOFFICE_DMG_FORMAT="${requestedDmgFormat}" (app-builder-lib schema supports: ${VALID_DMG_FORMATS.join(', ')}; ULMO is not supported by electron-builder)`,
+    )
+  }
+  config.dmg.format = requestedDmgFormat
+}
 
 module.exports = config

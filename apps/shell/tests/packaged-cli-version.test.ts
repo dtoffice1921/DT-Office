@@ -60,6 +60,10 @@ function loadConfig(opts: {
     }) => Promise<void>
     extraMetadata?: { version?: string }
     extraResources: Array<{ from: string; to: string }>
+    files?: string[]
+    electronLanguages?: string[]
+    compression?: string
+    dmg?: { sign?: boolean; format?: string }
     linux?: { target?: Array<{ target: string; arch: string[] }> }
   }
   rebuilds: Rebuild[]
@@ -138,6 +142,10 @@ function loadConfig(opts: {
     }) => Promise<void>
     extraMetadata?: { version?: string }
     extraResources: Array<{ from: string; to: string }>
+    files?: string[]
+    electronLanguages?: string[]
+    compression?: string
+    dmg?: { sign?: boolean; format?: string }
     linux?: { target?: Array<{ target: string; arch: string[] }> }
   }
   if (opts.extraMetadataVersion) {
@@ -347,5 +355,67 @@ describe('linux sidecar architecture guard', () => {
         false,
       )
     }
+  })
+
+  it('trims Electron locales to supported i18n languages (with regional variants and en-US fallback)', async () => {
+    const { LANGS } = await import('@genoffice/i18n')
+    const { config } = loadConfig({ baked: shellPackage.version })
+    const langs = config.electronLanguages ?? []
+    expect(langs).toContain('en-US')
+    const lower = new Set(langs.map((l) => l.toLowerCase()))
+
+    // Every i18n language must resolve to at least one matching Chromium locale token
+    for (const appLang of LANGS) {
+      if (appLang === 'zh') {
+        expect(lower.has('zh-cn') && lower.has('zh_cn')).toBe(true)
+      } else if (appLang === 'zh-TW') {
+        expect(lower.has('zh-tw') && lower.has('zh_tw')).toBe(true)
+      } else if (appLang === 'pt') {
+        expect(lower.has('pt-br') && lower.has('pt_br')).toBe(true)
+        expect(lower.has('pt-pt') && lower.has('pt_pt')).toBe(true)
+      } else if (appLang === 'en') {
+        expect(lower.has('en-us') && lower.has('en-gb') && lower.has('en_gb')).toBe(true)
+      } else if (appLang === 'es') {
+        expect(lower.has('es') && lower.has('es-419') && lower.has('es_419')).toBe(true)
+      } else {
+        expect(lower.has(appLang.toLowerCase())).toBe(true)
+      }
+    }
+    expect(lower.has('af')).toBe(false)
+    expect(lower.has('uk')).toBe(false)
+  })
+
+  it('narrows app.asar exclusions to electron-updater/builder-util-runtime maps & non-license docs while preserving LICENSE/NOTICE', () => {
+    const { config } = loadConfig({ baked: shellPackage.version })
+    const files = config.files ?? []
+    expect(files[0]).toBe('out/**')
+
+    const exclusions = files.filter((p) => p.startsWith('!'))
+    expect(exclusions.length).toBe(4)
+    for (const pat of exclusions) {
+      expect(pat).toMatch(/^!\*\*\/node_modules\/(?:electron-updater|builder-util-runtime)\/\*\*\/\*\.(?:map|md)$/)
+    }
+    expect(files).toContain('**/node_modules/electron-updater/{LICENSE,LICENCE,NOTICE}*')
+    expect(files).toContain('**/node_modules/builder-util-runtime/{LICENSE,LICENCE,NOTICE}*')
+  })
+
+  it('keeps compression and dmg.format unset by default and honors opt-in env flags cleanly', () => {
+    const defaults = loadConfig({ baked: shellPackage.version })
+    expect(defaults.config.compression).toBeUndefined()
+    expect(defaults.config.dmg?.format).toBeUndefined()
+
+    const optedIn = loadConfig({
+      baked: shellPackage.version,
+      env: { GENOFFICE_BUILD_COMPRESSION: 'maximum', GENOFFICE_DMG_FORMAT: 'ULFO' },
+    })
+    expect(optedIn.config.compression).toBe('maximum')
+    expect(optedIn.config.dmg?.format).toBe('ULFO')
+
+    expect(() =>
+      loadConfig({
+        baked: shellPackage.version,
+        env: { GENOFFICE_DMG_FORMAT: 'ULMO' },
+      }),
+    ).toThrow(/ULMO is not supported by electron-builder/i)
   })
 })

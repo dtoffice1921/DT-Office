@@ -84,6 +84,45 @@ exports.default = function (result) {
     )
   }
 
+  const verifyScript = resolve(__dirname, '../../../scripts/release-verify.mjs')
+  const releaseOutDir = result?.outDir || resolve(__dirname, '../release')
+  const releaseVersion = resolveReleaseVersion(result)
+
+  // Verify Windows unpacked resources + installer whenever Windows artifacts are built
+  // (works on both Windows hosts and cross-builds on macOS).
+  const winExeArtifacts = result.artifactPaths.filter((p) => p.toLowerCase().endsWith('.exe'))
+  const winUnpackedCandidates = ['win-unpacked', 'win-arm64-unpacked']
+    .map((dirName) => resolve(releaseOutDir, dirName))
+    .filter((dir) => existsSync(dir))
+  if ((winExeArtifacts.length > 0 || winUnpackedCandidates.length > 0) && existsSync(verifyScript)) {
+    if (winUnpackedCandidates.length === 0) {
+      throw new Error(`[release-verify] Expected win-unpacked directory under ${releaseOutDir}`)
+    }
+    if (winExeArtifacts.length === 0) {
+      throw new Error(`[release-verify] Expected Windows installer .exe under ${releaseOutDir}`)
+    }
+    for (let i = 0; i < winExeArtifacts.length; i++) {
+      const exePath = winExeArtifacts[i]
+      const winUnpackedDir = winUnpackedCandidates[Math.min(i, winUnpackedCandidates.length - 1)]
+      const sigPath = `${exePath}.sig`
+      const args = [
+        verifyScript,
+        '--win-unpacked',
+        winUnpackedDir,
+        '--exe',
+        exePath,
+        '--version',
+        releaseVersion,
+      ]
+      if (requireUpdateSig || hasSigningKey) {
+        args.push('--sig', sigPath)
+      } else {
+        args.push('--allow-unsigned')
+      }
+      execFileSync(process.execPath, args, { stdio: 'inherit' })
+    }
+  }
+
   if (process.platform !== 'darwin') return extraArtifacts
 
   const {
@@ -94,30 +133,27 @@ exports.default = function (result) {
     CSC_LINK,
     GENOFFICE_REQUIRE_APP_CODESIGN,
   } = process.env
-  const verifyScript = resolve(__dirname, '../../../scripts/release-verify.mjs')
+  const productName =
+    result?.packager?.appInfo?.productFilename ||
+    result?.configuration?.productName ||
+    'DT Office'
+  const appPaths = []
+  for (const dirName of ['mac-arm64', 'mac-universal', 'mac-x64', 'mac']) {
+    const candidate = resolve(releaseOutDir, dirName, `${productName}.app`)
+    if (existsSync(candidate)) appPaths.push(candidate)
+  }
   const macDistBuilt = result.artifactPaths.some(
-    (p) => p.endsWith('.dmg') || p.endsWith('.zip'),
+    (p) => p.endsWith('.dmg') || p.endsWith('.zip') || p.endsWith('.app'),
   )
-  if (macDistBuilt && existsSync(verifyScript)) {
-    const releaseOutDir = result?.outDir || resolve(__dirname, '../release')
-    const productName =
-      result?.packager?.appInfo?.productFilename ||
-      result?.configuration?.productName ||
-      'DT Office'
+  if ((macDistBuilt || appPaths.length > 0) && existsSync(verifyScript)) {
     const hasMacSigning =
       process.env.CSC_IDENTITY_AUTO_DISCOVERY !== 'false' &&
       Boolean(
         APPLE_KEYCHAIN_PROFILE ||
           (APPLE_ID && APPLE_APP_SPECIFIC_PASSWORD && APPLE_TEAM_ID) ||
           CSC_LINK ||
-          GENOFFICE_REQUIRE_APP_CODESIGN === '1' ||
-          requireUpdateSig,
+          GENOFFICE_REQUIRE_APP_CODESIGN === '1',
       )
-    const appPaths = []
-    for (const dirName of ['mac-arm64', 'mac-universal', 'mac-x64', 'mac']) {
-      const candidate = resolve(releaseOutDir, dirName, `${productName}.app`)
-      if (existsSync(candidate)) appPaths.push(candidate)
-    }
     if (appPaths.length === 0) {
       throw new Error(`[release-verify] Expected .app bundle under ${releaseOutDir}`)
     }

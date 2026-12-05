@@ -10,14 +10,22 @@ const isPackagedBuild = Boolean(
   existsSync(join(process.resourcesPath, 'app.asar')),
 )
 const envCandidates = isPackagedBuild
-  ? [join(sheetHome, 'Library', 'Application Support', 'DT Office', '.env')]
+  ? [
+      join(sheetHome, 'Library', 'Application Support', 'DT Office', '.env'),
+      join(sheetHome, 'Library', 'Application Support', 'GenOffice', '.env'),
+    ]
   : [
       resolve(process.cwd(), '.env'),
-      join(sheetHome, 'DT Office', 'genoffice-main', '.env'),
+      join(sheetHome, 'DT Office', 'DToffice-main', '.env'),
       join(sheetHome, 'DT Office', '.env'),
-      join(sheetHome, '.env'),
       join(sheetHome, 'Library', 'Application Support', 'DT Office', '.env'),
       join(sheetHome, 'Library', 'Application Support', 'DT Office-Dev', '.env'),
+      // Backward-compatible legacy paths
+      join(sheetHome, 'DT Office', 'genoffice-main', '.env'),
+      join(sheetHome, 'GenOffice', 'genoffice-main', '.env'),
+      join(sheetHome, 'GenOffice', '.env'),
+      join(sheetHome, 'Library', 'Application Support', 'GenOffice', '.env'),
+      join(sheetHome, '.env'),
       resolve(__dirname, '..', '..', '..', '.env'),
       resolve(__dirname, '..', '..', '..', '..', '.env'),
     ]

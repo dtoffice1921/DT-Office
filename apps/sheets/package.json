@@ -10,7 +10,7 @@
     "dev": "electron-vite dev",
     "dev:renderer": "vite --config vite.renderer.config.ts",
     "build": "npm run native:build && electron-vite build",
-    "native:build": "command -v cargo >/dev/null 2>&1 && cargo build --release --manifest-path native/xlsx-engine/Cargo.toml --config native/xlsx-engine/.cargo/config.toml || echo '[sheets] cargo not found, skipping native:build'",
+    "native:build": "node scripts/build-sidecar.mjs",
     "native:build:universal": "node scripts/build-sidecar-universal.mjs",
     "native:build:win": "node scripts/build-sidecar-win.mjs",
     "native:test": "cargo test --manifest-path native/xlsx-engine/Cargo.toml --config native/xlsx-engine/.cargo/config.toml",

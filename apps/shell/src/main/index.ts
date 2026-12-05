@@ -5,12 +5,16 @@ import { homedir } from 'node:os'
 const home = homedir()
 for (const p of [
   resolve(process.cwd(), '.env'),
+  join(home, 'DT Office', 'DToffice-main', '.env'),
+  join(home, 'DT Office', '.env'),
+  join(home, 'Library', 'Application Support', 'DT Office', '.env'),
+  join(home, 'Library', 'Application Support', 'DT Office-Dev', '.env'),
+  // Backward-compatible legacy GenOffice paths
   join(home, 'GenOffice', 'genoffice-main', '.env'),
   join(home, 'GenOffice', '.env'),
-  join(home, '.env'),
-  join(home, 'Library', 'Application Support', 'DT Office', '.env'),
   join(home, 'Library', 'Application Support', 'GenOffice', '.env'),
   join(home, 'Library', 'Application Support', 'GenOffice-Dev', '.env'),
+  join(home, '.env'),
   resolve(__dirname, '..', '..', '..', '.env'),
   resolve(__dirname, '..', '..', '..', '..', '.env'),
 ]) {

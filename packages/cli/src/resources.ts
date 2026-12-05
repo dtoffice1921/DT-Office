@@ -121,8 +121,8 @@ function installedAppBinaries(
   switch (platform) {
     case 'darwin':
       return [
-        ...(resources ? [join(dirname(resources), 'MacOS', 'DT Office')] : []),
         ...(shipped ? [shipped] : []),
+        ...(resources ? [join(dirname(resources), 'MacOS', 'GenOffice')] : []),
         '/Applications/DT Office.app/Contents/MacOS/DT Office',
         join(homedir(), 'Applications/DT Office.app/Contents/MacOS/DT Office'),
         '/Applications/GenOffice.app/Contents/MacOS/GenOffice',
@@ -130,8 +130,8 @@ function installedAppBinaries(
       ]
     case 'win32':
       return [
-        ...(resources ? [join(dirname(resources), 'DT Office.exe')] : []),
         ...(shipped ? [shipped] : []),
+        ...(resources ? [join(dirname(resources), 'GenOffice.exe')] : []),
         env.LOCALAPPDATA ? join(env.LOCALAPPDATA, 'Programs', 'DT Office', 'DT Office.exe') : '',
         env.ProgramFiles ? join(env.ProgramFiles, 'DT Office', 'DT Office.exe') : '',
         env.LOCALAPPDATA ? join(env.LOCALAPPDATA, 'Programs', 'GenOffice', 'GenOffice.exe') : '',
@@ -144,8 +144,8 @@ function installedAppBinaries(
 
 export function appBinaryForResources(resources: string, platform: NodeJS.Platform): string {
   const install = dirname(resources)
-  if (platform === 'darwin') return join(install, 'MacOS', 'GenOffice')
-  if (platform === 'win32') return join(install, 'GenOffice.exe')
+  if (platform === 'darwin') return join(install, 'MacOS', 'DT Office')
+  if (platform === 'win32') return join(install, 'DT Office.exe')
   return join(install, 'genoffice')
 }
 

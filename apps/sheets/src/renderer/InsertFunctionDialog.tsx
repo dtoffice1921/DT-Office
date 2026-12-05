@@ -320,7 +320,7 @@ type CategoryId = keyof typeof CATEGORY_LABELS
 /// Live engine descriptions plus the app's own executors, rebuilt when the
 /// UI language changes (the fallback texts are ours to translate).
 export function useFunctionCatalog(functions: readonly IFunctionInfo[]): FunctionSpec[] {
-  const { t, lang } = useI18n()
+  const { t } = useI18n()
   return useMemo(
     () =>
       buildFunctionCatalog(functions, [
@@ -336,7 +336,7 @@ export function useFunctionCatalog(functions: readonly IFunctionInfo[]): Functio
           description: DT_FUNCTION_INFO.description,
         },
       ]),
-    [functions, lang],
+    [functions, t],
   )
 }
 

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createI18n, htmlDir, htmlLang, type Lang, type Params } from '@genoffice/i18n'
 import { strings } from './strings'
@@ -113,9 +113,10 @@ export interface I18n {
 
 export function useI18n(): I18n {
   const lang = useContext(LocaleContext)
+  const tFn = useCallback<TFunc>((key, params) => translate(lang, key, params), [lang])
   return {
     lang,
-    t: (key, params) => translate(lang, key, params),
+    t: tFn,
     dateLocale: DATE_LOCALES[lang],
   }
 }

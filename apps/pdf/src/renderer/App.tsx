@@ -430,6 +430,8 @@ const MAX_WRITTEN_STEPS = 10
 
 export default function App() {
   const { lang, t } = useI18n()
+  const tRef = useRef(t)
+  tRef.current = t
   const collapse = useRibbonCollapse('genoffice-pdf-ribbon-collapsed', {
     collapse: t('ribbonCollapse'),
     expand: t('ribbonExpand'),
@@ -1425,7 +1427,7 @@ export default function App() {
         if (probe.failures.length > 0) {
           setFailedPages(new Set(probe.failures.map((f) => f.page)))
           showNotice(
-            t('pdfPagesFailed', {
+            tRef.current('pdfPagesFailed', {
               count: probe.failures.length,
               detail: probe.failures
                 .slice(0, 3)
@@ -1772,7 +1774,7 @@ export default function App() {
             const raw = await readFileBytes(window.pdfApi, path)
             const probe = await window.pdfApi.decryptPdf(raw, '')
             if (!probe.ok && probe.reason === 'certificate-encryption') {
-              showNotice(t('pwCertEncrypted'))
+              showNotice(tRef.current('pwCertEncrypted'))
               setStatus('error')
               return
             }
@@ -4576,7 +4578,7 @@ export default function App() {
   useEffect(() => {
     if (!formHasXfa || !filePath || warnedXfaPathRef.current === filePath) return
     warnedXfaPathRef.current = filePath
-    showNotice(t('formXfaWarning'))
+    showNotice(tRef.current('formXfaWarning'))
   }, [filePath, formHasXfa])
 
   /** Localize known structured main-process errors; other messages pass through raw */

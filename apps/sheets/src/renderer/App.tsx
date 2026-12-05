@@ -620,6 +620,14 @@ function dateTextKind(value: string): 'date-like' | 'text' {
   return kind
 }
 
+function disposeVisualHookRefs(
+  timerRef: { current: ReturnType<typeof setTimeout> | null },
+  disposablesRef: { current: { dispose(): void }[] },
+): void {
+  if (timerRef.current) clearTimeout(timerRef.current)
+  disposeVisuals(disposablesRef.current)
+}
+
 export function App({
   queuedWorkbookAtBoot = false,
 }: {
@@ -3978,8 +3986,7 @@ export function App({
       window.removeEventListener('blur', cancelSelectionPointer)
       if (selectionAskRaf !== null) cancelAnimationFrame(selectionAskRaf)
       if (selectionAskSettleRaf !== null) cancelAnimationFrame(selectionAskSettleRaf)
-      if (visualInstallTimerRef.current) clearTimeout(visualInstallTimerRef.current)
-      disposeVisuals(visualDisposablesRef.current)
+      disposeVisualHookRefs(visualInstallTimerRef, visualDisposablesRef)
       visualViewportKeyRef.current = ''
       const lazyState = lazyWorkbookRef.current
       lazyWorkbookRef.current = null

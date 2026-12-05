@@ -216,7 +216,7 @@ describe('exportViaApp', () => {
     expect(launch).not.toBeNull()
     expect(launch!.command).not.toContain('.bin')
     expect(launch!.command).toMatch(
-      process.platform === 'darwin' ? /MacOS\/Electron$/ : /electron/i,
+      process.platform === 'darwin' ? /MacOS\/(?:Electron|DT Office|GenOffice)$/ : /electron/i,
     )
     expect(launch!.args[0]).toMatch(/apps\/shell$/)
   })

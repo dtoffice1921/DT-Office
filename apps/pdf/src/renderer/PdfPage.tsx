@@ -74,8 +74,8 @@ export function PdfPage({
 
   // Immediate VRAM release on complete component unmount
   useEffect(() => {
+    const holder = holderRef.current
     return () => {
-      const holder = holderRef.current
       if (holder) {
         releaseCanvases(holder)
         holder.replaceChildren()

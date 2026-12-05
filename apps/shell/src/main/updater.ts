@@ -1377,7 +1377,8 @@ export function initAutoUpdater(
   }
   // Check immediately when the app starts, then re-check periodically
   check()
-  setInterval(check, RECHECK_INTERVAL_MS)
+  const recheckTimer = setInterval(check, RECHECK_INTERVAL_MS)
+  recheckTimer.unref?.()
 }
 
 /** unpacked-run simulation: real window + IPC, fake download that completes */

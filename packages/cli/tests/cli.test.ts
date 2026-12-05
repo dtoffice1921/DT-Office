@@ -107,7 +107,15 @@ describe('genoffice cli', () => {
   })
 
   it.skipIf(!xlsxSidecarPath())('info reads workbook sheets through the xlsx sidecar', async () => {
-    const r = await run(['info', XLSX, '--json'])
+    let targetXlsx = XLSX
+    if (!existsSync(targetXlsx)) {
+      const dir = tempDir()
+      const table = join(dir, 'sample.json')
+      writeFileSync(table, JSON.stringify([['Col', 'Val'], ['A', 1]]))
+      targetXlsx = join(dir, 'sample.xlsx')
+      expect((await run(['create', '--type', 'xlsx', '--from', table, '--out', targetXlsx])).code).toBe(0)
+    }
+    const r = await run(['info', targetXlsx, '--json'])
     expect(r.code).toBe(0)
     expect(r.json().detail.sheets.length).toBeGreaterThan(0)
     expect(r.json().detail.sheets[0]).toMatchObject({ name: expect.any(String) })

@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { classifyOpError } from '../src/op-errors'
@@ -181,7 +181,17 @@ describe('structured errors', () => {
   })
 
   it.skipIf(!xlsxSidecarPath())('reports sheet errors with the sheet list', async () => {
-    const { dir, file } = copyOf(XLSX, 'book.xlsx')
+    let dir: string
+    let file: string
+    if (existsSync(XLSX)) {
+      ;({ dir, file } = copyOf(XLSX, 'book.xlsx'))
+    } else {
+      dir = tempDir()
+      const table = join(dir, 'book.json')
+      writeFileSync(table, JSON.stringify([['Col'], [1]]))
+      file = join(dir, 'book.xlsx')
+      expect((await run(['create', '--type', 'xlsx', '--from', table, '--out', file])).code).toBe(0)
+    }
     const missing = (await run(['sheet', 'read', file, '--sheet', 'Nope', '--json'])).json()
     expect(missing).toMatchObject({ error: 'sheet_not_found' })
     expect(missing.detail.sheets.length).toBeGreaterThan(0)

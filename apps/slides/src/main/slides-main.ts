@@ -11,12 +11,16 @@ import { homedir } from 'node:os'
 const slideHome = homedir()
 for (const p of [
   resolve(process.cwd(), '.env'),
+  join(slideHome, 'DT Office', 'DToffice-main', '.env'),
+  join(slideHome, 'DT Office', '.env'),
+  join(slideHome, 'Library', 'Application Support', 'DT Office', '.env'),
+  join(slideHome, 'Library', 'Application Support', 'DT Office-Dev', '.env'),
+  // Backward-compatible legacy GenOffice paths
   join(slideHome, 'GenOffice', 'genoffice-main', '.env'),
   join(slideHome, 'GenOffice', '.env'),
-  join(slideHome, '.env'),
-  join(slideHome, 'Library', 'Application Support', 'DT Office', '.env'),
   join(slideHome, 'Library', 'Application Support', 'GenOffice', '.env'),
   join(slideHome, 'Library', 'Application Support', 'GenOffice-Dev', '.env'),
+  join(slideHome, '.env'),
   resolve(__dirname, '..', '..', '..', '.env'),
   resolve(__dirname, '..', '..', '..', '..', '.env'),
 ]) {
@@ -675,64 +679,74 @@ function dropUntitledRecovery(wcId: number): void {
   untitledRecovery.delete(wcId)
 }
 
-setInterval(() => {
-  if (autosaveRunning) return
-  autosaveRunning = true
-  void (async () => {
-    const seen = new Set<Session>() // aliased entries share the session; save it once
-    for (const [wcId, session] of sessions.entries()) {
-      if (seen.has(session)) continue
-      seen.add(session)
-      if (session.masterEdit || !sessionDirty(session)) continue
-      let target: string
-      if (session.path) {
-        target = autosavePathFor(session.path)
-      } else {
-        let draft = untitledRecovery.get(wcId)
-        if (!draft) {
-          draft = join(getDraftsDir(), newDraftFilename())
-          untitledRecovery.set(wcId, draft)
+let autosaveTimer: ReturnType<typeof setInterval> | null = null
+
+function startSlidesAutosaveTimer(): void {
+  if (autosaveTimer) return
+  autosaveTimer = setInterval(() => {
+    if (autosaveRunning) return
+    autosaveRunning = true
+    void (async () => {
+      const seen = new Set<Session>() // aliased entries share the session; save it once
+      for (const [wcId, session] of sessions.entries()) {
+        if (seen.has(session)) continue
+        seen.add(session)
+        if (session.masterEdit || !sessionDirty(session)) continue
+        let target: string
+        if (session.path) {
+          target = autosavePathFor(session.path)
+        } else {
+          let draft = untitledRecovery.get(wcId)
+          if (!draft) {
+            draft = join(getDraftsDir(), newDraftFilename())
+            untitledRecovery.set(wcId, draft)
+          }
+          target = draft
         }
-        target = draft
+        const backoffKey = session.path ?? target
+        const skip = autosaveBackoff.get(backoffKey) ?? 0
+        if (skip > 0) {
+          autosaveBackoff.set(backoffKey, skip - 1)
+          continue
+        }
+        try {
+          await enqueueSessionIo(session, async () => {
+            if (session.masterEdit || !sessionDirty(session)) return
+            await mkdir(dirname(target), { recursive: true })
+            await writeDeckFile(session.opened, target)
+          })
+          autosaveBackoff.delete(backoffKey)
+        } catch (error) {
+          autosaveBackoff.set(backoffKey, AUTOSAVE_BACKOFF_TICKS)
+          console.warn('[slides] autosave failed, retrying in ~5 min:', error)
+        }
       }
-      const backoffKey = session.path ?? target
-      const skip = autosaveBackoff.get(backoffKey) ?? 0
-      if (skip > 0) {
-        autosaveBackoff.set(backoffKey, skip - 1)
-        continue
-      }
-      try {
-        await enqueueSessionIo(session, async () => {
-          if (session.masterEdit || !sessionDirty(session)) return
-          await mkdir(dirname(target), { recursive: true })
-          await writeDeckFile(session.opened, target)
-        })
-        autosaveBackoff.delete(backoffKey)
-      } catch (error) {
-        autosaveBackoff.set(backoffKey, AUTOSAVE_BACKOFF_TICKS)
-        console.warn('[slides] autosave failed, retrying in ~5 min:', error)
-      }
-    }
-  })().finally(() => {
-    autosaveRunning = false
-  })
-}, 30_000)
+    })().finally(() => {
+      autosaveRunning = false
+    })
+  }, 30_000)
+  autosaveTimer.unref?.()
+}
 
 // ── Close guard (aligned with sheets/pdf): dirty sessions prompt Save/Don't Save/Cancel before closing a tab/window ──
 const closeSaveWaiters = new Map<number, (ok: boolean) => void>()
 /** Autosave toggle mirrored from the renderer: files with it on save silently on close and proceed, no dialog */
 const autoSavePrefByWc = new Map<number, boolean>()
 
-ipcMain.on('slides:autosave-pref', (event, on: unknown) => {
-  autoSavePrefByWc.set(event.sender.id, on === true)
-})
+function registerCloseGuardPrefIpc(): void {
+  ipcMain.removeAllListeners?.('slides:autosave-pref')
+  ipcMain.on('slides:autosave-pref', (event, on: unknown) => {
+    autoSavePrefByWc.set(event.sender.id, on === true)
+  })
 
-ipcMain.on('slides:close-save-result', (event, ok: unknown) => {
-  const waiter = closeSaveWaiters.get(event.sender.id)
-  if (!waiter) return
-  closeSaveWaiters.delete(event.sender.id)
-  waiter(ok === true)
-})
+  ipcMain.removeAllListeners?.('slides:close-save-result')
+  ipcMain.on('slides:close-save-result', (event, ok: unknown) => {
+    const waiter = closeSaveWaiters.get(event.sender.id)
+    if (!waiter) return
+    closeSaveWaiters.delete(event.sender.id)
+    waiter(ok === true)
+  })
+}
 
 /** Ask the renderer to run the full save flow and await the result (failure/timeout = false). */
 function requestRendererSave(contents: WebContents): Promise<boolean> {
@@ -1441,6 +1455,9 @@ let ipcRegistered = false
 export function registerSlidesIpc(): void {
   if (ipcRegistered) return
   ipcRegistered = true
+
+  startSlidesAutosaveTimer()
+  registerCloseGuardPrefIpc()
 
   // AI-generated slide pages land in app-owned temp directories; sweep
   // expired ones at startup (never at land time — markers can be redeemed

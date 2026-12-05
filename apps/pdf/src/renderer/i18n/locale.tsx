@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createI18n, htmlDir, htmlLang, type Lang, type Params } from '@genoffice/i18n'
 import { strings } from './strings'
@@ -64,5 +64,6 @@ export function LocaleProvider({ initial, children }: { initial: Lang; children:
 
 export function useI18n(): { lang: Lang; t: TFunc } {
   const lang = useContext(LocaleContext)
-  return { lang, t: (key, params) => translate(lang, key, params) }
+  const tFn = useCallback<TFunc>((key, params) => translate(lang, key, params), [lang])
+  return { lang, t: tFn }
 }

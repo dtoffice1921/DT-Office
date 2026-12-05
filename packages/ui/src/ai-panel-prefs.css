@@ -1,0 +1,91 @@
+/* AI panel text size (Settings → General). The chat log and composer are
+   scaled as a block so the per-app px type scale keeps its proportions;
+   the factor comes from applyAiPanelPrefs() via --ai-font-zoom. */
+html[data-ai-font-size] .ai-chat,
+html[data-ai-font-size] .ai-composer {
+  zoom: var(--ai-font-zoom, 1);
+}
+
+/* Default: Assistant on the RIGHT side for all editors */
+:root,
+html,
+html:not([data-ai-panel-side='left']),
+html[data-ai-panel-side='right'] {
+  --ai-panel-border-left: 1px;
+  --ai-panel-border-right: 0px;
+}
+
+:root .ai-dock,
+html .ai-dock,
+html:not([data-ai-panel-side='left']) .ai-dock,
+html[data-ai-panel-side='right'] .ai-dock {
+  order: 1;
+}
+
+:root .ai-panel-resizer,
+html .ai-panel-resizer,
+html:not([data-ai-panel-side='left']) .ai-panel-resizer,
+html[data-ai-panel-side='right'] .ai-panel-resizer {
+  left: -3px;
+  right: auto;
+}
+
+:root .ai-panel-collapse svg,
+html .ai-panel-collapse svg,
+html:not([data-ai-panel-side='left']) .ai-panel-collapse svg,
+html[data-ai-panel-side='right'] .ai-panel-collapse svg {
+  transform: scaleX(-1);
+}
+
+/* Sheets has a two-column grid: default right side */
+:root .sheet-body,
+html .sheet-body,
+html:not([data-ai-panel-side='left']) .sheet-body,
+html[data-ai-panel-side='right'] .sheet-body {
+  grid-template-columns: minmax(0, 1fr) calc(var(--copilot-width, 360px) * var(--ui-scale, 1));
+}
+
+:root .sheet-body > .copilot,
+html .sheet-body > .copilot,
+html:not([data-ai-panel-side='left']) .sheet-body > .copilot,
+html[data-ai-panel-side='right'] .sheet-body > .copilot {
+  order: 1;
+}
+
+:root .app-shell.copilot-collapsed .sheet-body,
+html .app-shell.copilot-collapsed .sheet-body,
+html:not([data-ai-panel-side='left']) .app-shell.copilot-collapsed .sheet-body,
+html[data-ai-panel-side='right'] .app-shell.copilot-collapsed .sheet-body {
+  grid-template-columns: minmax(0, 1fr) 34px;
+}
+
+/* Only when user explicitly selects LEFT side */
+html[data-ai-panel-side='left'] {
+  --ai-panel-border-left: 0px;
+  --ai-panel-border-right: 1px;
+}
+
+html[data-ai-panel-side='left'] .ai-dock {
+  order: -1;
+}
+
+html[data-ai-panel-side='left'] .ai-panel-resizer {
+  right: -3px;
+  left: auto;
+}
+
+html[data-ai-panel-side='left'] .ai-panel-collapse svg {
+  transform: scaleX(1);
+}
+
+html[data-ai-panel-side='left'] .sheet-body {
+  grid-template-columns: calc(var(--copilot-width, 360px) * var(--ui-scale, 1)) minmax(0, 1fr);
+}
+
+html[data-ai-panel-side='left'] .sheet-body > .copilot {
+  order: -1;
+}
+
+html[data-ai-panel-side='left'] .app-shell.copilot-collapsed .sheet-body {
+  grid-template-columns: 34px minmax(0, 1fr);
+}

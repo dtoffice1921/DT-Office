@@ -4,7 +4,7 @@
  *
  * The private key MUST be written outside the repository (mode 0600).
  * The public key PEM is printed to stdout so it can be embedded into
- * apps/shell/src/main/mac-zip-updater.ts.
+ * apps/shell/src/main/mac-zip-updater.ts (UPDATE_PUBLIC_KEYS).
  */
 import { generateKeyPairSync } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
@@ -84,7 +84,7 @@ function main() {
 
   process.stderr.write(`Private key written (0600) to: ${resolvedOut}\n`)
   process.stderr.write(
-    'Embed the public key below into MAC_UPDATE_PUBLIC_KEYS in apps/shell/src/main/mac-zip-updater.ts:\n\n',
+    'Embed the public key below into UPDATE_PUBLIC_KEYS in apps/shell/src/main/mac-zip-updater.ts:\n\n',
   )
   process.stdout.write(publicKey)
 }

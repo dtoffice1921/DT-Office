@@ -1,4 +1,4 @@
-import { stripUnsafeSnapshotMarkup } from '../../shared/snapshot-sanitize'
+import { stripCssImports, stripUnsafeSnapshotMarkup } from '../../shared/snapshot-sanitize'
 
 export interface CapturedSnapshot {
   html: string
@@ -33,18 +33,36 @@ function copyCanvasLayoutAttributes(src: HTMLCanvasElement, dst: HTMLElement): v
 }
 
 /**
- * Strip inspector chrome, inline `<script>`, `on*` handlers, and `javascript:`
- * URLs from a cloned Document subtree in place.
+ * Strip inspector chrome, active/embedded elements (`script`, `iframe`, `object`,
+ * `embed`, `foreignObject`), untrusted `<base>`, CSS `@import`, `on*` handlers,
+ * form actions, external `<use>`, and unsafe URLs from a cloned Document subtree.
  */
 export function sanitizeSnapshotRoot(root: Element): void {
   for (const node of root.querySelectorAll(
-    '[data-gx-inspector], #__gx_inspector_style__, script, meta[http-equiv="refresh" i]',
+    '[data-gx-inspector], #__gx_inspector_style__, script, iframe, object, embed, foreignObject, foreignobject, meta[http-equiv="refresh" i]',
   )) {
     node.remove()
   }
 
+  for (const base of root.querySelectorAll('base')) {
+    const normalizedHref = (base.getAttribute('href') ?? '')
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\u0000-\u0020]+/g, '')
+      .toLowerCase()
+    if (!normalizedHref.startsWith('html-asset://')) {
+      base.remove()
+    }
+  }
+
+  for (const styleEl of root.querySelectorAll('style')) {
+    if (styleEl.textContent) {
+      styleEl.textContent = stripCssImports(styleEl.textContent)
+    }
+  }
+
   const all = [root, ...root.querySelectorAll('*')]
   for (const el of all) {
+    const tag = el.localName.toLowerCase()
     el.removeAttribute('data-gx-sid')
     el.removeAttribute('data-gx-hovered')
     el.removeAttribute('data-gx-selected')
@@ -56,6 +74,16 @@ export function sanitizeSnapshotRoot(root: Element): void {
       const lower = attr.name.toLowerCase()
       if (lower.startsWith('on')) {
         el.removeAttribute(attr.name)
+        continue
+      }
+      if (lower === 'action' || lower === 'formaction') {
+        el.removeAttribute(attr.name)
+        continue
+      }
+      if (tag === 'use' && (lower === 'href' || lower === 'xlink:href')) {
+        if (!attr.value.trim().startsWith('#')) {
+          el.removeAttribute(attr.name)
+        }
         continue
       }
       if (URL_ATTRS.includes(lower) && isUnsafeUrl(attr.value)) {

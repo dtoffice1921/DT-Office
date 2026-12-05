@@ -12,26 +12,31 @@ const { existsSync } = require('fs')
 const { resolve } = require('path')
 
 exports.default = function (result) {
-  if (process.platform !== 'darwin') return []
   const extraArtifacts = []
 
-  // Sign macOS update .zip archives with detached Ed25519 .sig before upload when key is configured.
+  // Sign final macOS (.zip) and Windows (.exe) installer artifacts with detached Ed25519 .sig
+  // after all packaging/Authenticode steps complete and before electron-builder uploads them.
   const hasSigningKey = Boolean(
     process.env.UPDATE_SIGNING_KEY_PATH?.trim() || process.env.UPDATE_SIGNING_KEY?.trim(),
   )
   const signScript = resolve(__dirname, '../../../scripts/sign-update.mjs')
-  const zipFiles = result.artifactPaths.filter((p) => p.endsWith('.zip'))
+  const signableArtifacts = result.artifactPaths.filter((p) => {
+    const lower = p.toLowerCase()
+    return lower.endsWith('.zip') || lower.endsWith('.exe')
+  })
   if (hasSigningKey && existsSync(signScript)) {
-    for (const zipPath of zipFiles) {
-      execFileSync(process.execPath, [signScript, '--zip', zipPath], { stdio: 'inherit' })
-      const sigPath = `${zipPath}.sig`
+    for (const artifactPath of signableArtifacts) {
+      execFileSync(process.execPath, [signScript, '--file', artifactPath], { stdio: 'inherit' })
+      const sigPath = `${artifactPath}.sig`
       if (existsSync(sigPath)) extraArtifacts.push(sigPath)
     }
-  } else if (zipFiles.length > 0) {
+  } else if (signableArtifacts.length > 0) {
     console.warn(
-      '[sign-update] UPDATE_SIGNING_KEY_PATH / UPDATE_SIGNING_KEY not set — macOS .zip left without .sig',
+      '[sign-update] UPDATE_SIGNING_KEY_PATH / UPDATE_SIGNING_KEY not set — update artifacts left without .sig',
     )
   }
+
+  if (process.platform !== 'darwin') return extraArtifacts
 
   const { APPLE_KEYCHAIN_PROFILE, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID } =
     process.env

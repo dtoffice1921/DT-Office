@@ -1,3 +1,7 @@
+import { createHash, generateKeyPairSync, sign } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UpdateUiState } from '../src/shared/update-api'
 
@@ -53,9 +57,19 @@ vi.mock('../src/main/mac-zip-updater', async () => {
   }
 })
 
-vi.mock('node:fs', () => ({
-  readFileSync: (...args: unknown[]) => readFileSyncMock(...args),
-}))
+vi.mock('node:fs', async () => {
+  const actual = await vi.importActual<typeof import('node:fs')>('node:fs')
+  return {
+    ...actual,
+    readFileSync: (...args: unknown[]) => {
+      const target = String(args[0] ?? '')
+      if (target.endsWith('app-update.yml')) {
+        return readFileSyncMock(...args)
+      }
+      return actual.readFileSync(...(args as Parameters<typeof actual.readFileSync>))
+    },
+  }
+})
 
 type Listener = (...args: unknown[]) => unknown
 
@@ -80,6 +94,7 @@ class FakeCancellationToken {
   }
 }
 const quitAndInstall = vi.fn()
+const downloadedHelperClear = vi.fn(() => Promise.resolve())
 
 vi.mock('electron-updater', () => ({
   CancellationToken: FakeCancellationToken,
@@ -91,6 +106,9 @@ vi.mock('electron-updater', () => ({
     checkForUpdatesAndNotify: () => checkForUpdatesAndNotify(),
     downloadUpdate: (token?: FakeCancellationToken) => downloadUpdate(token),
     quitAndInstall: (...args: unknown[]) => quitAndInstall(...(args as [boolean, boolean])),
+    downloadedUpdateHelper: {
+      clear: () => downloadedHelperClear(),
+    },
     set autoDownload(v: boolean) {
       updaterState.autoDownload = v
     },
@@ -156,6 +174,35 @@ vi.mock('../src/main/update-window', () => ({
 const RECHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
 
 let platformSpy: { restore: () => void } | null = null
+const tempDirs: string[] = []
+const WIN_TEST_KEYS = generateKeyPairSync('ed25519', {
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+})
+
+function createSignedFakeExe(options?: {
+  withSig?: boolean
+  signingPrivateKey?: string
+}): { dir: string; exeFile: string; sigFile: string; updateInfoFile: string; payload: Buffer; sha512: string; sigB64: string } {
+  const dir = mkdtempSync(join(tmpdir(), 'win-updater-test-'))
+  tempDirs.push(dir)
+  const exeFile = join(dir, 'DT-Office-Setup-1.0.1.exe')
+  const sigFile = `${exeFile}.sig`
+  const updateInfoFile = join(dir, 'update-info.json')
+  const payload = Buffer.from('fake-windows-nsis-installer-binary-payload')
+  writeFileSync(exeFile, payload)
+  writeFileSync(updateInfoFile, JSON.stringify({ fileName: 'DT-Office-Setup-1.0.1.exe' }), 'utf8')
+  const sigB64 = sign(
+    null,
+    payload,
+    options?.signingPrivateKey ?? WIN_TEST_KEYS.privateKey,
+  ).toString('base64')
+  if (options?.withSig !== false) {
+    writeFileSync(sigFile, sigB64, 'utf8')
+  }
+  const sha512 = createHash('sha512').update(payload).digest('base64')
+  return { dir, exeFile, sigFile, updateInfoFile, payload, sha512, sigB64 }
+}
 
 function setPlatform(platform: string): void {
   const original = Object.getOwnPropertyDescriptor(process, 'platform')!
@@ -200,6 +247,7 @@ beforeEach(() => {
   downloadUpdate.mockReset()
   downloadUpdate.mockImplementation(() => Promise.resolve([]))
   quitAndInstall.mockClear()
+  downloadedHelperClear.mockClear()
   appQuit.mockClear()
   prepareMacZipMock.mockReset()
   prepareMacZipMock.mockImplementation(() => Promise.resolve({ ok: true }))
@@ -224,6 +272,9 @@ afterEach(() => {
   platformSpy?.restore()
   platformSpy = null
   delete process.env.GENOFFICE_FAKE_UPDATE
+  while (tempDirs.length > 0) {
+    rmSync(tempDirs.pop()!, { recursive: true, force: true })
+  }
 })
 
 describe('initAutoUpdater', () => {
@@ -579,6 +630,7 @@ describe('checkForUpdatesNow (Settings & Help manual check)', () => {
     confirmBeforeInstall.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
     setPlatform('win32')
     appState.exePath = 'C:\\Program Files\\DT Office\\DT Office.exe'
+    const fixture = createSignedFakeExe()
     const { initAutoUpdater } = await loadUpdater()
     initAutoUpdater(
       () => null,
@@ -587,10 +639,22 @@ describe('checkForUpdatesNow (Settings & Help manual check)', () => {
       () => false,
       () => true,
       confirmBeforeInstall,
+      undefined,
+      {
+        publicKeys: [WIN_TEST_KEYS.publicKey],
+        fetchSignature: async () => null,
+      },
     )
+    expect(updaterState.autoInstallOnAppQuit).toBe(false)
 
-    updaterState.listeners.get('update-available')!({ version: '1.0.1' })
-    updaterState.listeners.get('update-downloaded')!({ version: '1.0.1' })
+    const files = [{ url: 'DT-Office-Setup-1.0.1.exe', sha512: fixture.sha512 }]
+    updaterState.listeners.get('update-available')!({ version: '1.0.1', files })
+    await updaterState.listeners.get('update-downloaded')!({
+      version: '1.0.1',
+      files,
+      downloadedFile: fixture.exeFile,
+    })
+    expect(updaterState.autoInstallOnAppQuit).toBe(true)
 
     await lastSyncedActions().onInstall()
     vi.advanceTimersByTime(0)
@@ -601,6 +665,256 @@ describe('checkForUpdatesNow (Settings & Help manual check)', () => {
     vi.advanceTimersByTime(0)
     expect(confirmBeforeInstall).toHaveBeenCalledTimes(2)
     expect(quitAndInstall).toHaveBeenCalledWith(true, true)
+  })
+
+  it('installs Windows .exe only when Ed25519 signature is valid and re-verifies before quitAndInstall', async () => {
+    setPlatform('win32')
+    appState.exePath = 'C:\\Program Files\\DT Office\\DT Office.exe'
+    const fixture = createSignedFakeExe({ withSig: false })
+    const fetchSig = vi.fn(async () => fixture.sigB64)
+    const { initAutoUpdater } = await loadUpdater()
+    initAutoUpdater(
+      () => null,
+      'stable',
+      () => true,
+      () => false,
+      () => true,
+      undefined,
+      undefined,
+      {
+        publicKeys: [WIN_TEST_KEYS.publicKey],
+        fetchSignature: fetchSig,
+      },
+    )
+    expect(updaterState.autoInstallOnAppQuit).toBe(false)
+
+    const files = [{ url: 'DT-Office-Setup-1.0.1.exe', sha512: fixture.sha512 }]
+    updaterState.listeners.get('update-available')!({ version: '1.0.1', files })
+    await updaterState.listeners.get('update-downloaded')!({
+      version: '1.0.1',
+      files,
+      downloadedFile: fixture.exeFile,
+    })
+
+    expect(fetchSig).toHaveBeenCalledWith(
+      'https://github.com/dtoffice1921/DT-Office/releases/download/v1.0.1/DT-Office-Setup-1.0.1.exe.sig',
+      [],
+    )
+    expect(updaterState.autoInstallOnAppQuit).toBe(true)
+    expect(existsSync(fixture.sigFile)).toBe(true)
+    expect(readFileSync(fixture.sigFile, 'utf8')).toBe(fixture.sigB64)
+    expect(pushUpdateState).toHaveBeenLastCalledWith({ phase: 'downloaded', percent: 100 })
+
+    await lastSyncedActions().onInstall()
+    vi.advanceTimersByTime(0)
+    expect(quitAndInstall).toHaveBeenCalledWith(true, true)
+  })
+
+  it('fails closed on Windows when UPDATE_PUBLIC_KEYS is empty, signature is wrong, missing, or .exe is tampered by 1 byte', async () => {
+    // 1. Empty UPDATE_PUBLIC_KEYS (production default when no keys are embedded)
+    {
+      setPlatform('win32')
+      appState.exePath = 'C:\\Program Files\\DT Office\\DT Office.exe'
+      const fixture = createSignedFakeExe()
+      const { initAutoUpdater } = await loadUpdater()
+      initAutoUpdater(
+        () => null,
+        'stable',
+        () => true,
+        () => false,
+        () => true,
+        undefined,
+        undefined,
+        { fetchSignature: async () => null },
+      )
+      const files = [{ url: 'DT-Office-Setup-1.0.1.exe', sha512: fixture.sha512 }]
+      updaterState.listeners.get('update-available')!({ version: '1.0.1', files })
+      await updaterState.listeners.get('update-downloaded')!({
+        version: '1.0.1',
+        files,
+        downloadedFile: fixture.exeFile,
+      })
+      expect(updaterState.autoInstallOnAppQuit).toBe(false)
+      expect(existsSync(fixture.exeFile)).toBe(false)
+      expect(existsSync(fixture.sigFile)).toBe(false)
+      expect(existsSync(fixture.updateInfoFile)).toBe(false)
+      expect(downloadedHelperClear).toHaveBeenCalled()
+      expect(pushUpdateState.mock.calls.at(-1)?.[0]).toMatchObject({ phase: 'error' })
+      expect(quitAndInstall).not.toHaveBeenCalled()
+    }
+
+    // 2. Wrong Ed25519 signature
+    {
+      vi.resetModules()
+      platformSpy?.restore()
+      setPlatform('win32')
+      const wrongKeys = generateKeyPairSync('ed25519', {
+        publicKeyEncoding: { type: 'spki', format: 'pem' },
+        privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      })
+      const fixture = createSignedFakeExe({ signingPrivateKey: wrongKeys.privateKey })
+      const { initAutoUpdater } = await loadUpdater()
+      initAutoUpdater(
+        () => null,
+        'stable',
+        () => true,
+        () => false,
+        () => true,
+        undefined,
+        undefined,
+        { publicKeys: [WIN_TEST_KEYS.publicKey], fetchSignature: async () => null },
+      )
+      const files = [{ url: 'DT-Office-Setup-1.0.1.exe', sha512: fixture.sha512 }]
+      updaterState.listeners.get('update-available')!({ version: '1.0.1', files })
+      await updaterState.listeners.get('update-downloaded')!({
+        version: '1.0.1',
+        files,
+        downloadedFile: fixture.exeFile,
+      })
+      expect(updaterState.autoInstallOnAppQuit).toBe(false)
+      expect(existsSync(fixture.exeFile)).toBe(false)
+      expect(quitAndInstall).not.toHaveBeenCalled()
+    }
+
+    // 3. Missing .sig
+    {
+      vi.resetModules()
+      platformSpy?.restore()
+      setPlatform('win32')
+      const fixture = createSignedFakeExe({ withSig: false })
+      const { initAutoUpdater } = await loadUpdater()
+      initAutoUpdater(
+        () => null,
+        'stable',
+        () => true,
+        () => false,
+        () => true,
+        undefined,
+        undefined,
+        { publicKeys: [WIN_TEST_KEYS.publicKey], fetchSignature: async () => null },
+      )
+      const files = [{ url: 'DT-Office-Setup-1.0.1.exe', sha512: fixture.sha512 }]
+      updaterState.listeners.get('update-available')!({ version: '1.0.1', files })
+      await updaterState.listeners.get('update-downloaded')!({
+        version: '1.0.1',
+        files,
+        downloadedFile: fixture.exeFile,
+      })
+      expect(updaterState.autoInstallOnAppQuit).toBe(false)
+      expect(existsSync(fixture.exeFile)).toBe(false)
+      expect(quitAndInstall).not.toHaveBeenCalled()
+    }
+
+    // 4. .exe modified by 1 byte even when SHA-512 matches forged YAML digest
+    {
+      vi.resetModules()
+      platformSpy?.restore()
+      setPlatform('win32')
+      const fixture = createSignedFakeExe()
+      const tampered = Buffer.from(fixture.payload)
+      tampered[0] ^= 0x01
+      writeFileSync(fixture.exeFile, tampered)
+      const tamperedSha512 = createHash('sha512').update(tampered).digest('base64')
+      const { initAutoUpdater } = await loadUpdater()
+      initAutoUpdater(
+        () => null,
+        'stable',
+        () => true,
+        () => false,
+        () => true,
+        undefined,
+        undefined,
+        { publicKeys: [WIN_TEST_KEYS.publicKey], fetchSignature: async () => null },
+      )
+      const files = [{ url: 'DT-Office-Setup-1.0.1.exe', sha512: tamperedSha512 }]
+      updaterState.listeners.get('update-available')!({ version: '1.0.1', files })
+      await updaterState.listeners.get('update-downloaded')!({
+        version: '1.0.1',
+        files,
+        downloadedFile: fixture.exeFile,
+      })
+      expect(updaterState.autoInstallOnAppQuit).toBe(false)
+      expect(existsSync(fixture.exeFile)).toBe(false)
+      expect(quitAndInstall).not.toHaveBeenCalled()
+    }
+  })
+
+  it('blocks Windows quitAndInstall and deletes cached .exe if tampered between download and install', async () => {
+    setPlatform('win32')
+    appState.exePath = 'C:\\Program Files\\DT Office\\DT Office.exe'
+    const fixture = createSignedFakeExe()
+    const onInstallFailed = vi.fn()
+    const { initAutoUpdater } = await loadUpdater()
+    initAutoUpdater(
+      () => null,
+      'stable',
+      () => true,
+      () => false,
+      () => true,
+      undefined,
+      onInstallFailed,
+      { publicKeys: [WIN_TEST_KEYS.publicKey], fetchSignature: async () => null },
+    )
+    const files = [{ url: 'DT-Office-Setup-1.0.1.exe', sha512: fixture.sha512 }]
+    updaterState.listeners.get('update-available')!({ version: '1.0.1', files })
+    await updaterState.listeners.get('update-downloaded')!({
+      version: '1.0.1',
+      files,
+      downloadedFile: fixture.exeFile,
+    })
+    expect(updaterState.autoInstallOnAppQuit).toBe(true)
+
+    // Attacker modifies 1 byte in cached pending installer right before quitAndInstall
+    const swapped = Buffer.from(fixture.payload)
+    swapped[swapped.length - 1] ^= 0xff
+    writeFileSync(fixture.exeFile, swapped)
+
+    await lastSyncedActions().onInstall()
+    vi.advanceTimersByTime(0)
+
+    expect(quitAndInstall).not.toHaveBeenCalled()
+    expect(onInstallFailed).toHaveBeenCalledTimes(1)
+    expect(updaterState.autoInstallOnAppQuit).toBe(false)
+    expect(existsSync(fixture.exeFile)).toBe(false)
+    expect(existsSync(fixture.sigFile)).toBe(false)
+    expect(existsSync(fixture.updateInfoFile)).toBe(false)
+    expect(pushUpdateState.mock.calls.at(-1)?.[0]).toMatchObject({ phase: 'error' })
+  })
+
+  it('rejects Windows version downgrades and untrusted/HTTP download URLs', async () => {
+    setPlatform('win32')
+    appState.exePath = 'C:\\Program Files\\DT Office\\DT Office.exe'
+    const fixture = createSignedFakeExe()
+    const { initAutoUpdater } = await loadUpdater()
+    initAutoUpdater(
+      () => null,
+      'stable',
+      () => true,
+      () => false,
+      () => true,
+      undefined,
+      undefined,
+      { publicKeys: [WIN_TEST_KEYS.publicKey], fetchSignature: async () => null },
+    )
+
+    // Downgrade (0.0.9 <= 0.1.0)
+    updaterState.listeners.get('update-available')!({
+      version: '0.0.9',
+      files: [{ url: 'DT-Office-Setup-0.0.9.exe', sha512: fixture.sha512 }],
+    })
+    expect(syncUpdateState).not.toHaveBeenCalled()
+
+    // Untrusted HTTP / foreign host even with valid .sig
+    const evilFiles = [{ url: 'http://evil.example.com/DT-Office-Setup-1.0.1.exe', sha512: fixture.sha512 }]
+    updaterState.listeners.get('update-available')!({ version: '1.0.1', files: evilFiles })
+    await updaterState.listeners.get('update-downloaded')!({
+      version: '1.0.1',
+      files: evilFiles,
+      downloadedFile: fixture.exeFile,
+    })
+    expect(updaterState.autoInstallOnAppQuit).toBe(false)
+    expect(pushUpdateState.mock.calls.at(-1)?.[0]).toMatchObject({ phase: 'error' })
+    expect(quitAndInstall).not.toHaveBeenCalled()
   })
 
   it('installs verified macOS ZIP in-place when Squirrel.Mac rejects adhoc code signature', async () => {

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Create a detached Ed25519 signature (.sig) for a macOS update .zip archive.
+ * Create a detached Ed25519 signature (.sig) for a macOS (.zip) or Windows (.exe)
+ * update artifact.
  *
  * Private key source order:
  *   1. --key <path> (or 2nd positional argument)
@@ -12,19 +13,20 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 function parseArgs(argv) {
-  let zipPath = ''
+  let filePath = ''
   let keyPath = ''
   let outPath = ''
   for (let i = 2; i < argv.length; i++) {
     const arg = argv[i]
-    if ((arg === '--zip' || arg === '-z') && argv[i + 1]) zipPath = argv[++i]
-    else if ((arg === '--key' || arg === '-k') && argv[i + 1]) keyPath = argv[++i]
+    if ((arg === '--file' || arg === '--artifact' || arg === '--zip' || arg === '-f' || arg === '-z') && argv[i + 1]) {
+      filePath = argv[++i]
+    } else if ((arg === '--key' || arg === '-k') && argv[i + 1]) keyPath = argv[++i]
     else if ((arg === '--out' || arg === '-o') && argv[i + 1]) outPath = argv[++i]
-    else if (!arg.startsWith('-') && !zipPath) zipPath = arg
+    else if (!arg.startsWith('-') && !filePath) filePath = arg
     else if (!arg.startsWith('-') && !keyPath) keyPath = arg
     else throw new Error(`Unknown argument: ${arg}`)
   }
-  return { zipPath, keyPath, outPath }
+  return { filePath, keyPath, outPath }
 }
 
 function loadPrivateKeyPem(cliKeyPath) {
@@ -47,17 +49,17 @@ function loadPrivateKeyPem(cliKeyPath) {
 }
 
 function main() {
-  const { zipPath, keyPath, outPath } = parseArgs(process.argv)
-  if (!zipPath) {
+  const { filePath, keyPath, outPath } = parseArgs(process.argv)
+  if (!filePath) {
     console.error(
-      'Usage: node scripts/sign-update.mjs --zip <release.zip> [--key <private.pem>] [--out <release.zip.sig>]',
+      'Usage: node scripts/sign-update.mjs --file <release.zip|Setup.exe> [--key <private.pem>] [--out <artifact.sig>]',
     )
     process.exit(2)
   }
 
-  const resolvedZip = resolve(zipPath)
-  if (!existsSync(resolvedZip) || !statSync(resolvedZip).isFile()) {
-    throw new Error(`Update archive not found: ${resolvedZip}`)
+  const resolvedFile = resolve(filePath)
+  if (!existsSync(resolvedFile) || !statSync(resolvedFile).isFile()) {
+    throw new Error(`Update artifact not found: ${resolvedFile}`)
   }
 
   const pem = loadPrivateKeyPem(keyPath)
@@ -66,9 +68,9 @@ function main() {
     throw new Error(`Expected an Ed25519 private key, got ${privateKey.asymmetricKeyType}`)
   }
 
-  const archiveBytes = readFileSync(resolvedZip)
+  const archiveBytes = readFileSync(resolvedFile)
   const signature = sign(null, archiveBytes, privateKey)
-  const resolvedOut = resolve(outPath || `${resolvedZip}.sig`)
+  const resolvedOut = resolve(outPath || `${resolvedFile}.sig`)
   writeFileSync(resolvedOut, `${signature.toString('base64')}\n`, 'utf8')
   console.log(`[sign-update] Wrote Ed25519 signature: ${resolvedOut}`)
 }

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { app, dialog, shell } from 'electron'
 import type { BrowserWindow } from 'electron'
@@ -10,6 +11,8 @@ import {
   MAX_UPDATE_ARCHIVE_BYTES,
   prepareAndInstallMacZipUpdate,
   resolveDownloadedUpdateFile,
+  UPDATE_PUBLIC_KEYS,
+  verifySignedUpdateArtifact,
 } from './mac-zip-updater'
 import { installResumeDownload } from './update-resume'
 import type { UpdateInfo } from 'electron-updater'
@@ -689,6 +692,15 @@ export async function checkForUpdatesNow(options?: {
   }
 }
 
+export interface AutoUpdaterTestHooks {
+  /** Override embedded `UPDATE_PUBLIC_KEYS` strictly for unit tests. */
+  publicKeys?: readonly string[]
+  /** Override HTTPS `.sig` fetcher strictly for unit tests. */
+  fetchSignature?: (url: string, allowedHosts?: readonly string[]) => Promise<string | null>
+  /** Override file deletion strictly for unit tests. */
+  removeFile?: (filePath: string) => Promise<void>
+}
+
 export function initAutoUpdater(
   getWindow: () => BrowserWindow | null,
   initialChannel: UpdateChannel = 'stable',
@@ -703,6 +715,8 @@ export function initAutoUpdater(
   confirmBeforeInstall?: () => Promise<boolean>,
   /** Roll back close-confirmed state if update installation fails without quitting */
   onInstallFailed?: () => void,
+  /** Optional hooks used strictly by unit tests. */
+  testHooks?: AutoUpdaterTestHooks,
 ): void {
   if (started) return
   started = true
@@ -739,8 +753,9 @@ export function initAutoUpdater(
   // autoDownload=true enables checkForUpdatesAndNotify() to automatically download
   // new releases while streaming progress & completion events to React via IPC.
   autoUpdater.autoDownload = true
-  // if the user picked "later" after download, install on normal quit
-  autoUpdater.autoInstallOnAppQuit = true
+  // On Windows, keep autoInstallOnAppQuit off until detached Ed25519 verification
+  // finishes cleanly (and re-verify right before every quitAndInstall).
+  autoUpdater.autoInstallOnAppQuit = process.platform !== 'win32'
   // full-package policy: never attempt blockmap differential downloads
   autoUpdater.disableDifferentialDownload = true
   installResumeDownload(autoUpdater as unknown as Parameters<typeof installResumeDownload>[0])
@@ -791,15 +806,54 @@ export function initAutoUpdater(
   let macSquirrelReady = false
   let macSquirrelError: string | null = null
 
-  const resolvedZipUrlForInfo = (info: UpdateInfo): string | null => {
+  const resolvedAssetUrlForInfo = (info: UpdateInfo): string | null => {
     const files = Array.isArray(info.files) ? info.files : []
-    const zipFile = files.find((f) => f.url.toLowerCase().endsWith('.zip')) ?? files[0]
-    if (!zipFile?.url) return null
-    if (/^[a-z][a-z0-9+.-]*:/i.test(zipFile.url)) return zipFile.url
+    const targetExt = process.platform === 'win32' ? '.exe' : '.zip'
+    const assetFile =
+      files.find((f) => f.url.toLowerCase().endsWith(targetExt)) ??
+      files.find((f) => {
+        const lower = f.url.toLowerCase()
+        return lower.endsWith('.zip') || lower.endsWith('.exe')
+      }) ??
+      files[0]
+    if (!assetFile?.url) return null
+    if (/^[a-z][a-z0-9+.-]*:/i.test(assetFile.url)) return assetFile.url
     const base = updateFeedBaseUrl()
-    if (base) return new URL(encodeURIComponent(zipFile.url), base).toString()
+    if (base) return new URL(encodeURIComponent(assetFile.url), base).toString()
     const releasesBase = githubReleasesUrlFromConfig().replace(/\/latest$/, '')
-    return `${releasesBase}/download/v${encodeURIComponent(info.version)}/${encodeURIComponent(zipFile.url)}`
+    return `${releasesBase}/download/v${encodeURIComponent(info.version)}/${encodeURIComponent(assetFile.url)}`
+  }
+
+  // Secondary hook only (NsisUpdater skips it when publisherName == null, and cache hits
+  // bypass doDownloadUpdate); primary Ed25519 enforcement runs in update-downloaded & performInstall.
+  if (process.platform === 'win32' && 'verifyUpdateCodeSignature' in autoUpdater) {
+    const nsisUpdater = autoUpdater as unknown as {
+      verifyUpdateCodeSignature?: (
+        publisherNames: string[],
+        unescapedTempUpdateFile: string,
+      ) => Promise<string | null>
+    }
+    const prevVerify =
+      typeof nsisUpdater.verifyUpdateCodeSignature === 'function'
+        ? nsisUpdater.verifyUpdateCodeSignature.bind(nsisUpdater)
+        : null
+    nsisUpdater.verifyUpdateCodeSignature = async (publisherNames, filePath) => {
+      if (prevVerify && Array.isArray(publisherNames) && publisherNames.length > 0) {
+        const authErr = await prevVerify(publisherNames, filePath)
+        if (authErr) return authErr
+      }
+      const outcome = await verifySignedUpdateArtifact({
+        filePath,
+        requireSha512: false,
+        expectedVersion: latestSeenVersion ?? undefined,
+        currentVersion: app.getVersion(),
+        downloadUrl: downloadedArchiveUrl,
+        allowedDownloadHosts: feedHost,
+        publicKeys: testHooks?.publicKeys ?? UPDATE_PUBLIC_KEYS,
+        fetchSignature: testHooks?.fetchSignature,
+      })
+      return outcome.ok ? null : (outcome.error ?? 'Windows installer failed Ed25519 verification.')
+    }
   }
 
   const nativeMacUpdater = (
@@ -848,6 +902,73 @@ export function initAutoUpdater(
     downloadedArchiveUrl = null
     macSquirrelReady = false
     macSquirrelError = null
+  }
+
+  const removeCachedWindowsUpdateFiles = async (filePath: string | null): Promise<void> => {
+    autoUpdater.autoInstallOnAppQuit = false
+    const unlinkFile = testHooks?.removeFile ?? ((p: string) => rm(p, { force: true }))
+    if (filePath) {
+      const targets = [
+        filePath,
+        `${filePath}.sig`,
+        path.join(path.dirname(filePath), 'update-info.json'),
+      ]
+      for (const target of targets) {
+        try {
+          await unlinkFile(target)
+        } catch {
+          // ignore deletion failure for absent cache entries
+        }
+      }
+    }
+    try {
+      await (
+        autoUpdater as unknown as {
+          downloadedUpdateHelper?: { clear?: () => Promise<void> }
+        }
+      ).downloadedUpdateHelper?.clear?.()
+    } catch {
+      // ignore helper cleanup failure
+    }
+    clearDownloadedArtifact()
+  }
+
+  const verifyWindowsDownloadedUpdate = async (
+    stage: 'download' | 'pre-install',
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const versionToVerify = latestSeenVersion
+    if (!versionToVerify || !isStrictlyNewerVersion(versionToVerify, app.getVersion())) {
+      const msg = 'Downloaded update version is not newer than installed version.'
+      log(`Windows verification rejected (${stage}, anti-downgrade):`, versionToVerify)
+      await removeCachedWindowsUpdateFiles(downloadedFilePath)
+      return { ok: false, error: msg }
+    }
+    const outcome = await verifySignedUpdateArtifact({
+      filePath: downloadedFilePath,
+      expectedSha512: downloadedExpectedSha512,
+      requireSha512: false,
+      expectedVersion: versionToVerify,
+      currentVersion: app.getVersion(),
+      downloadUrl: downloadedArchiveUrl,
+      allowedDownloadHosts: feedHost,
+      publicKeys: testHooks?.publicKeys ?? UPDATE_PUBLIC_KEYS,
+      fetchSignature: testHooks?.fetchSignature,
+    })
+    if (!outcome.ok) {
+      const msg =
+        outcome.error ?? 'Downloaded Windows installer failed Ed25519 signature verification.'
+      log(`Windows verification rejected (${stage}):`, msg)
+      await removeCachedWindowsUpdateFiles(downloadedFilePath)
+      return { ok: false, error: msg }
+    }
+    if (stage === 'download' && outcome.resolvedSignature && downloadedFilePath) {
+      try {
+        await writeFile(`${downloadedFilePath}.sig`, outcome.resolvedSignature, 'utf8')
+      } catch {
+        // Ignore if sidecar cache cannot be persisted; pre-install still re-verifies.
+      }
+    }
+    return { ok: true }
   }
 
   resetDownloadFlow = () => {
@@ -937,6 +1058,17 @@ export function initAutoUpdater(
       }
     }
 
+    if (process.platform === 'win32') {
+      const winVerified = await verifyWindowsDownloadedUpdate('pre-install')
+      if (!winVerified.ok) {
+        installInFlight = false
+        autoUpdater.autoInstallOnAppQuit = false
+        onInstallFailed?.()
+        failToErrorOrManual(winVerified.error)
+        return
+      }
+    }
+
     setImmediate(() => {
       try {
         autoUpdater.quitAndInstall(true, true)
@@ -960,8 +1092,7 @@ export function initAutoUpdater(
       installInFlight = true
       if (!confirmBeforeInstall) {
         closeUpdateWindow()
-        void performInstall()
-        return
+        return performInstall()
       }
       return (async () => {
         let confirmed: boolean
@@ -1102,6 +1233,9 @@ export function initAutoUpdater(
     log('downloaded:', info.version)
     if (!isStrictlyNewerVersion(info.version, app.getVersion())) {
       log('downloaded update rejected (anti-downgrade):', info.version, '<=', app.getVersion())
+      if (process.platform === 'win32') {
+        autoUpdater.autoInstallOnAppQuit = false
+      }
       clearDownloadedArtifact()
       downloadInFlight = false
       failToErrorOrManual('Downloaded update version is not newer than installed version.')
@@ -1110,14 +1244,20 @@ export function initAutoUpdater(
     const resolved = resolveDownloadedUpdateFile(info, autoUpdater)
     if (resolved.expectedSize !== null && resolved.expectedSize > MAX_UPDATE_ARCHIVE_BYTES) {
       log('downloaded update rejected (oversized):', resolved.expectedSize)
+      if (process.platform === 'win32') {
+        autoUpdater.autoInstallOnAppQuit = false
+      }
       clearDownloadedArtifact()
       downloadInFlight = false
       failToErrorOrManual('Downloaded update exceeds the maximum allowed size.')
       return
     }
-    const resolvedUrl = resolved.downloadUrl ?? resolvedZipUrlForInfo(info)
+    const resolvedUrl = resolved.downloadUrl ?? resolvedAssetUrlForInfo(info)
     if (resolvedUrl && !isAllowedUpdateDownloadUrl(resolvedUrl, feedHost)) {
       log('downloaded update rejected (untrusted host):', resolvedUrl)
+      if (process.platform === 'win32') {
+        autoUpdater.autoInstallOnAppQuit = false
+      }
       clearDownloadedArtifact()
       downloadInFlight = false
       failToErrorOrManual('Downloaded update URL is not from an approved HTTPS release host.')
@@ -1127,6 +1267,32 @@ export function initAutoUpdater(
     downloadedExpectedSha512 = resolved.expectedSha512
     downloadedArchiveUrl = resolvedUrl
     macSquirrelError = null
+
+    if (process.platform === 'win32') {
+      autoUpdater.autoInstallOnAppQuit = false
+      const gen = downloadGen
+      return (async () => {
+        const winVerified = await verifyWindowsDownloadedUpdate('download')
+        if (gen !== downloadGen || info.version !== latestSeenVersion) return
+        downloadInFlight = false
+        if (!winVerified.ok) {
+          autoUpdater.autoInstallOnAppQuit = false
+          failToErrorOrManual(winVerified.error)
+          return
+        }
+        autoUpdater.autoInstallOnAppQuit = true
+        failedAttempts = 0
+        setPhase({ phase: 'downloaded', percent: 100 })
+        if (!(quietCheck && silentInstallEnabled()) && !isHomeVisible()) {
+          showUpdateWindow(
+            getWindow(),
+            { ...initialState(info.version), phase: 'downloaded', percent: 100 },
+            actions,
+          )
+        }
+      })()
+    }
+
     autoUpdater.autoInstallOnAppQuit = true
     downloadInFlight = false
     failedAttempts = 0
@@ -1138,6 +1304,7 @@ export function initAutoUpdater(
         actions,
       )
     }
+    return
   })
 
   const check = (): void => {

@@ -1314,13 +1314,27 @@
     }
 
     for (const node of clone.querySelectorAll(
-      '[data-gx-inspector], #__gx_inspector_style__, script, meta[http-equiv="refresh" i]',
+      '[data-gx-inspector], #__gx_inspector_style__, script, iframe, object, embed, foreignObject, foreignobject, meta[http-equiv="refresh" i]',
     )) {
       node.remove()
+    }
+    for (const base of clone.querySelectorAll('base')) {
+      // eslint-disable-next-line no-control-regex
+      const normalizedHref = String(base.getAttribute('href') || '').replace(/[\u0000-\u0020]+/g, '').toLowerCase()
+      if (!normalizedHref.startsWith('html-asset://')) {
+        base.remove()
+      }
+    }
+    const cssImportRe = /@import\s+(?:url\s*\(\s*(?:"[^"]*"|'[^']*'|[^)"']*)\s*\)|"[^"]*"|'[^']*')[^;]*;?/gi
+    for (const styleEl of clone.querySelectorAll('style')) {
+      if (styleEl.textContent) {
+        styleEl.textContent = styleEl.textContent.replace(cssImportRe, '')
+      }
     }
     const urlAttrs = ['href', 'xlink:href', 'src', 'action', 'formaction', 'poster', 'data', 'background']
     const all = [clone, ...clone.querySelectorAll('*')]
     for (const el of all) {
+      const tag = el.localName.toLowerCase()
       el.removeAttribute(SID)
       el.removeAttribute('data-gx-hovered')
       el.removeAttribute('data-gx-selected')
@@ -1332,6 +1346,16 @@
         const lower = attr.name.toLowerCase()
         if (lower.startsWith('on')) {
           el.removeAttribute(attr.name)
+          continue
+        }
+        if (lower === 'action' || lower === 'formaction') {
+          el.removeAttribute(attr.name)
+          continue
+        }
+        if (tag === 'use' && (lower === 'href' || lower === 'xlink:href')) {
+          if (!String(attr.value || '').trim().startsWith('#')) {
+            el.removeAttribute(attr.name)
+          }
           continue
         }
         if (urlAttrs.includes(lower) && isDangerousSnapshotUrl(attr.value)) {

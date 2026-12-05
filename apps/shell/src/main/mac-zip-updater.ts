@@ -19,19 +19,20 @@ import { macAppBundlePath } from './default-app'
 import { LSREGISTER_PATH, MAC_BUNDLE_ID } from './mac-install-maintenance'
 
 /**
- * Embedded Ed25519 SPKI public keys (PEM) trusted for detached macOS update
- * signatures (.sig). Generate a keypair outside the repo with
+ * Embedded Ed25519 SPKI public keys (PEM) trusted for detached update
+ * signatures (.sig) on both macOS (.zip.sig) and Windows (.exe.sig).
+ * Generate a keypair outside the repo with
  * `node scripts/gen-update-key.mjs --out <path>` and paste the public key here.
  *
- * Fail-closed when empty: unsigned or unconfigured builds refuse the fallback
- * ZIP installer cleanly instead of trusting unsigned YAML hashes.
+ * Fail-closed when empty: unsigned or unconfigured builds refuse fallback
+ * macOS ZIP and Windows NSIS installs cleanly instead of trusting unsigned YAML hashes.
  */
-export const MAC_UPDATE_PUBLIC_KEYS: readonly string[] = []
+export const UPDATE_PUBLIC_KEYS: readonly string[] = []
 
-/** Maximum accepted macOS update archive size (1 GiB). */
+/** Maximum accepted update package size (1 GiB). */
 export const MAX_UPDATE_ARCHIVE_BYTES = 1024 * 1024 * 1024
 /** Maximum accepted detached signature file size (4 KiB). */
-const MAX_SIGNATURE_BYTES = 4096
+export const MAX_SIGNATURE_BYTES = 4096
 
 /** Hosts allowed to serve update archives and detached .sig files over HTTPS. */
 export const ALLOWED_UPDATE_HOSTS = new Set([
@@ -65,7 +66,7 @@ export interface MacZipUpdateDeps {
   allowedDownloadHosts?: readonly string[]
   /** Override archive size cap in bytes (defaults to MAX_UPDATE_ARCHIVE_BYTES). */
   maxArchiveBytes?: number
-  /** Trusted Ed25519 SPKI public key PEMs (defaults to MAC_UPDATE_PUBLIC_KEYS). */
+  /** Trusted Ed25519 SPKI public key PEMs (defaults to UPDATE_PUBLIC_KEYS). */
   publicKeys?: readonly string[]
   existsSync?: (path: string) => boolean
   statSize?: (path: string) => number
@@ -148,7 +149,10 @@ export function resolveDownloadedUpdateFile(
           }
         })
       : undefined) ??
-    files.find((f) => f.url.toLowerCase().endsWith('.zip')) ??
+    files.find((f) => {
+      const lower = f.url.toLowerCase()
+      return lower.endsWith('.zip') || lower.endsWith('.exe')
+    }) ??
     files[0]
 
   const directSha = (info as { sha512?: unknown }).sha512
@@ -259,7 +263,7 @@ function decodeEd25519Signature(signatureText: string): Buffer | null {
 export async function verifyFileEd25519Signature(
   filePath: string,
   signatureText: string,
-  publicKeyPems: readonly string[] = MAC_UPDATE_PUBLIC_KEYS,
+  publicKeyPems: readonly string[] = UPDATE_PUBLIC_KEYS,
   maxArchiveBytes: number = MAX_UPDATE_ARCHIVE_BYTES,
 ): Promise<boolean> {
   if (!publicKeyPems.length) return false
@@ -421,35 +425,50 @@ async function readStagedPlist(
   }
 }
 
+export interface SignedUpdateVerifyDeps {
+  filePath: string | null
+  expectedSha512?: string | null
+  /** When true, require expectedSha512 to be present as a secondary integrity digest. */
+  requireSha512?: boolean
+  expectedVersion?: string
+  currentVersion?: string | null
+  sigPath?: string | null
+  signature?: string | null
+  downloadUrl?: string | null
+  sigUrl?: string | null
+  allowedDownloadHosts?: readonly string[]
+  maxArchiveBytes?: number
+  publicKeys?: readonly string[]
+  existsSync?: (path: string) => boolean
+  statSize?: (path: string) => number
+  readSignatureFile?: (path: string) => string
+  fetchSignature?: (url: string, allowedHosts?: readonly string[]) => Promise<string | null>
+  verifyEd25519?: (
+    filePath: string,
+    signatureText: string,
+    publicKeyPems: readonly string[],
+  ) => Promise<boolean>
+  verifySha512?: (filePath: string, expectedBase64: string) => Promise<boolean>
+}
+
+export interface SignedUpdateVerifyOutcome {
+  ok: boolean
+  reason?: 'missing-file' | 'integrity-failed'
+  error?: string
+  resolvedSignature?: string
+}
+
 /**
- * Fallback installer for macOS when Squirrel.Mac rejects code-signature validation
- * (e.g. adhoc/unsigned builds): re-verifies the downloaded ZIP's SHA-512 hash,
- * extracts with `ditto`, verifies CFBundleIdentifier and version, then swaps the
- * running bundle in-place once the app quits.
+ * Shared fail-closed verification for downloaded update packages (.zip / .exe):
+ * validates file existence, HTTPS allowlisted host, anti-downgrade version,
+ * size bounds, detached Ed25519 `.sig` (<= 4 KiB) against `UPDATE_PUBLIC_KEYS`,
+ * and secondary SHA-512 integrity check.
  */
-export async function prepareAndInstallMacZipUpdate(
-  deps: MacZipUpdateDeps,
-): Promise<MacZipInstallOutcome> {
-  if (!deps.packaged || deps.platform !== 'darwin') {
-    return { ok: false, reason: 'unsupported', error: 'macOS packaged install required' }
-  }
-  if (isEphemeralInstall(deps.resourcesPath, deps.env)) {
-    return {
-      ok: false,
-      reason: 'not-writable',
-      error: 'Cannot self-update while running from a read-only disk image or temporary folder.',
-    }
-  }
-  const targetBundle = macAppBundlePath(deps.exePath)
+export async function verifySignedUpdateArtifact(
+  deps: SignedUpdateVerifyDeps,
+): Promise<SignedUpdateVerifyOutcome> {
   const checkExists = deps.existsSync ?? existsSync
-  if (!targetBundle || !checkExists(targetBundle)) {
-    return {
-      ok: false,
-      reason: 'not-writable',
-      error: 'Could not locate the installed application bundle.',
-    }
-  }
-  if (!deps.zipPath || !checkExists(deps.zipPath)) {
+  if (!deps.filePath || !checkExists(deps.filePath)) {
     return {
       ok: false,
       reason: 'missing-file',
@@ -477,7 +496,7 @@ export async function prepareAndInstallMacZipUpdate(
   const maxArchiveBytes = deps.maxArchiveBytes ?? MAX_UPDATE_ARCHIVE_BYTES
   let archiveSize: number
   try {
-    archiveSize = deps.statSize ? deps.statSize(deps.zipPath) : statSync(deps.zipPath).size
+    archiveSize = deps.statSize ? deps.statSize(deps.filePath) : statSync(deps.filePath).size
   } catch {
     archiveSize = -1
   }
@@ -489,7 +508,7 @@ export async function prepareAndInstallMacZipUpdate(
     }
   }
 
-  if (!deps.expectedSha512) {
+  if (deps.requireSha512 !== false && !deps.expectedSha512) {
     return {
       ok: false,
       reason: 'integrity-failed',
@@ -497,37 +516,39 @@ export async function prepareAndInstallMacZipUpdate(
     }
   }
 
-  const canWrite = deps.canWritePath ?? defaultCanWritePath
-  const resolvedTarget = resolve(targetBundle)
-  if (!(await canWrite(dirname(resolvedTarget))) || !(await canWrite(resolvedTarget))) {
+  const trustedKeys = deps.publicKeys ?? UPDATE_PUBLIC_KEYS
+  if (!trustedKeys.length) {
     return {
       ok: false,
-      reason: 'not-writable',
+      reason: 'integrity-failed',
       error:
-        'DT Office does not have write permission for the installation folder. Download and replace it manually.',
+        'Update signing public keys are not configured (UPDATE_PUBLIC_KEYS is empty). Refusing unverified installer.',
     }
   }
 
-  // Resolve and verify detached Ed25519 signature BEFORE any extraction or xattr modification.
   let signatureText: string | null =
     typeof deps.signature === 'string' && deps.signature.trim().length > 0
       ? deps.signature.trim()
       : null
   if (!signatureText) {
-    const candidateSigPath = deps.sigPath ?? `${deps.zipPath}.sig`
+    const candidateSigPath = deps.sigPath ?? `${deps.filePath}.sig`
     if (checkExists(candidateSigPath)) {
       try {
-        signatureText = (
-          deps.readSignatureFile ?? ((p) => readFileSync(p, 'utf8'))
-        )(candidateSigPath).trim()
+        if (!deps.readSignatureFile && statSync(candidateSigPath).size > MAX_SIGNATURE_BYTES) {
+          signatureText = null
+        } else {
+          const raw = (deps.readSignatureFile ?? ((p) => readFileSync(p, 'utf8')))(
+            candidateSigPath,
+          ).trim()
+          signatureText = Buffer.byteLength(raw, 'utf8') <= MAX_SIGNATURE_BYTES ? raw : null
+        }
       } catch {
         signatureText = null
       }
     }
   }
   if (!signatureText) {
-    const sigUrl =
-      deps.sigUrl ?? (deps.downloadUrl ? `${deps.downloadUrl}.sig` : null)
+    const sigUrl = deps.sigUrl ?? (deps.downloadUrl ? `${deps.downloadUrl}.sig` : null)
     if (sigUrl) {
       if (!isAllowedUpdateDownloadUrl(sigUrl, deps.allowedDownloadHosts)) {
         return {
@@ -554,11 +575,10 @@ export async function prepareAndInstallMacZipUpdate(
     }
   }
 
-  const trustedKeys = deps.publicKeys ?? MAC_UPDATE_PUBLIC_KEYS
   const verifyEd =
     deps.verifyEd25519 ??
     ((p, sig, keys) => verifyFileEd25519Signature(p, sig, keys, maxArchiveBytes))
-  if (!(await verifyEd(deps.zipPath, signatureText, trustedKeys))) {
+  if (!(await verifyEd(deps.filePath, signatureText, trustedKeys))) {
     return {
       ok: false,
       reason: 'integrity-failed',
@@ -566,13 +586,82 @@ export async function prepareAndInstallMacZipUpdate(
     }
   }
 
-  // SHA-512 remains as a secondary archive integrity check.
-  const verifySha = deps.verifySha512 ?? verifyFileSha512
-  if (!(await verifySha(deps.zipPath, deps.expectedSha512))) {
+  // SHA-512 remains as a secondary archive integrity check when metadata supplies it.
+  if (deps.expectedSha512) {
+    const verifySha = deps.verifySha512 ?? verifyFileSha512
+    if (!(await verifySha(deps.filePath, deps.expectedSha512))) {
+      return {
+        ok: false,
+        reason: 'integrity-failed',
+        error: 'Downloaded update failed integrity verification. Please retry.',
+      }
+    }
+  }
+
+  return { ok: true, resolvedSignature: signatureText }
+}
+
+/**
+ * Fallback installer for macOS when Squirrel.Mac rejects code-signature validation
+ * (e.g. adhoc/unsigned builds): re-verifies the downloaded ZIP's Ed25519 `.sig`
+ * and SHA-512 hash, extracts with `ditto`, verifies CFBundleIdentifier and version,
+ * then swaps the running bundle in-place once the app quits.
+ */
+export async function prepareAndInstallMacZipUpdate(
+  deps: MacZipUpdateDeps,
+): Promise<MacZipInstallOutcome> {
+  if (!deps.packaged || deps.platform !== 'darwin') {
+    return { ok: false, reason: 'unsupported', error: 'macOS packaged install required' }
+  }
+  if (isEphemeralInstall(deps.resourcesPath, deps.env)) {
     return {
       ok: false,
-      reason: 'integrity-failed',
-      error: 'Downloaded update failed integrity verification. Please retry.',
+      reason: 'not-writable',
+      error: 'Cannot self-update while running from a read-only disk image or temporary folder.',
+    }
+  }
+  const targetBundle = macAppBundlePath(deps.exePath)
+  const checkExists = deps.existsSync ?? existsSync
+  if (!targetBundle || !checkExists(targetBundle)) {
+    return {
+      ok: false,
+      reason: 'not-writable',
+      error: 'Could not locate the installed application bundle.',
+    }
+  }
+
+  const verified = await verifySignedUpdateArtifact({
+    filePath: deps.zipPath,
+    expectedSha512: deps.expectedSha512,
+    requireSha512: true,
+    expectedVersion: deps.expectedVersion,
+    currentVersion: deps.currentVersion,
+    sigPath: deps.sigPath,
+    signature: deps.signature,
+    downloadUrl: deps.downloadUrl,
+    sigUrl: deps.sigUrl,
+    allowedDownloadHosts: deps.allowedDownloadHosts,
+    maxArchiveBytes: deps.maxArchiveBytes,
+    publicKeys: deps.publicKeys,
+    existsSync: checkExists,
+    statSize: deps.statSize,
+    readSignatureFile: deps.readSignatureFile,
+    fetchSignature: deps.fetchSignature,
+    verifyEd25519: deps.verifyEd25519,
+    verifySha512: deps.verifySha512,
+  })
+  if (!deps.zipPath || !verified.ok) {
+    return { ok: false, reason: verified.reason ?? 'missing-file', error: verified.error }
+  }
+
+  const canWrite = deps.canWritePath ?? defaultCanWritePath
+  const resolvedTarget = resolve(targetBundle)
+  if (!(await canWrite(dirname(resolvedTarget))) || !(await canWrite(resolvedTarget))) {
+    return {
+      ok: false,
+      reason: 'not-writable',
+      error:
+        'DT Office does not have write permission for the installation folder. Download and replace it manually.',
     }
   }
 

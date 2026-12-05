@@ -911,37 +911,16 @@ const config = {
   afterAllArtifactBuild: 'build/notarize-dmg.js',
 }
 
-// Windows in-package code signing. Security features that judge every PE
-// individually (Smart App Control, WDAC/AppLocker, AV heuristics) block
-// unsigned child processes — the unsigned xlsx-sidecar.exe died with
-// "spawn UNKNOWN" on such machines even though the installer itself was
-// signed. When CI exports GENOFFICE_WIN_SIGN_MODE ("test" = alpha
-// self-signed PFX, "production" = DigiCert KeyLocker — the two modes of
-// scripts/win-sign.cjs, whose env-var contract applies here too), every
-// binary electron-builder signs for win (GenOffice.exe, the NSIS
-// uninstaller, and the installer) goes through that script. The static
-// extraResources binaries (xlsx-sidecar.exe, win-ocr.exe) are signed by the
-// workflow before packaging since electron-builder does not sign
-// extraResources. Unset (local / fork builds) keeps the old behavior:
-// electron-builder has no signing config and packages everything unsigned.
+// Windows code signing: if GENOFFICE_WIN_SIGN_MODE is explicitly requested, fail
+// cleanly instead of invoking an absent scripts/win-sign.cjs helper. Standard
+// electron-builder CSC_LINK / CSC_KEY_PASSWORD / Azure Trusted Signing remain
+// supported natively; unsigned builds leave win signing unset and rely on
+// detached Ed25519 .exe.sig verification (without setting publisherName).
 const winSignMode = process.env.GENOFFICE_WIN_SIGN_MODE
 if (winSignMode) {
-  if (winSignMode !== 'test' && winSignMode !== 'production') {
-    throw new Error(`GENOFFICE_WIN_SIGN_MODE must be "test" or "production", got "${winSignMode}"`)
-  }
-  config.win.signtoolOptions = {
-    // Single pass per file: the sha1+sha256 dual-signing default is a
-    // pre-Win8 relic and would invoke the hook twice per binary.
-    signingHashAlgorithms: ['sha256'],
-    sign: (configuration) => {
-      execFileSync(
-        process.execPath,
-        [join(__dirname, '../../scripts/win-sign.cjs'), winSignMode, configuration.path],
-        { stdio: 'inherit' },
-      )
-      return Promise.resolve()
-    },
-  }
+  throw new Error(
+    `GENOFFICE_WIN_SIGN_MODE="${winSignMode}" is not configured (scripts/win-sign.cjs is absent). Use CSC_LINK / CSC_KEY_PASSWORD or unset GENOFFICE_WIN_SIGN_MODE — see docs/updater-signing.md.`,
+  )
 }
 
 let pkgPublish

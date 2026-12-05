@@ -8,14 +8,14 @@ const INLINE_SAFE_SCHEMES = new Set(['data:', 'blob:', 'about:'])
 
 export interface PrintCspOptions {
   allowScripts?: boolean
-  allowRemoteImages?: boolean
+  allowPublicHttps?: boolean
   assetSchemes?: readonly string[]
 }
 
 export interface HiddenRequestPolicy {
   allowedTempDir?: string
   allowedSchemes?: readonly string[]
-  allowPublicRemote?: boolean
+  allowPublicHttps?: boolean
 }
 
 export interface HiddenPrintWebRequestLike {
@@ -24,6 +24,20 @@ export interface HiddenPrintWebRequestLike {
       details: { url: string; webContentsId?: number },
       callback: (response: { cancel?: boolean }) => void,
     ) => void,
+  ) => void
+  onHeadersReceived?: (
+    listener: (
+      details: {
+        url: string
+        statusCode?: number
+        responseHeaders?: Record<string, string | string[]>
+        webContentsId?: number
+      },
+      callback: (response: { cancel?: boolean }) => void,
+    ) => void,
+  ) => void
+  onBeforeRedirect?: (
+    listener: (details: { url: string; redirectURL: string; webContentsId?: number }) => void,
   ) => void
 }
 
@@ -82,18 +96,17 @@ function isLocalOrPrivateHost(hostname: string): boolean {
 
 /**
  * Build a strict Content-Security-Policy string for hidden file:// print and
- * export windows. Disables authored scripts, outbound XHR/fetch/WebSocket
- * connections, plugins, frames, and form submissions by default.
+ * export windows. Always disables authored scripts, outbound fetch/XHR/WS,
+ * plugins, frames, and forms; optionally permits public HTTPS images, styles,
+ * and fonts (still filtered by webRequest).
  */
 export function buildStrictPrintCsp(options: PrintCspOptions = {}): string {
   const assets = (options.assetSchemes ?? []).map((s) => (s.endsWith(':') ? s : `${s}:`)).join(' ')
   const assetToken = assets ? ` ${assets}` : ''
+  const httpsToken = options.allowPublicHttps ? ' https:' : ''
   const scriptSrc = options.allowScripts
     ? `'unsafe-inline' 'unsafe-eval' file:${assetToken}`
     : `'none'`
-  const imgSrc = options.allowRemoteImages
-    ? `data: blob: file: https:${assetToken}`
-    : `data: blob: file:${assetToken}`
   return [
     "default-src 'none'",
     `script-src ${scriptSrc}`,
@@ -104,9 +117,9 @@ export function buildStrictPrintCsp(options: PrintCspOptions = {}): string {
     "worker-src 'none'",
     "form-action 'none'",
     `base-uri file:${assetToken}`,
-    `style-src 'unsafe-inline' file: data:${assetToken}`,
-    `img-src ${imgSrc}`,
-    `font-src data: file:${assetToken}`,
+    `style-src 'unsafe-inline' file: data:${httpsToken}${assetToken}`,
+    `img-src data: blob: file:${httpsToken}${assetToken}`,
+    `font-src data: file:${httpsToken}${assetToken}`,
   ].join('; ')
 }
 
@@ -159,17 +172,39 @@ export function isAllowedHiddenRequestUrl(
       return false
     }
   }
-  if (url.protocol === 'http:' || url.protocol === 'https:') {
-    if (!policy.allowPublicRemote) return false
+  // Plain http:// is always blocked; https:// is allowed only for public hosts when enabled.
+  if (url.protocol === 'https:') {
+    if (!policy.allowPublicHttps) return false
     return !isLocalOrPrivateHost(url.hostname)
   }
   return false
 }
 
+/** Check whether a 3xx Location redirect header points to an invalid/blocked target. */
+export function isAllowedRedirectLocation(
+  baseUrl: string,
+  responseHeaders: Record<string, string | string[]> | undefined,
+  policy: HiddenRequestPolicy,
+): boolean {
+  if (!responseHeaders) return true
+  const locEntry = Object.entries(responseHeaders).find(([k]) => k.toLowerCase() === 'location')
+  if (!locEntry) return true
+  const rawLoc = Array.isArray(locEntry[1]) ? locEntry[1][0] : locEntry[1]
+  if (!rawLoc || typeof rawLoc !== 'string') return true
+  let resolved: string
+  try {
+    resolved = new URL(rawLoc.trim(), baseUrl).href
+  } catch {
+    return false
+  }
+  return isAllowedHiddenRequestUrl(resolved, policy)
+}
+
 /**
  * Lock down a hidden print/export `WebContents`:
  * - Deny window.open popups and unexpected navigations (`will-navigate`).
- * - Block loopback/private-network/remote network and out-of-temp `file://` reads.
+ * - Block plain `http://`, loopback/private/metadata targets, out-of-temp `file://`,
+ *   and redirects (`Location`) pointing to blocked destinations.
  * - Auto-dismiss JS alert/confirm/prompt dialogs via CDP so `printToPDF` cannot hang.
  */
 export function hardenHiddenPrintWebContents(
@@ -207,6 +242,22 @@ export function hardenHiddenPrintWebContents(
         }
         callback({ cancel: !isAllowedHiddenRequestUrl(details.url, entry) })
       })
+      webRequest.onHeadersReceived?.((details, callback) => {
+        const entry =
+          details.webContentsId !== undefined ? mapRef.get(details.webContentsId) : undefined
+        if (!entry) {
+          callback({})
+          return
+        }
+        const status = details.statusCode ?? 0
+        if (status >= 300 && status < 400) {
+          if (!isAllowedRedirectLocation(details.url, details.responseHeaders, entry)) {
+            callback({ cancel: true })
+            return
+          }
+        }
+        callback({})
+      })
     }
     policyMap.set(wc.id, policy)
   }
@@ -235,7 +286,6 @@ export function hardenHiddenPrintWebContents(
     policyMap?.delete(wc.id)
     if (attachedHere && wc.debugger) {
       try {
-        // detach if Electron exposes it
         ;(wc.debugger as unknown as { detach?: () => void }).detach?.()
       } catch {}
     }

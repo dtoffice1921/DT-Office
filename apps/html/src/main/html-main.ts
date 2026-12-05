@@ -988,11 +988,11 @@ const HTML_EXPORT_TIMEOUT_MS = 180_000
 
 const HTML_PRINT_CSP = buildStrictPrintCsp({
   allowScripts: false,
-  allowRemoteImages: false,
+  allowPublicHttps: true,
   assetSchemes: ['html-asset:'],
 })
 
-/** Print the document in a hidden sandboxed window (with scripts/network/dialogs blocked). */
+/** Print the document in a hidden sandboxed window (with scripts/localhost/private-IP/dialogs blocked, public HTTPS assets allowed). */
 async function renderPrintPdf(
   html: string,
   docPath: string | undefined,
@@ -1004,7 +1004,7 @@ async function renderPrintPdf(
   })
   const guard = hardenHiddenPrintWebContents(printWin.webContents, {
     allowedSchemes: ['html-asset:'],
-    allowPublicRemote: false,
+    allowPublicHttps: true,
   })
   let tempDir: string | undefined
   try {
@@ -1050,7 +1050,7 @@ function printHtml(html: string, docPath: string | undefined): Promise<PrintDial
   })
   const guard = hardenHiddenPrintWebContents(win.webContents, {
     allowedSchemes: ['html-asset:'],
-    allowPublicRemote: false,
+    allowPublicHttps: true,
   })
   return printHtmlDocument({
     html: injectPrintCspMeta(buildPreviewDocument(html, base), HTML_PRINT_CSP),

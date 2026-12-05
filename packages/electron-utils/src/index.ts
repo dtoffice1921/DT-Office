@@ -196,6 +196,7 @@ export {
   hardenHiddenPrintWebContents,
   injectPrintCspMeta,
   isAllowedHiddenRequestUrl,
+  isAllowedRedirectLocation,
   type HiddenPrintWebContentsLike,
   type HiddenRequestPolicy,
   type PrintCspOptions,

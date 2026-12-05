@@ -11,16 +11,16 @@ import {
 export async function printMarkdownPdf(html: string): Promise<Buffer> {
   const csp = buildStrictPrintCsp({
     allowScripts: false,
-    allowRemoteImages: false,
-    assetSchemes: ['md-asset:'],
+    allowPublicHttps: true,
+    assetSchemes: ['md-asset:', 'genoffice-app:'],
   })
   const printWin = new BrowserWindow({
     show: false,
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   })
   const guard = hardenHiddenPrintWebContents(printWin.webContents, {
-    allowedSchemes: ['md-asset:'],
-    allowPublicRemote: false,
+    allowedSchemes: ['md-asset:', 'genoffice-app:'],
+    allowPublicHttps: true,
   })
   let tempDir: string | undefined
   try {

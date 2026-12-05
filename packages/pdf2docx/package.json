@@ -14,7 +14,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@embedpdf/pdfium": "^2.15.0",
+    "@embedpdf/pdfium": "^2.15.1",
     "@genoffice/docx-engine": "*",
     "@genoffice/pptx-engine": "*",
     "bidi-js": "^1.0.3",

@@ -77,7 +77,9 @@ function loadConfig(opts: {
         return {
           ...require(id),
           existsSync: (path: string) =>
-            String(path).endsWith('xlsx-sidecar') ? opts.sidecarExists !== false : true,
+            String(path).endsWith('xlsx-sidecar') || String(path).endsWith('xlsx-sidecar.exe')
+              ? opts.sidecarExists !== false
+              : true,
           readFileSync: (path: string, encoding: string) => {
             if (String(path).endsWith('genoffice.cjs')) {
               return `const __cliAppVersion = ${JSON.stringify(baked)};\n`
@@ -217,5 +219,28 @@ describe('linux sidecar architecture guard', () => {
     )
     expect(message).toContain('aarch64-unknown-linux-gnu')
     expect(message).not.toContain('x86_64-unknown-linux-gnu')
+  })
+
+  it('blocks win32 packaging when xlsx-sidecar.exe is missing (x64 and arm64)', async () => {
+    const { config: x64Config } = loadConfig({ baked: shellPackage.version, sidecarExists: false })
+    await expect(x64Config.beforePack({ electronPlatformName: 'win32' })).rejects.toThrow(
+      /win extraResources source missing:.*x86_64-pc-windows-gnu/,
+    )
+
+    const { config: arm64Config } = loadConfig({
+      baked: shellPackage.version,
+      sidecarExists: false,
+      env: { GENOFFICE_WIN_ARM64: '1' },
+    })
+    await expect(arm64Config.beforePack({ electronPlatformName: 'win32' })).rejects.toThrow(
+      /win extraResources source missing:.*aarch64-pc-windows-msvc/,
+    )
+  })
+
+  it('blocks darwin non-universal packaging when xlsx-sidecar is missing', async () => {
+    const { config } = loadConfig({ baked: shellPackage.version, sidecarExists: false })
+    await expect(config.beforePack({ electronPlatformName: 'darwin' })).rejects.toThrow(
+      /darwin extraResources source missing:.*xlsx-sidecar/,
+    )
   })
 })

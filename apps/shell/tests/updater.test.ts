@@ -1113,4 +1113,45 @@ describe('checkForUpdatesNow (Settings & Help manual check)', () => {
     expect(downloadUpdate).not.toHaveBeenCalled()
     expect(checkForUpdatesAndNotify).toHaveBeenCalledTimes(3)
   })
+
+  it('ignores injected testHooks (including testHooks.publicKeys and fetchSignature) when NODE_ENV !== test', async () => {
+    setPlatform('win32')
+    appState.exePath = 'C:\\Program Files\\DT Office\\DT Office.exe'
+    const fixture = createSignedFakeExe()
+    const hookFetch = vi.fn(async () => fixture.sigB64)
+    const hookRemove = vi.fn(async () => {})
+    const origEnv = process.env.NODE_ENV
+    try {
+      process.env.NODE_ENV = 'production'
+      const { initAutoUpdater } = await loadUpdater()
+      initAutoUpdater(
+        () => null,
+        'stable',
+        () => true,
+        () => false,
+        () => true,
+        undefined,
+        undefined,
+        {
+          publicKeys: [WIN_TEST_KEYS.publicKey],
+          fetchSignature: hookFetch,
+          removeFile: hookRemove,
+        },
+      )
+      const files = [{ url: 'DT-Office-Setup-1.0.1.exe', sha512: fixture.sha512 }]
+      updaterState.listeners.get('update-available')!({ version: '1.0.1', files })
+      await updaterState.listeners.get('update-downloaded')!({
+        version: '1.0.1',
+        files,
+        downloadedFile: fixture.exeFile,
+      })
+      // Since testHooks.publicKeys was ignored in production, empty UPDATE_PUBLIC_KEYS failed closed
+      expect(hookFetch).not.toHaveBeenCalled()
+      expect(hookRemove).not.toHaveBeenCalled()
+      expect(existsSync(fixture.exeFile)).toBe(false)
+      expect(quitAndInstall).not.toHaveBeenCalled()
+    } finally {
+      process.env.NODE_ENV = origEnv
+    }
+  })
 })

@@ -751,9 +751,10 @@ export function initAutoUpdater(
   confirmBeforeInstall?: () => Promise<boolean>,
   /** Roll back close-confirmed state if update installation fails without quitting */
   onInstallFailed?: () => void,
-  /** Optional hooks used strictly by unit tests. */
+  /** Optional hooks used strictly by unit tests (`NODE_ENV === 'test'`). */
   testHooks?: AutoUpdaterTestHooks,
 ): void {
+  const effectiveHooks = process.env.NODE_ENV === 'test' ? testHooks : undefined
   if (started) return
   started = true
   setUpdateParentWindow(getWindow)
@@ -904,8 +905,8 @@ export function initAutoUpdater(
         platform: process.platform,
         downloadUrl: downloadedArchiveUrl,
         allowedDownloadHosts: feedHost,
-        publicKeys: testHooks?.publicKeys ?? UPDATE_PUBLIC_KEYS,
-        fetchSignature: testHooks?.fetchSignature,
+        publicKeys: effectiveHooks?.publicKeys ?? UPDATE_PUBLIC_KEYS,
+        fetchSignature: effectiveHooks?.fetchSignature,
       })
       return outcome.ok ? null : (outcome.error ?? 'Windows installer failed Ed25519 verification.')
     }
@@ -962,7 +963,7 @@ export function initAutoUpdater(
 
   const removeCachedWindowsUpdateFiles = async (filePath: string | null): Promise<void> => {
     autoUpdater.autoInstallOnAppQuit = false
-    const unlinkFile = testHooks?.removeFile ?? ((p: string) => rm(p, { force: true }))
+    const unlinkFile = effectiveHooks?.removeFile ?? ((p: string) => rm(p, { force: true }))
     if (filePath) {
       const targets = [
         filePath,
@@ -1003,8 +1004,8 @@ export function initAutoUpdater(
       downloadUrl: downloadedArchiveUrl,
       sigUrl: downloadedSigUrl,
       allowedDownloadHosts: feedHost,
-      publicKeys: testHooks?.publicKeys ?? UPDATE_PUBLIC_KEYS,
-      fetchSignature: testHooks?.fetchSignature,
+      publicKeys: effectiveHooks?.publicKeys ?? UPDATE_PUBLIC_KEYS,
+      fetchSignature: effectiveHooks?.fetchSignature,
     })
     if (!outcome.ok) {
       const msg =

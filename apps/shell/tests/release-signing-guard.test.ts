@@ -175,7 +175,30 @@ describe('release-signing-guard', () => {
       }),
     ).rejects.toThrow(/mismatch/i)
 
-    // (c) Version mismatch (manifest signed 1.0.1 verified against 1.0.2) rejected
+    // (c) Version mismatch (manifest signed 1.0.1 verified against 1.0.2) rejected,
+    // while CLI tag form "v1.0.1" normalizes cleanly and malformed versions are rejected
+    await expect(
+      verifySignedReleaseArtifact({
+        artifactPath: exePath,
+        sigPath: expectedSig,
+        version: 'v1.0.1',
+        platform: 'win32',
+        publicKeys: [keys.publicKey],
+        verifyArtifactFn: verifySignedUpdateArtifact,
+      }),
+    ).resolves.toBe(true)
+
+    await expect(
+      verifySignedReleaseArtifact({
+        artifactPath: exePath,
+        sigPath: expectedSig,
+        version: 'bad-version',
+        platform: 'win32',
+        publicKeys: [keys.publicKey],
+        verifyArtifactFn: verifySignedUpdateArtifact,
+      }),
+    ).rejects.toThrow(/valid SemVer/i)
+
     await expect(
       verifySignedReleaseArtifact({
         artifactPath: exePath,

@@ -178,11 +178,30 @@ interface ParsedSemver {
 }
 
 const STRICT_SEMVER_RE =
-  /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/i
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
+
+/** True strictly when `raw` uses canonical SemVer without a `"v"` prefix. */
+export function isCanonicalUpdateVersion(raw: string): boolean {
+  if (typeof raw !== 'string') return false
+  const trimmed = raw.trim()
+  return trimmed === raw && STRICT_SEMVER_RE.test(trimmed)
+}
+
+/**
+ * Normalize CLI/tag release versions (stripping an optional leading `v`/`V`) to
+ * canonical SemVer without a `"v"` prefix, or return `null` when malformed.
+ */
+export function normalizeUpdateVersion(raw: string): string | null {
+  if (typeof raw !== 'string') return null
+  const stripped = raw.trim().replace(/^v/i, '')
+  if (!STRICT_SEMVER_RE.test(stripped)) return null
+  return stripped
+}
 
 function parseSemver(raw: string): ParsedSemver | null {
   if (typeof raw !== 'string') return null
   const trimmed = raw.trim()
+  if (trimmed !== raw) return null
   const match = STRICT_SEMVER_RE.exec(trimmed)
   if (!match) return null
   const major = Number(match[1])
@@ -440,6 +459,10 @@ function artifactFilenameOf(filePath: string): string {
  * Ed25519 signature over reconstructed fields against `UPDATE_PUBLIC_KEYS`, and streaming
  * SHA-512 verification (never reading the full archive into memory).
  */
+function allowTestVerificationHooks(): boolean {
+  return process.env.NODE_ENV === 'test'
+}
+
 export async function verifySignedUpdateArtifact(
   deps: SignedUpdateVerifyDeps,
 ): Promise<SignedUpdateVerifyOutcome> {
@@ -450,11 +473,25 @@ export async function verifySignedUpdateArtifact(
       error: 'Refusing update: current application version is missing.',
     }
   }
+  if (!isCanonicalUpdateVersion(deps.currentVersion)) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: `Refusing update: current application version "${deps.currentVersion}" must use canonical SemVer without "v" prefix.`,
+    }
+  }
   if (typeof deps.expectedVersion !== 'string' || !deps.expectedVersion.trim()) {
     return {
       ok: false,
       reason: 'integrity-failed',
       error: 'Refusing update: feed version is missing.',
+    }
+  }
+  if (!isCanonicalUpdateVersion(deps.expectedVersion)) {
+    return {
+      ok: false,
+      reason: 'integrity-failed',
+      error: `Refusing update: feed version "${deps.expectedVersion}" must use canonical SemVer without "v" prefix.`,
     }
   }
   const runtimePlatform = deps.platform ?? process.platform
@@ -466,7 +503,13 @@ export async function verifySignedUpdateArtifact(
     }
   }
 
-  const checkExists = deps.existsSync ?? existsSync
+  const testHooksEnabled = allowTestVerificationHooks()
+  const checkExists = (testHooksEnabled ? deps.existsSync : undefined) ?? existsSync
+  const customStatSize = testHooksEnabled ? deps.statSize : undefined
+  const customReadSignatureFile = testHooksEnabled ? deps.readSignatureFile : undefined
+  const customFetchSignature = testHooksEnabled ? deps.fetchSignature : undefined
+  const customVerifyEd25519 = testHooksEnabled ? deps.verifyEd25519 : undefined
+  const customVerifySha512 = testHooksEnabled ? deps.verifySha512 : undefined
   if (!deps.filePath || !checkExists(deps.filePath)) {
     return {
       ok: false,
@@ -485,7 +528,7 @@ export async function verifySignedUpdateArtifact(
   const maxArchiveBytes = deps.maxArchiveBytes ?? MAX_UPDATE_ARCHIVE_BYTES
   let archiveSize: number
   try {
-    archiveSize = deps.statSize ? deps.statSize(deps.filePath) : statSync(deps.filePath).size
+    archiveSize = customStatSize ? customStatSize(deps.filePath) : statSync(deps.filePath).size
   } catch {
     archiveSize = -1
   }
@@ -523,10 +566,10 @@ export async function verifySignedUpdateArtifact(
     const candidateSigPath = deps.sigPath ?? `${deps.filePath}.sig`
     if (checkExists(candidateSigPath)) {
       try {
-        if (!deps.readSignatureFile && statSync(candidateSigPath).size > MAX_SIGNATURE_BYTES) {
+        if (!customReadSignatureFile && statSync(candidateSigPath).size > MAX_SIGNATURE_BYTES) {
           signatureText = null
         } else {
-          const raw = (deps.readSignatureFile ?? ((p) => readFileSync(p, 'utf8')))(
+          const raw = (customReadSignatureFile ?? ((p) => readFileSync(p, 'utf8')))(
             candidateSigPath,
           ).trim()
           signatureText = Buffer.byteLength(raw, 'utf8') <= MAX_SIGNATURE_BYTES ? raw : null
@@ -547,7 +590,7 @@ export async function verifySignedUpdateArtifact(
         }
       }
       try {
-        signatureText = await (deps.fetchSignature ?? defaultFetchSignatureText)(
+        signatureText = await (customFetchSignature ?? defaultFetchSignatureText)(
           sigUrl,
           deps.allowedDownloadHosts,
         )
@@ -567,6 +610,23 @@ export async function verifySignedUpdateArtifact(
 
   const manifest = parseSignedUpdateManifest(signatureText, maxArchiveBytes)
   if (!manifest) {
+    try {
+      const rawObj = JSON.parse(signatureText) as { version?: unknown }
+      if (
+        rawObj &&
+        typeof rawObj === 'object' &&
+        typeof rawObj.version === 'string' &&
+        /^v/i.test(rawObj.version.trim())
+      ) {
+        return {
+          ok: false,
+          reason: 'integrity-failed',
+          error: `Refusing update: signed manifest version "${rawObj.version}" must use canonical SemVer without "v" prefix.`,
+        }
+      }
+    } catch {
+      // fall through to generic malformed error
+    }
     return {
       ok: false,
       reason: 'integrity-failed',
@@ -617,7 +677,7 @@ export async function verifySignedUpdateArtifact(
   }
 
   const verifyEd =
-    deps.verifyEd25519 ??
+    customVerifyEd25519 ??
     ((m, keys) => verifyManifestEd25519Signature(m, keys))
   if (!(await verifyEd(manifest, trustedKeys))) {
     return {
@@ -636,7 +696,7 @@ export async function verifySignedUpdateArtifact(
   }
 
   // Verify the archive bytes strictly by streaming SHA-512 against the signed manifest.
-  const verifySha = deps.verifySha512 ?? verifyFileSha512
+  const verifySha = customVerifySha512 ?? verifyFileSha512
   if (!(await verifySha(deps.filePath, manifest.sha512))) {
     return {
       ok: false,

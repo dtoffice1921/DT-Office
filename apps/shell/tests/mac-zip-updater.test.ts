@@ -529,17 +529,123 @@ describe('mac-zip-updater', () => {
     ).toBeNull()
     expect(parseSignedUpdateManifest('x'.repeat(5000))).toBeNull()
 
-    // Semver edge cases (strict parser)
+    // Semver edge cases (strict parser: canonical SemVer without "v" prefix)
     expect(isStrictlyNewerVersion('1.0.10', '1.0.9')).toBe(true)
-    expect(isStrictlyNewerVersion('v1.0.8', '1.0.7')).toBe(true)
+    expect(isStrictlyNewerVersion('v1.0.8', '1.0.7')).toBe(false)
     expect(isStrictlyNewerVersion('1.0.8', '1.0.8-beta.1')).toBe(true)
     expect(isStrictlyNewerVersion('1.0.8-beta.10', '1.0.8-beta.2')).toBe(true)
     expect(isStrictlyNewerVersion('1.0.8-beta.2', '1.0.8-beta.10')).toBe(false)
     expect(isStrictlyNewerVersion('1.0.8+build.2', '1.0.8+build.1')).toBe(false)
     expect(isStrictlyNewerVersion('1.0.9+build.1', '1.0.8+build.99')).toBe(true)
-    for (const junk of ['', 'abc', '1.0', '1.0.0-', '1.0.0+', '1.0.0-a..b', '01.0.0']) {
+    for (const junk of ['', 'abc', '1.0', '1.0.0-', '1.0.0+', '1.0.0-a..b', '01.0.0', 'v1.0.0']) {
       expect(isStrictlyNewerVersion(junk, '1.0.0')).toBe(false)
       expect(isStrictlyNewerVersion('2.0.0', junk)).toBe(false)
+    }
+
+    // Canonical version policy: feed "1.0.8" + manifest "v1.0.8" rejected consistently with clear error
+    const vPrefixedManifest = makeSignedManifestJson({
+      platform: 'darwin',
+      version: 'v1.0.8',
+      file: 'DT-Office-1.0.8-arm64-mac.zip',
+      payload,
+      sha512,
+    })
+    const vManifestOutcome = await verifySignedUpdateArtifact({
+      filePath,
+      signature: vPrefixedManifest,
+      expectedSha512: sha512,
+      expectedVersion: '1.0.8',
+      currentVersion: '1.0.7',
+      platform: 'darwin',
+      publicKeys: [TEST_KEYS.publicKey],
+    })
+    expect(vManifestOutcome.ok).toBe(false)
+    expect(vManifestOutcome.error).toContain('"v" prefix')
+
+    const vFeedOutcome = await verifySignedUpdateArtifact({
+      filePath,
+      sigPath,
+      expectedSha512: sha512,
+      expectedVersion: 'v1.0.8',
+      currentVersion: '1.0.7',
+      platform: 'darwin',
+      publicKeys: [TEST_KEYS.publicKey],
+    })
+    expect(vFeedOutcome.ok).toBe(false)
+    expect(vFeedOutcome.error).toContain('"v" prefix')
+
+    // Multiple public keys: accepts 2nd key, rejects unmatched key, ignores malformed/non-ed25519 entries
+    const key2 = generateKeyPairSync('ed25519', {
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    })
+    const key3 = generateKeyPairSync('ed25519', {
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    })
+    const rsaKey = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    })
+    const signedByKey2 = parseSignedUpdateManifest(
+      makeSignedManifestJson({
+        platform: 'darwin',
+        version: '1.0.8',
+        file: 'DT-Office-1.0.8-arm64-mac.zip',
+        payload,
+        sha512,
+        privateKey: key2.privateKey,
+      }),
+    )!
+    expect(signedByKey2).not.toBeNull()
+    expect(
+      verifyManifestEd25519Signature(signedByKey2, [
+        TEST_KEYS.publicKey,
+        key2.publicKey,
+      ]),
+    ).toBe(true)
+    expect(
+      verifyManifestEd25519Signature(signedByKey2, [
+        TEST_KEYS.publicKey,
+        key3.publicKey,
+      ]),
+    ).toBe(false)
+    expect(
+      verifyManifestEd25519Signature(signedByKey2, [
+        '-----BEGIN PUBLIC KEY-----\nINVALID\n-----END PUBLIC KEY-----',
+        rsaKey.publicKey,
+        key2.publicKey,
+      ]),
+    ).toBe(true)
+
+    // Verification injection hooks (verifyEd25519/verifySha512/fetchSignature) are ignored outside NODE_ENV=test
+    const origNodeEnv = process.env.NODE_ENV
+    try {
+      process.env.NODE_ENV = 'production'
+      const spoofedVerify = vi.fn(() => true)
+      const bypassed = await verifySignedUpdateArtifact({
+        filePath,
+        signature: makeSignedManifestJson({
+          platform: 'darwin',
+          version: '1.0.8',
+          file: 'DT-Office-1.0.8-arm64-mac.zip',
+          payload,
+          sha512,
+          privateKey: key3.privateKey, // NOT in publicKeys
+        }),
+        expectedSha512: sha512,
+        expectedVersion: '1.0.8',
+        currentVersion: '1.0.7',
+        platform: 'darwin',
+        publicKeys: [TEST_KEYS.publicKey],
+        verifyEd25519: spoofedVerify,
+        verifySha512: async () => true,
+      })
+      expect(bypassed.ok).toBe(false)
+      expect(spoofedVerify).not.toHaveBeenCalled()
+    } finally {
+      process.env.NODE_ENV = origNodeEnv
     }
   })
 
@@ -634,12 +740,13 @@ describe('mac-zip-updater', () => {
     writeFileSync(zipPath, payload)
     execFileSync(
       process.execPath,
-      [signScript, '--file', zipPath, '--version', '1.0.8', '--key', keyOut],
+      [signScript, '--file', zipPath, '--version', 'v1.0.8', '--key', keyOut],
       { stdio: 'pipe' },
     )
     const sigText = readFileSync(`${zipPath}.sig`, 'utf8')
     const parsed = parseSignedUpdateManifest(sigText)
     expect(parsed).not.toBeNull()
+    expect(parsed?.version).toBe('1.0.8')
     const verified = await verifySignedUpdateArtifact({
       filePath: zipPath,
       sigPath: `${zipPath}.sig`,
@@ -650,5 +757,14 @@ describe('mac-zip-updater', () => {
       publicKeys: [pubPem],
     })
     expect(verified).toMatchObject({ ok: true })
+
+    // sign-update.mjs rejects non-semver --version strings cleanly
+    expect(() =>
+      execFileSync(
+        process.execPath,
+        [signScript, '--file', zipPath, '--version', 'not-a-semver', '--key', keyOut],
+        { stdio: 'pipe' },
+      ),
+    ).toThrow()
   })
 })

@@ -15,6 +15,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
+  normalizeUpdateVersion,
   UPDATE_PUBLIC_KEYS,
   verifySignedUpdateArtifact,
 } from '../apps/shell/src/shared/update-signing.ts'
@@ -122,9 +123,11 @@ export async function verifySignedReleaseArtifact({
   if (targetPlatform !== 'win32' && targetPlatform !== 'darwin') {
     throw new Error(`Unsupported or unrecognized release artifact platform: ${resolvedArtifact}`)
   }
-  const expectedVersion = version?.trim()
+  const expectedVersion = version ? normalizeUpdateVersion(version) : null
   if (!expectedVersion) {
-    throw new Error('Release version is required to verify signed update manifest.')
+    throw new Error(
+      `Release version "${version ?? ''}" is missing or not valid SemVer (expected e.g. "1.0.8").`,
+    )
   }
 
   const outcome = await verifyArtifactFn({

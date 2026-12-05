@@ -6,16 +6,17 @@ Until a valid public key is embedded in `UPDATE_PUBLIC_KEYS`, update verificatio
 
 ---
 
-## 1. Generate a Signing Keypair
+## 1. Generate Signing Keypairs (Primary + Offline Backup)
 
-Generate an Ed25519 keypair **outside the repository** (`gen-update-key.mjs` refuses paths inside the repo and writes the private key with `0600` permissions):
+Generate **two** independent Ed25519 keypairs **outside the repository** before the very first signed release (`gen-update-key.mjs` refuses paths inside the repo and writes each private key with `0600` permissions):
 
 ```bash
-node scripts/gen-update-key.mjs --out ~/.secrets/dt-office-update-ed25519.pem
+node scripts/gen-update-key.mjs --out ~/.secrets/dt-office-update-primary.pem
+node scripts/gen-update-key.mjs --out ~/.secrets/dt-office-update-backup.pem
 ```
 
-1. Store `~/.secrets/dt-office-update-ed25519.pem` in your offline password manager / CI secret store (`UPDATE_SIGNING_KEY` or `UPDATE_SIGNING_KEY_PATH`). **Never commit it.**
-2. Copy the `BEGIN PUBLIC KEY ... END PUBLIC KEY` output printed to stdout into `UPDATE_PUBLIC_KEYS` in [`apps/shell/src/shared/update-signing.ts`](../apps/shell/src/shared/update-signing.ts).
+1. Use `~/.secrets/dt-office-update-primary.pem` for routine CI/release signing (`UPDATE_SIGNING_KEY` or `UPDATE_SIGNING_KEY_PATH`). Store `~/.secrets/dt-office-update-backup.pem` strictly **offline** (air-gapped vault / hardware-encrypted backup). **Never commit either private key.**
+2. Embed **both** `BEGIN PUBLIC KEY ... END PUBLIC KEY` outputs inside `UPDATE_PUBLIC_KEYS` in [`apps/shell/src/shared/update-signing.ts`](../apps/shell/src/shared/update-signing.ts) starting from the first signed release: `[PRIMARY_PUBLIC_KEY, BACKUP_PUBLIC_KEY]`. Having an offline backup key pre-trusted in deployed clients avoids bricking auto-update if the primary signing key is ever lost or revoked.
 
 ---
 
@@ -83,22 +84,36 @@ Upload both the installer (`.zip` / `.exe`) and its matching `.sig` to GitHub Re
   - Verifies `<artifact>.sig` (v1 version-bound JSON manifest) against `UPDATE_PUBLIC_KEYS` using `crypto.verify` before running any installer or `ditto` extraction. Archive SHA-512 is streamed (`createReadStream`) against the signed manifest digest and feed digest.
   - On Windows (`win32`), `autoInstallOnAppQuit` stays `false` permanently (`BaseUpdater.addQuitHandler()` is never armed with a synchronous unverified quit handler). Updates verify **(i) immediately after download/cache-hit** in `update-downloaded` (UI locks the **Restart & Install** button in a `'verifying'` state until verification completes) and **(ii) immediately before every `quitAndInstall`**. Silent auto-install-on-quit is intentionally disabled on Windows — include in release notes that users click **Restart & Install** so every install passes pre-execution Ed25519 verification. Failed checks delete cached `.exe`/`.sig`/`update-info.json`.
   - Never rely on `NsisUpdater.verifyUpdateCodeSignature` alone (`electron-updater@6.8.9` skips that hook whenever `app-update.yml` has `publisherName == null`), and **never set or spoof `publisherName`** without a real Authenticode certificate (otherwise `electron-updater` rejects valid unsigned installers).
+- **Canonical version normalization:** All signed manifests, update feed checks, and `isStrictlyNewerVersion` comparisons require canonical SemVer **without** a `"v"` prefix (e.g. `"1.0.8"`, never `"v1.0.8"`). `scripts/sign-update.mjs` and `scripts/release-signing-guard.mjs` normalize CLI/tag inputs (`"v1.0.8"` → `"1.0.8"`) and reject malformed version strings, while `verifySignedUpdateArtifact` refuses any feed or manifest carrying a `"v"`-prefixed version.
 - **Anti-downgrade & anti-replay:** Strict semver comparison (`isStrictlyNewerVersion`) rejects any signed `manifest.version <= currentVersion` (mandatory `currentVersion`) and rejects signed manifests whose `version`, `platform`, `file`, or `size` disagrees with the running app / update feed.
+- **Test hooks locked down:** Verification override hooks (`verifyEd25519`, `verifySha512`, `existsSync`, `statSize`, `readSignatureFile`, `fetchSignature`) and `testHooks` (`publicKeys`, `fetchSignature`, `removeFile`) have no env/CLI/IPC/config wiring and are explicitly ignored unless `NODE_ENV === 'test'`.
 - **Origin & size bounds:** Allows downloads and `.sig` fetches (max `4 KiB`) only over `https://` from GitHub Releases hosts (or the explicit baked `https://` feed host in `app-update.yml`), capped at `1 GiB` (`MAX_UPDATE_ARCHIVE_BYTES`).
 
 ---
 
-## 4. Key Rotation
+## 4. Key Rotation & Recovery
 
-Because `UPDATE_PUBLIC_KEYS` accepts an array of SPKI PEM keys:
+Because `UPDATE_PUBLIC_KEYS` embeds multiple trusted SPKI PEM keys (recommended `[PRIMARY_PUBLIC_KEY, BACKUP_PUBLIC_KEY]` from release #1):
 
-1. Generate the new private key outside the repo (`~/.secrets/dt-office-update-v2.pem`).
-2. Add the **new** public key alongside the **old** public key (`[NEW_PUBLIC_KEY, OLD_PUBLIC_KEY]`), and ship a transition release signed with the old key.
-3. Once clients upgrade past the transition version, sign subsequent releases with the new key and remove the old public key in a later release.
+1. **Routine rotation:**
+   - Generate a new keypair offline (`dt-office-update-next.pem`).
+   - Add the new public key to `UPDATE_PUBLIC_KEYS` (`[PRIMARY, BACKUP, NEXT]`) and ship a transition release signed with `PRIMARY`.
+   - Once clients upgrade past that transition release, sign subsequent releases with `NEXT` and retire `PRIMARY` in a later update.
+2. **Emergency recovery (if `PRIMARY` is lost or compromised):**
+   - Generate a replacement primary key (`dt-office-update-v2.pem`), update `UPDATE_PUBLIC_KEYS` to remove the compromised key (`[V2_PUBLIC_KEY, BACKUP_PUBLIC_KEY]`), and sign the recovery release with the **offline `BACKUP` private key**.
+   - Existing clients already trust `BACKUP_PUBLIC_KEY`, verify the recovery release cleanly, and migrate to `V2_PUBLIC_KEY`.
 
 ---
 
-## 5. Migration Path: Apple Developer ID & Chứng chỉ Code Signing Windows
+## 5. Known Remaining Risks (Rủi ro còn lại)
+
+- **Windows per-machine / elevated NSIS TOCTOU window:** Current [`electron-builder.cjs`](../apps/shell/electron-builder.cjs) configures `nsis: { oneClick: false, allowToChangeInstallationDirectory: true }` without `perMachine: false` lock or `allowElevation: false`. Per `electron-builder` NSIS defaults (`oneClick: false` shows the install-mode wizard with `perMachine: false` default and `allowElevation: true`), a per-machine install or UAC-elevated update executes the `.exe` cached in user-writable `%LocalAppData%\...\pending\`. Between check `(ii)` and NSIS elevation, same-user local privilege escalation via file swap remains theoretically possible until installers are either restricted to non-elevated per-user installs or protected by Windows Authenticode (`publisherName`) + OS-level code signing.
+- **Version freeze / holdback attack:** Signed manifests bind `(platform, version, file, size, sha512)` against downgrades to `<= currentVersion`, but do not yet include a monotonic timestamp/expiration pin. An attacker controlling an intermediate feed/CDN mirror can withhold newer releases and freeze clients on an older signed version that is still newer than what the client currently runs.
+- **Bootstrap / First-Release Trust-On-First-Use (TOFU):** Any client running an older build prior to the first release embedding `UPDATE_PUBLIC_KEYS` receives that initial signed-update keyset via an unsigned (or non-Ed25519) channel / fresh installer download. Obtaining full OS-level code signing (Apple Developer ID + Notarization; Windows Authenticode + `publisherName`) remains essential to protect initial installs.
+
+---
+
+## 6. Migration Path: Apple Developer ID & Chứng chỉ Code Signing Windows
 
 ### macOS: Apple Developer ID + Notarization
 1. Configure a Developer ID Application certificate (`CSC_LINK` / `CSC_KEY_PASSWORD` or local keychain).

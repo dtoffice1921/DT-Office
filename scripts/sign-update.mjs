@@ -14,6 +14,7 @@ import { basename, resolve } from 'node:path'
 import {
   buildUpdateManifestSigningMessage,
   MAX_SIGNATURE_BYTES,
+  normalizeUpdateVersion,
 } from '../apps/shell/src/shared/update-signing.ts'
 
 function parseArgs(argv) {
@@ -97,7 +98,12 @@ async function main() {
   }
 
   const targetPlatform = resolvePlatform(platform.trim(), resolvedFile)
-  const cleanVersion = version.trim()
+  const cleanVersion = normalizeUpdateVersion(version)
+  if (!cleanVersion) {
+    throw new Error(
+      `Invalid --version "${version}": expected canonical SemVer (e.g. "1.0.8" or "v1.0.8").`,
+    )
+  }
   const fileName = basename(resolvedFile)
   const size = statSync(resolvedFile).size
   if (!Number.isSafeInteger(size) || size <= 0) {

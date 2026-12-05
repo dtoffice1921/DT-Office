@@ -176,6 +176,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Check build (all workspaces & renderer bundles)
+        run: npm run check:build
+
       - name: Regenerate test fixtures
         run: npm run fixtures
 

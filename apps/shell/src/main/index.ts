@@ -167,11 +167,13 @@ import {
 } from './launch-paths'
 import {
   decryptAiSettingsSecrets,
+  decryptAiSettingsSecretsWithReport,
   decryptKeyRecord,
+  decryptKeyRecordWithReport,
   defaultUserConfigRoots,
-  encryptKeyRecord,
   hardenSettingsFilePermissions,
   migrateLegacyPlaintextSecrets,
+  prepareKeyRecordForSave,
   registerSecretCipher,
 } from '@genoffice/ai-provider'
 import {
@@ -5113,19 +5115,49 @@ function registerHomeIpc(): void {
     readFileSearchSettings(),
   )
 
+  ipcMain.handle(HOME_CHANNELS.unreadableSecrets, () => {
+    const aiPath = join(app.getPath('userData'), 'ai-settings.json')
+    let aiSlots: string[] = []
+    if (existsSync(aiPath)) {
+      try {
+        aiSlots = decryptAiSettingsSecretsWithReport(
+          JSON.parse(readFileSync(aiPath, 'utf8')),
+        ).failedSlots
+      } catch {
+        aiSlots = []
+      }
+    }
+    const rawFs = readAppSettings(APP_SETTINGS_PATH()).fileSearch as
+      | Record<string, unknown>
+      | undefined
+    const keyFail = rawFs?.keys ? decryptKeyRecordWithReport(rawFs.keys as Record<string, unknown>).failedKeys : []
+    return { aiSlots, fileSearchKeys: keyFail }
+  })
+
   ipcMain.handle(
     HOME_CHANNELS.setFileSearchSettings,
     (_event, patch: unknown): FileSearchSettings => {
       const current = readFileSearchSettings()
+      const rawApp = readAppSettings(APP_SETTINGS_PATH())
+      const rawFs =
+        rawApp.fileSearch && typeof rawApp.fileSearch === 'object' && !Array.isArray(rawApp.fileSearch)
+          ? (rawApp.fileSearch as Record<string, unknown>)
+          : {}
       const p = (patch && typeof patch === 'object' ? patch : {}) as Partial<FileSearchSettings>
       const next = normalizeFileSearchSettings({
         ...current,
         ...p,
         keys: { ...current.keys, ...(p.keys ?? {}) },
       })
-      const persisted: FileSearchSettings = {
+      const persisted: Record<string, unknown> = {
         ...next,
-        keys: encryptKeyRecord(next.keys).next as FileSearchSettings['keys'],
+        keys: prepareKeyRecordForSave(next.keys, rawFs.keys),
+      }
+      if (rawFs.jevKeys && typeof rawFs.jevKeys === 'object' && !Array.isArray(rawFs.jevKeys)) {
+        persisted.jevKeys = prepareKeyRecordForSave(
+          rawFs.jevKeys as Record<string, unknown>,
+          rawFs.jevKeys,
+        )
       }
       writeAppSetting(APP_SETTINGS_PATH(), 'fileSearch', persisted)
       hardenSettingsFilePermissions(APP_SETTINGS_PATH())
@@ -7197,7 +7229,6 @@ app.on('second-instance', (_event, argv, _cwd, additionalData) => {
 
 installNavigationGuard(app)
 installContextMenu(app, () => contextMenuLabels(currentLang()))
-registerAiIpc()
 const openHomeSettings = (section: 'aiModel' | 'skills'): void => {
   const win = shellWindow
   if (!win || win.isDestroyed()) return
@@ -7210,12 +7241,8 @@ const openHomeSettings = (section: 'aiModel' | 'skills'): void => {
 }
 ipcMain.handle('ai:open-model-settings', () => openHomeSettings('aiModel'))
 ipcMain.handle('ai:open-skills-settings', () => openHomeSettings('skills'))
-// Model file naming. Registered here beside the other AI wiring so every
-// window type can reach it.
-registerAiNamingIpc(() => currentLang())
 registerProjectIpc()
 registerDocsIpc()
-registerHomeIpc()
 registerIntegrationsIpc({
   settingsPath: APP_SETTINGS_PATH,
   window: () => shellWindow,
@@ -7308,6 +7335,10 @@ app.whenReady().then(async () => {
       ],
     })
   }
+  // Secret-reading AI/home IPCs only bind after registerSecretCipher & migration complete.
+  registerAiIpc()
+  registerAiNamingIpc(() => currentLang())
+  registerHomeIpc()
   if (process.platform === 'darwin' && app.dock) {
     for (const candidate of [
       join(process.resourcesPath, 'icon.png'),

@@ -8,12 +8,15 @@ import {
   SecretCipherError,
   decryptAiSettingsSecrets,
   decryptAiSettingsSecretsWithReport,
+  decryptKeyRecordWithReport,
   decryptSecret,
   encryptAiSettingsSecrets,
   encryptSecret,
   getRegisteredSecretCipher,
   isEncryptedSecret,
   migrateLegacyPlaintextSecrets,
+  prepareAiSettingsForSave,
+  prepareKeyRecordForSave,
   registerSecretCipher,
   setSafeStorageForTests,
   tryDecryptSecret,
@@ -378,5 +381,117 @@ describe('secret-store', () => {
     } finally {
       rmSync(base, { recursive: true, force: true })
     }
+  })
+
+  it('allows idempotent multiple registerSecretCipher calls across modules without throwing or leaking state', () => {
+    const c1: SecretCipher = {
+      isAvailable: () => true,
+      encryptString: (p) => Buffer.from(`V1:${p}`, 'utf8'),
+      decryptString: (b) => {
+        const s = b.toString('utf8')
+        if (!s.startsWith('V1:')) throw new Error('v1 mismatch')
+        return s.slice(3)
+      },
+    }
+    const c2: SecretCipher = {
+      isAvailable: () => true,
+      encryptString: (p) => Buffer.from(`V2:${p}`, 'utf8'),
+      decryptString: (b) => {
+        const s = b.toString('utf8')
+        if (!s.startsWith('V2:')) throw new Error('v2 mismatch')
+        return s.slice(3)
+      },
+    }
+
+    expect(() => registerSecretCipher(c1)).not.toThrow()
+    expect(() => registerSecretCipher(c1)).not.toThrow()
+    const sealed = encryptSecret('key-1')
+    expect(decryptSecret(sealed)).toBe('key-1')
+
+    expect(() => registerSecretCipher(c2)).not.toThrow()
+    expect(decryptSecret(sealed)).toBe('')
+    const sealed2 = encryptSecret('key-2')
+    expect(decryptSecret(sealed2)).toBe('key-2')
+  })
+
+  it('preserves undecryptable enc:v1 keys in ai-settings.json and app-settings keys when saving unrelated settings', () => {
+    const oldKeyBlob = `${ENCRYPTED_SECRET_PREFIX}${Buffer.from('OLD_SIGN_KEY').toString('base64')}`
+    const oldCustomBlob = `${ENCRYPTED_SECRET_PREFIX}${Buffer.from('OLD_CUSTOM').toString('base64')}`
+    const oldMediaBlob = `${ENCRYPTED_SECRET_PREFIX}${Buffer.from('OLD_MEDIA').toString('base64')}`
+    const oldSearchBlob = `${ENCRYPTED_SECRET_PREFIX}${Buffer.from('OLD_SEARCH').toString('base64')}`
+
+    // Simulate ad-hoc update where existing cipher cannot decrypt old blobs
+    const newCipher: SecretCipher = {
+      isAvailable: () => true,
+      encryptString: (p) => Buffer.from(`NEW:${p}`, 'utf8'),
+      decryptString: (b) => {
+        const s = b.toString('utf8')
+        if (!s.startsWith('NEW:')) throw new Error('Keychain ACL changed')
+        return s.slice(4)
+      },
+    }
+    registerSecretCipher(newCipher)
+
+    const onDiskAi = {
+      provider: 'gemini',
+      providers: {
+        gemini: { apiKey: oldKeyBlob, model: 'gemini-3.5-flash' },
+        openai: { apiKey: `${ENCRYPTED_SECRET_PREFIX}${Buffer.from('NEW:ok-openai').toString('base64')}`, model: 'gpt-5' },
+      },
+      customEndpoints: [{ id: 'ep-1', name: 'Local', baseUrl: 'https://x.test', apiKey: oldCustomBlob, model: 'm' }],
+      media: {
+        imageProvider: 'gemini',
+        providers: { gemini: { apiKey: oldMediaBlob, imageModel: 'imagen-3', analysisModel: '' } },
+      },
+      search: {
+        provider: 'serper',
+        providers: { serper: { apiKey: oldSearchBlob } },
+      },
+    }
+
+    const report = decryptAiSettingsSecretsWithReport(onDiskAi)
+    expect(report.failedSlots).toEqual([
+      'providers.gemini',
+      'customEndpoints.ep-1',
+      'media.providers.gemini',
+      'search.providers.serper',
+    ])
+    expect(report.value.providers.gemini.apiKey).toBe('')
+    expect(report.value.providers.openai.apiKey).toBe('ok-openai')
+
+    // User changes model & replaces ONLY search key, leaving other unreadable slots blank
+    const edited = {
+      ...report.value,
+      providers: {
+        ...report.value.providers,
+        gemini: { ...report.value.providers.gemini, model: 'gemini-3.8-flash', apiKey: '' },
+      },
+      search: {
+        provider: 'serper',
+        providers: { serper: { apiKey: 'brand-new-serper-key' } },
+      },
+    }
+    const saved = prepareAiSettingsForSave(edited, onDiskAi)
+    expect(saved.providers.gemini.apiKey).toBe(oldKeyBlob)
+    expect(saved.providers.gemini.model).toBe('gemini-3.8-flash')
+    expect(saved.customEndpoints[0]!.apiKey).toBe(oldCustomBlob)
+    expect(saved.media.providers.gemini.apiKey).toBe(oldMediaBlob)
+    expect(decryptSecret(saved.providers.openai.apiKey)).toBe('ok-openai')
+    expect(decryptSecret(saved.search.providers.serper.apiKey)).toBe('brand-new-serper-key')
+
+    // App-settings fileSearch.keys & jevKeys preservation when toggling rerank / changing endpoint
+    const onDiskKeys = {
+      openrouter: oldKeyBlob,
+      openai: `${ENCRYPTED_SECRET_PREFIX}${Buffer.from('NEW:sk-fs').toString('base64')}`,
+    }
+    const keyReport = decryptKeyRecordWithReport(onDiskKeys)
+    expect(keyReport.failedKeys).toEqual(['openrouter'])
+    expect(keyReport.next.openrouter).toBe('')
+    expect(keyReport.next.openai).toBe('sk-fs')
+
+    const savedKeys = prepareKeyRecordForSave({ openrouter: '', openai: 'sk-fs', tavily: 'tv-new' }, onDiskKeys)
+    expect(savedKeys.openrouter).toBe(oldKeyBlob)
+    expect(decryptSecret(savedKeys.openai)).toBe('sk-fs')
+    expect(decryptSecret(savedKeys.tavily)).toBe('tv-new')
   })
 })

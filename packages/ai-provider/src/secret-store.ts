@@ -204,7 +204,8 @@ function writeRestrictedJsonAtomic(filePath: string, data: unknown): void {
 
 function transformSlotMap(
   slots: unknown,
-  fn: (val: string) => string,
+  prefix: string,
+  fn: (val: string, slotPath: string) => string,
 ): { changed: boolean; next: unknown } {
   if (!slots || typeof slots !== 'object' || Array.isArray(slots)) {
     return { changed: false, next: slots }
@@ -215,7 +216,7 @@ function transformSlotMap(
     if (rawCfg && typeof rawCfg === 'object' && !Array.isArray(rawCfg)) {
       const cfg = { ...(rawCfg as Record<string, unknown>) }
       if (typeof cfg.apiKey === 'string' && cfg.apiKey) {
-        const transformed = fn(cfg.apiKey)
+        const transformed = fn(cfg.apiKey, `${prefix}.${id}`)
         if (transformed !== cfg.apiKey) changed = true
         cfg.apiKey = transformed
       }
@@ -229,7 +230,7 @@ function transformSlotMap(
 
 function transformAiSettingsObject<T>(
   raw: T,
-  fn: (val: string) => string,
+  fn: (val: string, slotPath: string) => string,
 ): { changed: boolean; value: T } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { changed: false, value: raw }
@@ -238,17 +239,18 @@ function transformAiSettingsObject<T>(
   let changed = false
 
   if (obj.providers) {
-    const res = transformSlotMap(obj.providers, fn)
+    const res = transformSlotMap(obj.providers, 'providers', fn)
     if (res.changed) changed = true
     obj.providers = res.next
   }
 
   if (Array.isArray(obj.customEndpoints)) {
-    obj.customEndpoints = obj.customEndpoints.map((entry) => {
+    obj.customEndpoints = obj.customEndpoints.map((entry, idx) => {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry
       const e = { ...(entry as Record<string, unknown>) }
       if (typeof e.apiKey === 'string' && e.apiKey) {
-        const transformed = fn(e.apiKey)
+        const id = typeof e.id === 'string' && e.id ? e.id : String(idx)
+        const transformed = fn(e.apiKey, `customEndpoints.${id}`)
         if (transformed !== e.apiKey) changed = true
         e.apiKey = transformed
       }
@@ -258,7 +260,7 @@ function transformAiSettingsObject<T>(
 
   if (obj.media && typeof obj.media === 'object' && !Array.isArray(obj.media)) {
     const media = { ...(obj.media as Record<string, unknown>) }
-    const res = transformSlotMap(media.providers, fn)
+    const res = transformSlotMap(media.providers, 'media.providers', fn)
     if (res.changed) changed = true
     media.providers = res.next
     obj.media = media
@@ -266,7 +268,7 @@ function transformAiSettingsObject<T>(
 
   if (obj.search && typeof obj.search === 'object' && !Array.isArray(obj.search)) {
     const search = { ...(obj.search as Record<string, unknown>) }
-    const res = transformSlotMap(search.providers, fn)
+    const res = transformSlotMap(search.providers, 'search.providers', fn)
     if (res.changed) changed = true
     search.providers = res.next
     obj.search = search
@@ -294,15 +296,133 @@ export function decryptAiSettingsSecrets<T>(
 export function decryptAiSettingsSecretsWithReport<T>(
   raw: T,
   storage: SafeStorageLike | SecretCipher | null = registeredCipher,
-): { value: T; errors: SecretCipherError[] } {
+): { value: T; errors: SecretCipherError[]; failedSlots: string[] } {
   const cipher = normalizeCipher(storage)
   const errors: SecretCipherError[] = []
-  const { value } = transformAiSettingsObject(raw, (v) => {
+  const failedSlots: string[] = []
+  const { value } = transformAiSettingsObject(raw, (v, slotPath) => {
     const res = tryDecryptSecret(v, cipher)
-    if (!res.ok && res.error) errors.push(res.error)
+    if (!res.ok && res.error) {
+      errors.push(res.error)
+      failedSlots.push(slotPath)
+    }
     return res.value
   })
-  return { value, errors }
+  return { value, errors, failedSlots }
+}
+
+function collectUnreadableEncryptedSlots(
+  raw: unknown,
+  cipher: SafeStorageLike | null,
+): Map<string, string> {
+  const unreadable = new Map<string, string>()
+  transformAiSettingsObject(raw, (val, slotPath) => {
+    if (isEncryptedSecret(val) && !tryDecryptSecret(val, cipher).ok) {
+      unreadable.set(slotPath, val)
+    }
+    return val
+  })
+  return unreadable
+}
+
+function applyFallbackToEmptySlot(
+  slotObj: unknown,
+  slotPath: string,
+  unreadable: ReadonlyMap<string, string>,
+): void {
+  const preserved = unreadable.get(slotPath)
+  if (!preserved || !slotObj || typeof slotObj !== 'object' || Array.isArray(slotObj)) return
+  const rec = slotObj as Record<string, unknown>
+  if (typeof rec.apiKey !== 'string' || !rec.apiKey.trim()) {
+    rec.apiKey = preserved
+  }
+}
+
+/**
+ * Encrypt plaintext keys in `incoming`, while preserving any existing
+ * `enc:v1:...` key on disk that could not be decrypted unless the caller
+ * explicitly provides a non-empty replacement key. Prevents unrelated setting
+ * edits from wiping unreadable encrypted secrets.
+ */
+export function prepareAiSettingsForSave<T>(
+  incoming: T,
+  existingOnDisk: unknown,
+  storage: SafeStorageLike | SecretCipher | null = registeredCipher,
+): T {
+  const cipher = normalizeCipher(storage)
+  const encrypted = encryptAiSettingsSecrets(incoming, cipher)
+  if (!encrypted || typeof encrypted !== 'object' || Array.isArray(encrypted)) {
+    return encrypted
+  }
+  const unreadable = collectUnreadableEncryptedSlots(existingOnDisk, cipher)
+  if (unreadable.size === 0) return encrypted
+
+  const copy = { ...(encrypted as Record<string, unknown>) }
+  for (const [slotPath, preserved] of unreadable) {
+    if (slotPath.startsWith('providers.')) {
+      const id = slotPath.slice('providers.'.length)
+      const map =
+        copy.providers && typeof copy.providers === 'object' && !Array.isArray(copy.providers)
+          ? { ...(copy.providers as Record<string, unknown>) }
+          : {}
+      if (map[id] && typeof map[id] === 'object' && !Array.isArray(map[id])) {
+        const entry = { ...(map[id] as Record<string, unknown>) }
+        applyFallbackToEmptySlot(entry, slotPath, unreadable)
+        map[id] = entry
+      } else if (!(id in map)) {
+        map[id] = { apiKey: preserved, model: '' }
+      }
+      copy.providers = map
+    } else if (slotPath.startsWith('customEndpoints.') && Array.isArray(copy.customEndpoints)) {
+      const targetId = slotPath.slice('customEndpoints.'.length)
+      copy.customEndpoints = copy.customEndpoints.map((entry, idx) => {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry
+        const e = { ...(entry as Record<string, unknown>) }
+        const id = typeof e.id === 'string' && e.id ? e.id : String(idx)
+        if (id === targetId) applyFallbackToEmptySlot(e, slotPath, unreadable)
+        return e
+      })
+    } else if (slotPath.startsWith('media.providers.')) {
+      const id = slotPath.slice('media.providers.'.length)
+      const media =
+        copy.media && typeof copy.media === 'object' && !Array.isArray(copy.media)
+          ? { ...(copy.media as Record<string, unknown>) }
+          : {}
+      const map =
+        media.providers && typeof media.providers === 'object' && !Array.isArray(media.providers)
+          ? { ...(media.providers as Record<string, unknown>) }
+          : {}
+      if (map[id] && typeof map[id] === 'object' && !Array.isArray(map[id])) {
+        const entry = { ...(map[id] as Record<string, unknown>) }
+        applyFallbackToEmptySlot(entry, slotPath, unreadable)
+        map[id] = entry
+      } else if (!(id in map)) {
+        map[id] = { apiKey: preserved, imageModel: '', analysisModel: '' }
+      }
+      media.providers = map
+      copy.media = media
+    } else if (slotPath.startsWith('search.providers.')) {
+      const id = slotPath.slice('search.providers.'.length)
+      const search =
+        copy.search && typeof copy.search === 'object' && !Array.isArray(copy.search)
+          ? { ...(copy.search as Record<string, unknown>) }
+          : {}
+      const map =
+        search.providers && typeof search.providers === 'object' && !Array.isArray(search.providers)
+          ? { ...(search.providers as Record<string, unknown>) }
+          : {}
+      if (map[id] && typeof map[id] === 'object' && !Array.isArray(map[id])) {
+        const entry = { ...(map[id] as Record<string, unknown>) }
+        applyFallbackToEmptySlot(entry, slotPath, unreadable)
+        map[id] = entry
+      } else if (!(id in map)) {
+        map[id] = { apiKey: preserved }
+      }
+      search.providers = map
+      copy.search = search
+    }
+  }
+  return copy as T
 }
 
 export function encryptKeyRecord(
@@ -331,12 +451,53 @@ export function decryptKeyRecord(
   keys: Record<string, unknown> | undefined | null,
   storage: SafeStorageLike | SecretCipher | null = registeredCipher,
 ): Record<string, string> {
+  return decryptKeyRecordWithReport(keys, storage).next
+}
+
+export function decryptKeyRecordWithReport(
+  keys: Record<string, unknown> | undefined | null,
+  storage: SafeStorageLike | SecretCipher | null = registeredCipher,
+): { next: Record<string, string>; errors: SecretCipherError[]; failedKeys: string[] } {
   const cipher = normalizeCipher(storage)
   const next: Record<string, string> = {}
-  if (!keys || typeof keys !== 'object') return next
+  const errors: SecretCipherError[] = []
+  const failedKeys: string[] = []
+  if (!keys || typeof keys !== 'object') return { next, errors, failedKeys }
   for (const [k, v] of Object.entries(keys)) {
     if (typeof v !== 'string') continue
-    next[k] = decryptSecret(v.trim(), cipher)
+    const res = tryDecryptSecret(v.trim(), cipher)
+    if (!res.ok && res.error) {
+      errors.push(res.error)
+      failedKeys.push(k)
+    }
+    next[k] = res.value
+  }
+  return { next, errors, failedKeys }
+}
+
+/**
+ * Encrypt key-map entries while preserving any existing `enc:v1:...` entry on
+ * disk that could not be decrypted unless `incomingKeys[k]` provides a
+ * non-empty replacement key.
+ */
+export function prepareKeyRecordForSave(
+  incomingKeys: Record<string, unknown> | undefined | null,
+  existingOnDiskKeys: unknown,
+  storage: SafeStorageLike | SecretCipher | null = registeredCipher,
+): Record<string, string> {
+  const cipher = normalizeCipher(storage)
+  const next = encryptKeyRecord(incomingKeys, cipher).next
+  if (!existingOnDiskKeys || typeof existingOnDiskKeys !== 'object' || Array.isArray(existingOnDiskKeys)) {
+    return next
+  }
+  for (const [k, rawVal] of Object.entries(existingOnDiskKeys as Record<string, unknown>)) {
+    if (typeof rawVal !== 'string') continue
+    const trimmed = rawVal.trim()
+    if (!isEncryptedSecret(trimmed)) continue
+    if (tryDecryptSecret(trimmed, cipher).ok) continue
+    if (typeof next[k] !== 'string' || !next[k].trim()) {
+      next[k] = trimmed
+    }
   }
   return next
 }

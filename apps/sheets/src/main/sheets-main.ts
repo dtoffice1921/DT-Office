@@ -135,9 +135,9 @@ import {
   decryptAiSettingsSecrets,
   defaultAiSettings,
   activeProvider,
-  encryptAiSettingsSecrets,
   getGeminiApiKey,
   hardenSettingsFilePermissions,
+  prepareAiSettingsForSave,
   registerSecretCipher,
   maxOutputTokensOf,
   resolveAiSettings,
@@ -4532,7 +4532,10 @@ export function registerSheetsAiIpc(): void {
   ipcMain.handle(IPC_CHANNELS.aiSetSettings, async (event, input: unknown) => {
     sessionFor(event)
     const settings = aiSettingsInputSchema.parse(input)
-    writeJsonAtomic(SETTINGS_PATH(), encryptAiSettingsSecrets(settings))
+    writeJsonAtomic(
+      SETTINGS_PATH(),
+      prepareAiSettingsForSave(settings, readJson<Record<string, unknown>>(SETTINGS_PATH(), {})),
+    )
     hardenSettingsFilePermissions(SETTINGS_PATH())
     for (const wc of webContents.getAllWebContents())
       if (!wc.isDestroyed()) wc.send(IPC_CHANNELS.aiSettingsChanged)

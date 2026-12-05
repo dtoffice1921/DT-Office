@@ -24,9 +24,9 @@ import {
   decryptAiSettingsSecrets,
   defaultAiSettings,
   activeProvider,
-  encryptAiSettingsSecrets,
   getGeminiApiKey,
   hardenSettingsFilePermissions,
+  prepareAiSettingsForSave,
   maxOutputTokensOf,
   resolveAiSettings,
   sanitizeAiSettings,
@@ -166,7 +166,10 @@ export function registerAiIpc(): void {
       console.warn('[ai] rejected invalid ai:set-settings payload')
       return
     }
-    writeJsonAtomic(AI_SETTINGS_PATH(), encryptAiSettingsSecrets(sanitized))
+    writeJsonAtomic(
+      AI_SETTINGS_PATH(),
+      prepareAiSettingsForSave(sanitized, readJson<Record<string, unknown>>(AI_SETTINGS_PATH(), {})),
+    )
     hardenSettingsFilePermissions(AI_SETTINGS_PATH())
     for (const wc of webContents.getAllWebContents())
       if (!wc.isDestroyed()) wc.send('ai:settings-changed')

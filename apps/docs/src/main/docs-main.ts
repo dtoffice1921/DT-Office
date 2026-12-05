@@ -131,9 +131,9 @@ import {
   activeProvider,
   testMediaProvider,
   decryptAiSettingsSecretsWithReport,
-  encryptAiSettingsSecrets,
   getGeminiApiKey,
   hardenSettingsFilePermissions,
+  prepareAiSettingsForSave,
   registerSecretCipher,
   type AiMediaProviderConfig,
   type AiMediaProviderId,
@@ -4652,7 +4652,7 @@ export function registerAiIpc(): void {
       errors.length === 0
     ) {
       stored.gskToolsEnabled = true
-      writeJsonAtomic(SETTINGS_PATH(), encryptAiSettingsSecrets({ ...rawStored, gskToolsEnabled: true }))
+      writeJsonAtomic(SETTINGS_PATH(), prepareAiSettingsForSave({ ...rawStored, gskToolsEnabled: true }, rawStored))
       hardenSettingsFilePermissions(SETTINGS_PATH())
     }
     const settings = resolveAiSettings(stored, defaultAiSettings())
@@ -4695,7 +4695,10 @@ export function registerAiIpc(): void {
     if (sanitized.providers?.gemini?.model?.trim()) {
       process.env.GEMINI_MODEL = sanitized.providers.gemini.model.trim()
     }
-    writeJsonAtomic(SETTINGS_PATH(), encryptAiSettingsSecrets(sanitized))
+    writeJsonAtomic(
+      SETTINGS_PATH(),
+      prepareAiSettingsForSave(sanitized, readJson<Record<string, unknown>>(SETTINGS_PATH(), {})),
+    )
     hardenSettingsFilePermissions(SETTINGS_PATH())
     broadcastAiSettingsChanged()
   })
@@ -7360,7 +7363,6 @@ export function startDocsStandalone(): void {
     mainWindow?.focus()
   })
 
-  registerAiIpc()
   registerProjectIpc()
   registerDocsIpc()
 
@@ -7370,6 +7372,7 @@ export function startDocsStandalone(): void {
       encryptString: (plain) => safeStorage.encryptString(plain),
       decryptString: (buf) => safeStorage.decryptString(buf),
     })
+    registerAiIpc()
     installRendererProtocol({ docs: join(__dirname, '../renderer') })
     setUiLang(normalizeLang(process.env.GENOFFICE_LANG ?? app.getLocale()))
     // packaged builds get the Dock icon from icon.icns; dev shows Electron's default

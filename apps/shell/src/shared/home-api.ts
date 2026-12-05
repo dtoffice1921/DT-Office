@@ -248,6 +248,11 @@ export interface FileSearchPage {
   }
 }
 
+export interface UnreadableSecretStatus {
+  aiSlots: string[]
+  fileSearchKeys: string[]
+}
+
 /**
  * Default-app ownership of the Office document types. `others` lists the apps
  * (display names) currently holding at least one type; `manualOnly` means the
@@ -274,6 +279,7 @@ export interface HomeApi {
   rerankSearch(query: { q: string; paths: string[] }): Promise<FileSearchRerank | null>
   getFileSearchSettings(): Promise<FileSearchSettings>
   setFileSearchSettings(patch: Partial<FileSearchSettings>): Promise<FileSearchSettings>
+  getUnreadableSecrets?(): Promise<UnreadableSecretStatus>
   /** one two-document judgement against the (possibly unsaved) settings */
   testFileSearchRerank(settings: FileSearchSettings): Promise<{ ok: boolean; error?: string }>
   /** starred files (independent of the recent list), newest first (paged) */
@@ -762,6 +768,7 @@ export const HOME_CHANNELS = {
   rerankSearch: 'home:rerank-search',
   getFileSearchSettings: 'home:get-file-search-settings',
   setFileSearchSettings: 'home:set-file-search-settings',
+  unreadableSecrets: 'home:unreadable-secrets',
   testFileSearchRerank: 'home:test-file-search-rerank',
   starred: 'home:starred',
   statPaths: 'home:stat-paths',

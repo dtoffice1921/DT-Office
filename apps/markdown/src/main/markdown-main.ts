@@ -10,9 +10,11 @@ import {
   ipcMain,
   net,
   protocol,
+  safeStorage,
   shell,
 } from 'electron'
 import type { WebContents } from 'electron'
+import { registerSecretCipher } from '@genoffice/ai-provider'
 import {
   MAX_REMOTE_IMAGE_BYTES,
   configuredDefaultSaveDir,
@@ -1469,6 +1471,11 @@ export function startMarkdownStandalone(): void {
     rendererFile: join(__dirname, '../renderer/index.html'),
   })
   void app.whenReady().then(() => {
+    registerSecretCipher({
+      isAvailable: () => safeStorage.isEncryptionAvailable(),
+      encryptString: (plain) => safeStorage.encryptString(plain),
+      decryptString: (buf) => safeStorage.decryptString(buf),
+    })
     installRendererProtocol({ markdown: join(__dirname, '../renderer') })
     registerMarkdownIpc()
     const win = new BrowserWindow({

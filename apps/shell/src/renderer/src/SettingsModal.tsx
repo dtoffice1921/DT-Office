@@ -304,6 +304,7 @@ function AiModelPane({ t }: { t: TFunc }) {
     () => window.aiOffice.getAiProviders?.() ?? [],
   )
   const [settings, setSettings] = useState<AiSettings | null>(null)
+  const [unreadableSlots, setUnreadableSlots] = useState<ReadonlySet<string>>(() => new Set())
   const [dirty, setDirty] = useState(false)
   const [saved, setSaved] = useState(false)
   const [testing, setTesting] = useState(false)
@@ -354,6 +355,9 @@ function AiModelPane({ t }: { t: TFunc }) {
         if (codex) {
           void refreshCodexModels(codex.cliPath ?? '', codex.model).catch(() => undefined)
         }
+      })
+      void window.aiOffice.getUnreadableSecrets?.().then((u) => {
+        if (alive && u) setUnreadableSlots(new Set(u.aiSlots))
       })
     }
     load()
@@ -579,6 +583,9 @@ function AiModelPane({ t }: { t: TFunc }) {
         setSettings(toSave)
         setDirty(false)
         setSaved(true)
+        void window.aiOffice.getUnreadableSecrets?.().then((u) => {
+          if (u) setUnreadableSlots(new Set(u.aiSlots))
+        })
       })
       .catch((error) => {
         window.alert(error instanceof Error ? error.message : String(error))
@@ -796,7 +803,13 @@ function AiModelPane({ t }: { t: TFunc }) {
                 <label className="set-field-label" htmlFor="set-ai-key">
                   {t('setAiApiKey')}
                 </label>
-                <div className="set-field-desc">{t('setAiKeyHint')}</div>
+                <div className="set-field-desc">
+                  {(unreadableSlots.has(`providers.${provider}`) ||
+                    (endpoint && unreadableSlots.has(`customEndpoints.${endpoint.id}`))) &&
+                  !config.apiKey.trim()
+                    ? t('setAiKeyUnreadable')
+                    : t('setAiKeyHint')}
+                </div>
               </div>
             </div>
             <input
@@ -804,7 +817,13 @@ function AiModelPane({ t }: { t: TFunc }) {
               className="set-input"
               type="password"
               value={config.apiKey}
-              placeholder={meta?.keyPlaceholder ?? 'API Key'}
+              placeholder={
+                (unreadableSlots.has(`providers.${provider}`) ||
+                  (endpoint && unreadableSlots.has(`customEndpoints.${endpoint.id}`))) &&
+                !config.apiKey.trim()
+                  ? t('setAiKeyUnreadable')
+                  : (meta?.keyPlaceholder ?? 'API Key')
+              }
               spellCheck={false}
               autoComplete="off"
               onChange={(e) => updateConfig({ apiKey: e.target.value.trim() })}
@@ -1133,6 +1152,8 @@ function AiMediaPane({
   )
   const [settings, setSettings] = useState<AiSettings | null>(null)
   const [fileSearch, setFileSearchState] = useState<FileSearchSettings | null>(null)
+  const [unreadableAiSlots, setUnreadableAiSlots] = useState<ReadonlySet<string>>(() => new Set())
+  const [unreadableFsKeys, setUnreadableFsKeys] = useState<ReadonlySet<string>>(() => new Set())
   const [dirty, setDirty] = useState(false)
   const [saved, setSaved] = useState(false)
   const [testing, setTesting] = useState(false)
@@ -1164,6 +1185,11 @@ function AiMediaPane({
     load()
     void window.aiOffice.getFileSearchSettings?.().then((v) => {
       if (alive && v) setFileSearchState(v)
+    })
+    void window.aiOffice.getUnreadableSecrets?.().then((u) => {
+      if (!alive || !u) return
+      setUnreadableAiSlots(new Set(u.aiSlots))
+      setUnreadableFsKeys(new Set(u.fileSearchKeys))
     })
     // this pane saves the whole file too: follow chip switches while clean
     const off = window.aiOffice.onAiSettingsChanged?.(() => {
@@ -1224,6 +1250,11 @@ function AiMediaPane({
         setDirty(false)
         setSaved(true)
         onFileSearchChange?.()
+        void window.aiOffice.getUnreadableSecrets?.().then((u) => {
+          if (!u) return
+          setUnreadableAiSlots(new Set(u.aiSlots))
+          setUnreadableFsKeys(new Set(u.fileSearchKeys))
+        })
       })
       .catch((error) => {
         window.alert(error instanceof Error ? error.message : String(error))
@@ -1408,6 +1439,7 @@ function AiMediaPane({
     value: string,
     placeholder: string,
     onChange: (v: string) => void,
+    unreadable = false,
   ) => (
     <div className="set-field">
       <div className="set-field-text">
@@ -1415,7 +1447,9 @@ function AiMediaPane({
           <label className="set-field-label" htmlFor={id}>
             {t('setAiApiKey')}
           </label>
-          <div className="set-field-desc">{t('setAiKeyHint')}</div>
+          <div className="set-field-desc">
+            {unreadable && !value.trim() ? t('setAiKeyUnreadable') : t('setAiKeyHint')}
+          </div>
         </div>
       </div>
       <input
@@ -1423,7 +1457,7 @@ function AiMediaPane({
         className="set-input"
         type="password"
         value={value}
-        placeholder={placeholder}
+        placeholder={unreadable && !value.trim() ? t('setAiKeyUnreadable') : placeholder}
         spellCheck={false}
         autoComplete="off"
         onChange={(e) => onChange(e.target.value.trim())}
@@ -1538,8 +1572,12 @@ function AiMediaPane({
               config[modelField],
               (m) => updateMediaConfig(id, { [modelField]: m }),
             )}
-            {keyRow(`set-ai-${cap}-key`, config.apiKey, meta.keyPlaceholder, (v) =>
-              updateMediaConfig(id, { apiKey: v }),
+            {keyRow(
+              `set-ai-${cap}-key`,
+              config.apiKey,
+              meta.keyPlaceholder,
+              (v) => updateMediaConfig(id, { apiKey: v }),
+              unreadableAiSlots.has(`media.providers.${id}`),
             )}
             {baseUrlRow(`set-ai-${cap}-base-url`, meta, config.baseUrl ?? '', (v) =>
               updateMediaConfig(id, { baseUrl: v }),
@@ -1590,11 +1628,16 @@ function AiMediaPane({
                       : t('setAiSearchTavilyHint')}
         </div>
         {search.provider !== 'genspark' &&
-          keyRow('set-ai-search-key', searchKey, searchMeta?.keyPlaceholder ?? 'API Key', (v) =>
-            setSearch({
-              ...search,
-              providers: { ...search.providers, [search.provider]: { apiKey: v } },
-            }),
+          keyRow(
+            'set-ai-search-key',
+            searchKey,
+            searchMeta?.keyPlaceholder ?? 'API Key',
+            (v) =>
+              setSearch({
+                ...search,
+                providers: { ...search.providers, [search.provider]: { apiKey: v } },
+              }),
+            unreadableAiSlots.has(`search.providers.${search.provider}`),
           )}
       </section>
       {fileSearch && (
@@ -1638,6 +1681,7 @@ function AiMediaPane({
                     ...fileSearch,
                     keys: { ...fileSearch.keys, [fileSearch.endpoint]: v },
                   }),
+                unreadableFsKeys.has(fileSearch.endpoint),
               )}
               {fileSearch.endpoint === 'custom' && (
                 <>

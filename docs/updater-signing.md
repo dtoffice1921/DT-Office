@@ -145,12 +145,42 @@ GENOFFICE_BUILD_COMPRESSION=maximum npm run dist:win
 
 ---
 
-## 8. Mandatory CLI Bundle Check (`npm run check:build`)
+## 8. Mandatory Build & Renderer Bundle Checks (`npm run check:build`)
 
-Before every release or packaging check, run:
+Before every release, CI check, or packaging run, execute:
 
 ```bash
 npm run check:build
 ```
 
-This builds `@genoffice/cli` (`dist/genoffice.cjs` + `dist/node_modules`) and fails immediately if any bundled module references `electron` (`findElectronRequires`). You can also verify the isolated CLI runtime end-to-end with `node scripts/smoke-cli-dist.mjs`.
+This runs:
+1. `npm run build:all` across all 8 buildable workspaces (`docs`, `sheets`, `slides`, `pdf`, `markdown`, `html`, `@genoffice/cli`, and `shell`), failing immediately if `@genoffice/cli` pulls in `electron` (`findElectronRequires`) or any renderer bundle fails `electron-vite`.
+2. `node scripts/check-renderer-bundles.mjs` scanning every `out/renderer/` bundle to ensure zero `secret-store`, `node:fs`, `node:path`, `keytar`, `enc:v1:`, or `safeStorage` leakage into browser code.
+
+You can run CLI-only build verification with `npm run check:build:cli` and isolated CLI runtime checks with `node scripts/smoke-cli-dist.mjs`.
+
+---
+
+## 9. Quy trình thử tay `safeStorage` trên macOS ký ad-hoc & Hành vi khi giải mã thất bại
+
+### Quy trình thử tay `safeStorage` trên macOS ký ad-hoc
+
+1. **Cài bản A:** Mở bản đóng gói `DT Office.app` (bản A, ký ad-hoc). Nếu macOS Gatekeeper chặn lần đầu, chạy chuột phải → **Open** (hoặc gỡ quarantine trên máy thử cá nhân) và khởi chạy bình thường.
+2. **Lưu khóa:** Vào **Cài đặt → Mô hình AI / Tìm kiếm tài liệu**, nhập một API key thử (ví dụ Gemini hoặc OpenRouter) và bấm **Lưu**. Xác nhận file `~/Library/Application Support/DT Office/ai-settings.json` và/hoặc `app-settings.json` có chuỗi bắt đầu bằng `enc:v1:...` (không chứa plaintext) với quyền file `0600`.
+3. **Cập nhật lên bản B:** Thực hiện cập nhật sang bản B mới hơn (bản ad-hoc mới hoặc thay bundle `.app` ký bằng ad-hoc identity khác) rồi khởi chạy bản B.
+4. **Kiểm tra giải mã / hỏi Keychain:**
+   - Quan sát xem Keychain Access có hiện hộp thoại hỏi quyền truy cập mục `DT Office Safe Storage` cho bản B hay không (tùy cấu hình ad-hoc/ACL trên macOS).
+   - Nếu người dùng chọn **Allow / Always Allow** và CDHash/ACL hợp lệ: bản B giải mã bình thường, không đòi nhập lại.
+   - Nếu macOS Keychain từ chối ACL (vì đổi chữ ký ad-hoc) hoặc `safeStorage` không giải mã được: chuyển sang đường khôi phục bên dưới.
+5. **Đường nhập lại & bảo toàn khóa:** Mở **Cài đặt** ở bản B:
+   - Ô nhập khóa bị lỗi giải mã hiển thị thông báo **"Khóa không đọc được, hãy nhập lại."** (thay vì im lặng như chưa từng có khóa).
+   - Thử đổi một cài đặt khác (ví dụ đổi model mặc định hoặc bật/tắt tùy chọn tìm kiếm) và bấm **Lưu** mà chưa nhập lại khóa: kiểm tra file JSON trên đĩa vẫn **giữ nguyên** chuỗi `enc:v1:...` cũ (không bị ghi chuỗi rỗng đè mất).
+   - Nhập lại khóa API mới và bấm **Lưu**: kiểm tra file trên đĩa được mã hóa thành `enc:v1:...` mới và cảnh báo biến mất.
+
+### Hành vi khi giải mã thất bại
+
+- **Khi chưa đăng ký cipher (`SECRET_CIPHER_UNREGISTERED` — CLI chạy độc lập / trước `app.whenReady()`):** `tryDecryptSecret` trả `value: ''` kèm mã lỗi `SECRET_CIPHER_UNREGISTERED`. CLI in rõ thông báo: `"khóa API được mã hóa bởi DT Office; hãy đặt biến môi trường GEMINI_API_KEY hoặc chạy qua DT Office"`. Không tự ý ghi đè plaintext hay xóa chuỗi `enc:v1:...`.
+- **Khi cipher không khả dụng (`SECRET_CIPHER_UNAVAILABLE`) hoặc Keychain từ chối / blob hỏng (`SECRET_DECRYPT_FAILED` / `SECRET_INVALID_RESULT`):**
+  - Tiến trình main trả về khóa rỗng cho slot đó và báo slot tương ứng qua `home:unreadable-secrets` để UI hiển thị cảnh báo **"Khóa không đọc được, hãy nhập lại."**.
+  - Mọi thao tác lưu cấu hình khác (`ai:set-settings` tại `docs`/`sheets`/`slides`, `home:set-file-search-settings` tại `shell`) đi qua `prepareAiSettingsForSave` / `prepareKeyRecordForSave`, bảo toàn nguyên vẹn giá trị `enc:v1:...` trên đĩa cho tới khi người dùng nhập khóa mới thay thế.
+  - Khi ghi khóa mới trong môi trường `safeStorage` không khả dụng, ứng dụng giữ quyền `0o600` (không xóa dữ liệu đã mã hóa đang tồn tại, và `migrateLegacyPlaintextSecrets` chỉ xóa `.env` / `~/.pdf2word_config.json` sau khi kiểm tra đọc-ngược giải mã khớp hoàn toàn).

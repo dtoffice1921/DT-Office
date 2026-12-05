@@ -142,6 +142,20 @@ const homeApi: HomeApi = {
       patch,
     )) as FileSearchSettings
   },
+  async getUnreadableSecrets() {
+    const raw = (await ipcRenderer.invoke(HOME_CHANNELS.unreadableSecrets)) as {
+      aiSlots?: unknown
+      fileSearchKeys?: unknown
+    } | null
+    return {
+      aiSlots: Array.isArray(raw?.aiSlots)
+        ? raw.aiSlots.filter((s): s is string => typeof s === 'string')
+        : [],
+      fileSearchKeys: Array.isArray(raw?.fileSearchKeys)
+        ? raw.fileSearchKeys.filter((s): s is string => typeof s === 'string')
+        : [],
+    }
+  },
   async testFileSearchRerank(input) {
     const raw = ((await ipcRenderer.invoke(HOME_CHANNELS.testFileSearchRerank, input)) ?? {}) as {
       ok?: unknown

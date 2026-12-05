@@ -287,12 +287,18 @@ function assertUniversalSidecar() {
 
 function assertModuleTreesPresent() {
   for (const rel of [
-    '../docs/out',
-    '../sheets/out',
-    '../slides/out',
-    '../pdf/out',
-    '../markdown/out',
-    '../html/out',
+    '../docs/out/preload',
+    '../docs/out/renderer',
+    '../sheets/out/preload',
+    '../sheets/out/renderer',
+    '../slides/out/preload',
+    '../slides/out/renderer',
+    '../pdf/out/preload',
+    '../pdf/out/renderer',
+    '../markdown/out/preload',
+    '../markdown/out/renderer',
+    '../html/out/preload',
+    '../html/out/renderer',
     '../../packages/cli/dist/genoffice.cjs',
     '../../packages/cli/dist/node_modules/jsdom',
   ]) {
@@ -592,30 +598,12 @@ const config = {
       from: '../../node_modules/electron/dist/LICENSES.chromium.html',
       to: 'LICENSES.chromium.html',
     },
-    {
-      from: '../docs/out',
-      to: 'modules/docs',
-    },
-    {
-      from: '../sheets/out',
-      to: 'modules/sheets',
-    },
-    {
-      from: '../slides/out',
-      to: 'modules/slides',
-    },
-    {
-      from: '../pdf/out',
-      to: 'modules/pdf',
-    },
-    {
-      from: '../markdown/out',
-      to: 'modules/markdown',
-    },
-    {
-      from: '../html/out',
-      to: 'modules/html',
-    },
+    // Only preload + renderer are loaded from Resources/modules/* at runtime
+    // (main processes for every module are already bundled inside app.asar/out/main).
+    ...['docs', 'sheets', 'slides', 'pdf', 'markdown', 'html'].flatMap((mod) => [
+      { from: `../${mod}/out/preload`, to: `modules/${mod}/preload` },
+      { from: `../${mod}/out/renderer`, to: `modules/${mod}/renderer` },
+    ]),
     // PDF text editing engines: the bundled main resolves these under
     // Resources/wasm when node_modules is absent (apps/pdf/src/main/wasm-path.ts)
     {

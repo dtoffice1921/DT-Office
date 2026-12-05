@@ -330,4 +330,22 @@ describe('linux sidecar architecture guard', () => {
     })
     expect(universal.execCalls).toEqual([])
   })
+
+  it('ships only module preload and renderer under Resources/modules (omitting redundant main bundles)', () => {
+    const { config } = loadConfig({ baked: shellPackage.version })
+    const modEntries = config.extraResources.filter((e) => e.to.startsWith('modules/'))
+    for (const mod of ['docs', 'sheets', 'slides', 'pdf', 'markdown', 'html']) {
+      expect(modEntries).toContainEqual({
+        from: `../${mod}/out/preload`,
+        to: `modules/${mod}/preload`,
+      })
+      expect(modEntries).toContainEqual({
+        from: `../${mod}/out/renderer`,
+        to: `modules/${mod}/renderer`,
+      })
+      expect(modEntries.some((e) => e.to === `modules/${mod}` || e.to.endsWith('/main'))).toBe(
+        false,
+      )
+    }
+  })
 })

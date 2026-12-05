@@ -12,10 +12,7 @@
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest",
-    "dist:mac": "electron-vite build && electron-builder --mac",
-    "dist:win": "electron-vite build && electron-builder --win",
-    "dist:dir": "electron-vite build && electron-builder --dir"
+    "test:watch": "vitest"
   },
   "devDependencies": {
     "@genoffice/ai-provider": "*",
@@ -48,46 +45,6 @@
     "vitest": "^4.1.12"
   },
   "author": "GenOffice",
-  "build": {
-    "appId": "com.genoffice.slides",
-    "productName": "GenOffice Slides",
-    "electronVersion": "43.3.0",
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "out/**"
-    ],
-    "fileAssociations": [
-      {
-        "ext": "pptx",
-        "name": "PowerPoint Presentation",
-        "role": "Editor"
-      }
-    ],
-    "npmRebuild": false,
-    "mac": {
-      "target": [
-        "dmg"
-      ],
-      "category": "public.app-category.productivity",
-      "identity": null
-    },
-    "win": {
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        }
-      ]
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true
-    }
-  },
   "dependencies": {
     "@genoffice/electron-utils": "*",
     "acorn": "^8.18.0",

@@ -7,6 +7,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
@@ -21,12 +22,16 @@ import {
   protocol,
   shell,
   webContents,
+  webFrameMain,
 } from 'electron'
 import type { WebContents } from 'electron'
 import {
+  buildStrictPrintCsp,
   configuredDefaultSaveDir,
   contextMenuLabels,
   fetchRemoteImage,
+  hardenHiddenPrintWebContents,
+  injectPrintCspMeta,
   installContextMenu,
   installNavigationGuard,
   isHeadlessMode,
@@ -74,7 +79,8 @@ import {
   editableImageMime,
   extensionlessAssetMime,
 } from './asset-mime'
-import { buildPreviewDocument } from './preview-document'
+import { buildPreviewDocument, PREVIEW_SCHEME } from './preview-document'
+import inspectorSource from '../renderer/preview/inspector.js?raw'
 import { inlineImagesForSingleFile, singleFileExportBaseName } from './single-file-html'
 import { registerHtmlAiSearchIpc } from './ai-search-ipc'
 import {
@@ -881,6 +887,8 @@ const diskWatcherByWc = new Map<number, DocumentDiskWatcher>()
 const dirtyByWc = new Set<number>()
 /** Latest buffer text pushed by each renderer; served by html-preview:// to the preview iframe */
 const previewTextByWc = new Map<number, string>()
+/** Per-view secret token for Isolated World inspector -> MessageChannel authentication */
+const previewTokenByWc = new Map<number, string>()
 const closeSaveWaiters = new Map<number, (ok: boolean) => void>()
 /** Resolvers for menu-triggered saves, resolved when the renderer's save invoke completes */
 const saveWaiters = new Map<number, (ok: boolean) => void>()
@@ -978,7 +986,13 @@ const HTML2DOCX_VIEWPORT = { width: 794, height: 1123, deviceScaleFactor: 2 }
 // the hidden conversion window.
 const HTML_EXPORT_TIMEOUT_MS = 180_000
 
-/** Print the document in a hidden sandboxed window (matching Print: waits for scripts, fonts, and images). */
+const HTML_PRINT_CSP = buildStrictPrintCsp({
+  allowScripts: false,
+  allowRemoteImages: false,
+  assetSchemes: ['html-asset:'],
+})
+
+/** Print the document in a hidden sandboxed window (with scripts/network/dialogs blocked). */
 async function renderPrintPdf(
   html: string,
   docPath: string | undefined,
@@ -986,15 +1000,20 @@ async function renderPrintPdf(
   const base = docPath ? assetBaseHref(dirname(docPath)) : null
   const printWin = new BrowserWindow({
     show: false,
-    webPreferences: { sandbox: true },
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+  })
+  const guard = hardenHiddenPrintWebContents(printWin.webContents, {
+    allowedSchemes: ['html-asset:'],
+    allowPublicRemote: false,
   })
   let tempDir: string | undefined
   try {
     ;({ tempDir } = await loadPrintHtml(
       printWin,
-      buildPreviewDocument(html, base),
+      injectPrintCspMeta(buildPreviewDocument(html, base), HTML_PRINT_CSP),
       'print.html',
       'genoffice-html-pdf-',
+      guard.updateTempDir,
     ))
     return await printWin.webContents.printToPDF({
       pageSize: 'A4',
@@ -1002,6 +1021,7 @@ async function renderPrintPdf(
       margins: { top: 0.6, bottom: 0.6, left: 0.6, right: 0.6 },
     })
   } finally {
+    guard.dispose()
     if (!printWin.isDestroyed()) printWin.destroy()
     if (tempDir) await rm(tempDir, { recursive: true, force: true }).catch(() => {})
   }
@@ -1019,17 +1039,26 @@ export function sendHtmlPrintRequest(contents: WebContents): void {
   contents.send(HTML_CHANNELS.printRequest)
 }
 
-// Scripting stays on here, unlike the PDF export window: Chromium rejects
-// executeJavaScript under `javascript: false`, and the fonts/images readiness
-// probe needs it. Print and Export-PDF therefore differ for <script>-built content.
+// Scripting stays on at WebPreferences level because Chromium rejects
+// executeJavaScript under `javascript: false`, while HTML_PRINT_CSP disables
+// authored <script> execution and outbound network/localhost requests.
 function printHtml(html: string, docPath: string | undefined): Promise<PrintDialogOutcome> {
   const base = docPath ? assetBaseHref(dirname(docPath)) : null
+  const win = new BrowserWindow({
+    show: false,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+  })
+  const guard = hardenHiddenPrintWebContents(win.webContents, {
+    allowedSchemes: ['html-asset:'],
+    allowPublicRemote: false,
+  })
   return printHtmlDocument({
-    html: buildPreviewDocument(html, base),
-    window: new BrowserWindow({ show: false, webPreferences: { sandbox: true } }),
+    html: injectPrintCspMeta(buildPreviewDocument(html, base), HTML_PRINT_CSP),
+    window: win,
     fileName: 'print.html',
     dirPrefix: 'genoffice-html-print-',
-  })
+    onTempDir: guard.updateTempDir,
+  }).finally(() => guard.dispose())
 }
 
 export function htmlIsDirty(webContentsId: number): boolean {
@@ -1368,9 +1397,18 @@ function registerHtmlIpc(): void {
     if (typeof text === 'string') previewTextByWc.set(e.sender.id, text)
   })
 
-  ipcMain.handle(HTML_CHANNELS.previewInfo, (e) => ({
-    url: previewUrlFor(presentOwnerByWc.get(e.sender.id) ?? e.sender.id),
-  }))
+  ipcMain.handle(HTML_CHANNELS.previewInfo, (e) => {
+    const ownerOrSelf = presentOwnerByWc.get(e.sender.id) ?? e.sender.id
+    let token = previewTokenByWc.get(ownerOrSelf)
+    if (!token) {
+      token = randomUUID()
+      previewTokenByWc.set(ownerOrSelf, token)
+    }
+    return {
+      url: previewUrlFor(ownerOrSelf),
+      token,
+    }
+  })
 
   // Same shape as the slides show: the renderer asks for the screen in one call so the
   // macOS snap skips the Space animation; HTML fullscreen is left to the renderer elsewhere.
@@ -1931,8 +1969,61 @@ function isAuthorizedAttachmentPath(wcId: number, filePath: unknown): filePath i
   ipcMain.handle(HTML_CHANNELS.getLanguage, () => getUiLang())
 }
 
+function installIsolatedInspector(wc: WebContents, targetOwnerId: number): void {
+  wc.on('did-frame-finish-load', (_event, isMainFrame, frameProcessId, frameRoutingId) => {
+    if (isMainFrame) return
+    const frame = webFrameMain?.fromId?.(frameProcessId, frameRoutingId)
+    const prefix = `${PREVIEW_SCHEME}://view-${targetOwnerId}/`
+    if (!frame || !frame.url.startsWith(prefix)) return
+    let token = previewTokenByWc.get(targetOwnerId)
+    if (!token) {
+      token = randomUUID()
+      previewTokenByWc.set(targetOwnerId, token)
+    }
+    const code = inspectorSource.replace('__GX_TOKEN__', token)
+    void (async () => {
+      const dbg = wc.debugger
+      let attachedHere = false
+      try {
+        if (dbg && !dbg.isAttached()) {
+          dbg.attach('1.3')
+          attachedHere = true
+        }
+        if (dbg) {
+          const tree = (await dbg.sendCommand('Page.getFrameTree')) as {
+            frameTree?: { childFrames?: Array<{ frame?: { id?: string; url?: string } }> }
+          }
+          const child = tree.frameTree?.childFrames?.find((c) => c.frame?.url?.startsWith(prefix))
+          if (child?.frame?.id) {
+            const world = (await dbg.sendCommand('Page.createIsolatedWorld', {
+              frameId: child.frame.id,
+              worldName: 'gx-inspector',
+              grantUniveralAccess: false,
+            })) as { executionContextId: number }
+            await dbg.sendCommand('Runtime.evaluate', {
+              contextId: world.executionContextId,
+              expression: code,
+            })
+            return
+          }
+        }
+      } catch {
+        // Fallback below when debugger is unavailable (e.g. DevTools already attached)
+      } finally {
+        if (attachedHere) {
+          try {
+            dbg.detach()
+          } catch {}
+        }
+      }
+      await frame.executeJavaScript(code).catch(() => {})
+    })()
+  })
+}
+
 function grantAndTrack(wc: WebContents, openPath?: string | null): void {
   const wcId = wc.id
+  if (!previewTokenByWc.has(wcId)) previewTokenByWc.set(wcId, randomUUID())
   const watcher = createDocumentDiskWatcher((path) => {
     if (!wc.isDestroyed()) wc.send(HTML_CHANNELS.fileChangedOnDisk, path)
   })
@@ -1943,6 +2034,7 @@ function grantAndTrack(wc: WebContents, openPath?: string | null): void {
     allowedByWc.set(wcId, new Set([openPath]))
     void watcher.watch(openPath)
   }
+  installIsolatedInspector(wc, wcId)
   installExternalLinkOpener(wc)
   wc.once('destroyed', () => {
     closePresentViewsOf(wcId)
@@ -1953,6 +2045,7 @@ function grantAndTrack(wc: WebContents, openPath?: string | null): void {
     savePathByWc.delete(wcId)
     dirtyByWc.delete(wcId)
     previewTextByWc.delete(wcId)
+    previewTokenByWc.delete(wcId)
     closeSaveWaiters.get(wcId)?.(false)
     closeSaveWaiters.delete(wcId)
     saveWaiters.get(wcId)?.(false)
@@ -1960,10 +2053,35 @@ function grantAndTrack(wc: WebContents, openPath?: string | null): void {
   })
 }
 
+let externalConfirmOpen = false
+async function confirmAndOpenExternal(wc: WebContents, target: string): Promise<void> {
+  if (externalConfirmOpen || wc.isDestroyed()) return
+  externalConfirmOpen = true
+  try {
+    const win = BrowserWindow.fromWebContents(wc) ?? presentHooks.hostWindow?.(wc) ?? undefined
+    const opts = {
+      type: 'question' as const,
+      buttons: ['Cancel', 'Open Link'],
+      defaultId: 0,
+      cancelId: 0,
+      message: 'Open external link?',
+      detail: target,
+      noLink: true,
+    }
+    const { response } =
+      win && !win.isDestroyed()
+        ? await dialog.showMessageBox(win, opts)
+        : await dialog.showMessageBox(opts)
+    if (response === 1) await shell.openExternal(target)
+  } finally {
+    externalConfirmOpen = false
+  }
+}
+
 function installExternalLinkOpener(wc: WebContents): void {
   wc.setWindowOpenHandler(({ url }) => {
     const target = safeExternalUrl(url, { allowedProtocols: ['http:', 'https:', 'mailto:'] })
-    if (target) void shell.openExternal(target)
+    if (target) void confirmAndOpenExternal(wc, target)
     return { action: 'deny' }
   })
 }
@@ -1972,6 +2090,7 @@ function installExternalLinkOpener(wc: WebContents): void {
 function bindPresentView(wc: WebContents, ownerWcId: number, title: string): void {
   const wcId = wc.id
   presentOwnerByWc.set(wcId, ownerWcId)
+  installIsolatedInspector(wc, ownerWcId)
   installExternalLinkOpener(wc)
   wc.once('destroyed', () => presentOwnerByWc.delete(wcId))
   const query = { present: String(ownerWcId), title }

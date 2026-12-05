@@ -70,7 +70,9 @@ import {
   fetchRemoteImage,
   installContextMenu,
   installNavigationGuard,
+  installSessionPermissionGuard,
   isHeadlessMode,
+  isTrustedRendererOrigin,
   safeExternalUrl,
   saveAsSuggestion,
   showOpenDialogWithMemory,
@@ -1452,6 +1454,7 @@ export function registerSlidesIpc(): void {
   // Screen recording: source dispatch for the renderer's navigator.mediaDevices.getDisplayMedia.
   // macOS prefers the system picker (with its permission flow), falling back to the first screen.
   void app.whenReady().then(() => {
+    installSessionPermissionGuard(electronSession.defaultSession, { isDev: !app.isPackaged })
     electronSession.defaultSession.protocol.handle('genoffice-slide-media', (request) => {
       const media = readSlideMedia(request.url)
       if (!media) return new Response(null, { status: 404 })
@@ -1466,11 +1469,19 @@ export function registerSlidesIpc(): void {
     })
     try {
       electronSession.defaultSession.setDisplayMediaRequestHandler(
-        (_request, callback) => {
+        (request, callback) => {
+          const origin =
+            (request as { securityOrigin?: string; frame?: { url?: string } }).securityOrigin ||
+            request.frame?.url
+          if (!isTrustedRendererOrigin(origin, !app.isPackaged)) {
+            callback({})
+            return
+          }
           desktopCapturer
             .getSources({ types: ['screen', 'window'] })
             .then((sources) => {
-              if (sources[0]) callback({ video: sources[0] })
+              const preferred = sources.find((s) => s.id.startsWith('screen:')) ?? sources[0]
+              if (preferred) callback({ video: preferred })
               else callback({})
             })
             .catch(() => callback({}))

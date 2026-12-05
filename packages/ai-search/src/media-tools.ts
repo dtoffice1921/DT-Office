@@ -13,6 +13,7 @@ import {
   activeMediaConfig,
   analyzeMediaWithProvider,
   cloudToolsEnabled,
+  decryptAiSettingsSecrets,
   defaultAiSettings,
   generateImageWithProvider,
   resolveAiSettings,
@@ -108,7 +109,9 @@ function dataUrlDecodedSize(ref: string): number {
 export function readAiSettingsFile(path: string): AiSettings {
   let stored: Partial<AiSettings> & LegacyAiSettings = {}
   try {
-    if (existsSync(path)) stored = JSON.parse(readFileSync(path, 'utf-8'))
+    if (existsSync(path)) {
+      stored = decryptAiSettingsSecrets(JSON.parse(readFileSync(path, 'utf-8')))
+    }
   } catch {
     /* corrupted settings file: defaults */
   }

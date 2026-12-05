@@ -233,4 +233,40 @@ describe('runHomeCli', () => {
       resolve('/s'),
     ])
   })
+
+  it('supplies a temporary decrypted GENOFFICE_AI_SETTINGS file for cloud commands and cleans it up', async () => {
+    let seenCfgPath: string | undefined
+    let seenKey: string | undefined
+    const cloudDeps: HomeCliDeps = {
+      ...deps,
+      readDecryptedAiSettings: () => ({
+        provider: 'gemini',
+        providers: { gemini: { apiKey: 'decrypted-key', model: 'gemini-3.5-flash-lite' } },
+      }),
+      runner: () => ({
+        async run(args, options) {
+          seenCfgPath = options?.env?.GENOFFICE_AI_SETTINGS
+          if (seenCfgPath) {
+            const parsed = JSON.parse(await readFile(seenCfgPath, 'utf8')) as {
+              providers?: { gemini?: { apiKey?: string } }
+            }
+            seenKey = parsed.providers?.gemini?.apiKey
+          }
+          return {
+            ok: true,
+            code: 0,
+            json: { status: 'ok', command: args[0]!, summary: 'ok' },
+            stdout: '',
+            stderr: '',
+          }
+        },
+      }),
+    }
+
+    await runHomeCli(cloudDeps, 'kb-cloud', { args: ['search', 'hello'] })
+    expect(seenCfgPath).toBeTruthy()
+    expect(seenKey).toBe('decrypted-key')
+    // Ephemeral decrypted file must be deleted immediately after the CLI exits
+    await expect(readFile(seenCfgPath!, 'utf8')).rejects.toThrow()
+  })
 })

@@ -21,9 +21,12 @@ import {
   isAiNetworkError,
   isAiOverloadedError,
   isAiRegionBlockedError,
+  decryptAiSettingsSecrets,
   defaultAiSettings,
   activeProvider,
+  encryptAiSettingsSecrets,
   getGeminiApiKey,
+  hardenSettingsFilePermissions,
   maxOutputTokensOf,
   resolveAiSettings,
   sanitizeAiSettings,
@@ -126,7 +129,9 @@ export function registerAiIpc(): void {
   setAiUserAgent(`GenOffice/${app.getVersion()}`)
 
   ipcMain.handle('ai:get-settings', (): AiSettings => {
-    const stored = readJson<Partial<AiSettings> & LegacyAiSettings>(AI_SETTINGS_PATH(), {})
+    const stored = decryptAiSettingsSecrets(
+      readJson<Partial<AiSettings> & LegacyAiSettings>(AI_SETTINGS_PATH(), {}),
+    )
     const settings = resolveAiSettings(stored, defaultAiSettings())
     // a stored BYOK provider is honored when usable; half-filled configs fall back to genspark
     settings.provider = activeProvider(settings)
@@ -161,7 +166,8 @@ export function registerAiIpc(): void {
       console.warn('[ai] rejected invalid ai:set-settings payload')
       return
     }
-    writeJsonAtomic(AI_SETTINGS_PATH(), sanitized)
+    writeJsonAtomic(AI_SETTINGS_PATH(), encryptAiSettingsSecrets(sanitized))
+    hardenSettingsFilePermissions(AI_SETTINGS_PATH())
     for (const wc of webContents.getAllWebContents())
       if (!wc.isDestroyed()) wc.send('ai:settings-changed')
   })

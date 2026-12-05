@@ -5,11 +5,29 @@
  * a temporary contenteditable during text edits (a single click on rendered text
  * starts one with the caret at the click, like PowerPoint). */
 ;(() => {
+  try {
+    if (document.currentScript) document.currentScript.remove()
+  } catch {}
   const SID = 'data-gx-sid'
   const MARK = 'data-gx-inspector'
-  // replaced by instrumentForPreview with the parse-map version this copy was built from
-  const VERSION = Number('__GX_VERSION__')
-  const post = (msg) => window.parent.postMessage({ ...msg, version: VERSION }, '*')
+  // replaced by Isolated World / instrumentForPreview with the parse-map version and per-view secret token
+  let VERSION = Number('__GX_VERSION__') || 0
+  const TOKEN = '__GX_TOKEN__'
+  const channel = typeof MessageChannel === 'function' ? new MessageChannel() : null
+  let portReady = !channel
+  const pendingOut = []
+  const post = (msg) => {
+    const payload = { ...msg, version: VERSION, token: TOKEN }
+    if (!channel) {
+      window.parent.postMessage(payload, '*')
+      return
+    }
+    if (portReady) {
+      channel.port1.postMessage(payload)
+    } else {
+      pendingOut.push(payload)
+    }
+  }
   const TEXT_TAGS = new Set([
     'p',
     'h1',
@@ -1089,10 +1107,20 @@
     if (editing && e.target === editing.el) finishEdit(true)
   })
 
-  window.addEventListener('message', (e) => {
-    const msg = e.data
+  const handleHostMessage = (msg) => {
     if (!msg || typeof msg.type !== 'string') return
     switch (msg.type) {
+      case 'gx:channel-ack':
+        if (typeof msg.version === 'number' && Number.isFinite(msg.version)) VERSION = msg.version
+        portReady = true
+        while (pendingOut.length > 0 && channel) {
+          const next = pendingOut.shift()
+          channel.port1.postMessage({ ...next, version: VERSION })
+        }
+        return
+      case 'gx:setVersion':
+        if (typeof msg.version === 'number' && Number.isFinite(msg.version)) VERSION = msg.version
+        return
       case 'gx:select':
         select(msg.sid === null ? null : bySid(msg.sid), false)
         if (selected) {
@@ -1169,7 +1197,14 @@
         document.documentElement.style.setProperty('--gx-hover', dark ? '#4a9eff' : '#0f7fff')
         break
     }
-  })
+  }
+
+  if (channel) {
+    channel.port1.onmessage = (e) => handleHostMessage(e.data)
+    window.parent.postMessage({ type: 'gx:channel-init', token: TOKEN }, '*', [channel.port2])
+  } else {
+    window.addEventListener('message', (e) => handleHostMessage(e.data))
+  }
 
   post({
     type: 'gx:ready',

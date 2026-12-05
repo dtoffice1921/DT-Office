@@ -40,6 +40,8 @@ export interface PrintDocumentOptions {
   /** temp-dir prefix, so a leaked dir is attributable to the calling app */
   dirPrefix?: string
   platform?: NodeJS.Platform
+  /** called with the created temp dir right before loading the temp HTML file */
+  onTempDir?: (dir: string) => void
 }
 
 /**
@@ -53,10 +55,12 @@ export async function loadPrintHtml(
   html: string,
   fileName = 'print.html',
   dirPrefix = 'genoffice-print-',
+  onTempDir?: (dir: string) => void,
 ): Promise<{ tempDir: string }> {
   // a temp file, not a data: URL: long documents truncate the URL
   const tempDir = await mkdtemp(join(tmpdir(), dirPrefix))
   try {
+    onTempDir?.(tempDir)
     const htmlPath = join(tempDir, fileName)
     await writeFile(htmlPath, html, 'utf8')
     await win.loadFile(htmlPath)
@@ -90,10 +94,11 @@ export async function printHtmlDocument({
   fileName = 'print.html',
   dirPrefix = 'genoffice-print-',
   platform = process.platform,
+  onTempDir,
 }: PrintDocumentOptions): Promise<PrintDialogOutcome> {
   let tempDir: string | null = null
   try {
-    tempDir = (await loadPrintHtml(win, html, fileName, dirPrefix)).tempDir
+    tempDir = (await loadPrintHtml(win, html, fileName, dirPrefix, onTempDir)).tempDir
     // Windows attaches the native dialog to the printed window, which must be visible
     if (platform === 'win32') {
       win.show()

@@ -219,8 +219,8 @@ export interface HtmlApi {
   readFile(path: string): Promise<string>
   /** Push the current buffer so html-preview:// serves it to the preview iframe */
   updatePreview(text: string): void
-  /** The html-preview:// URL bound to this view (a present tab gets its owner's URL) */
-  getPreviewInfo(): Promise<{ url: string }>
+  /** The html-preview:// URL and per-view inspector token bound to this view */
+  getPreviewInfo(): Promise<{ url: string; token?: string | null }>
   /** Present → Fullscreen: cover the screen in one main-side call (tab-strip bleed, macOS simpleFullScreen) */
   setPresentFullScreen(on: boolean): Promise<void>
   /** Present → New tab: a chrome-free tab (shell) or window (standalone) showing this view's preview */

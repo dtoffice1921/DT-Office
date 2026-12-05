@@ -1,5 +1,6 @@
-import { statSync } from 'node:fs'
-import { copyFile, mkdir, writeFile } from 'node:fs/promises'
+import { chmodSync, statSync } from 'node:fs'
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import {
   basename,
   delimiter,
@@ -14,7 +15,7 @@ import {
 import { isSafeAttachmentPath } from '@genoffice/electron-utils'
 import { parseArgs, type ParsedArgs } from '@genoffice/cli/args'
 import type { CliRunRequest, CliRunResult, CliStagedFile } from '@genoffice/agent-core'
-import type { CliRunner } from './mcp/cli-runner'
+import type { CliRunOutcome, CliRunner } from './mcp/cli-runner'
 
 /**
  * The home screen's Ask AI running the bundled `genoffice` CLI. The renderer
@@ -174,6 +175,8 @@ export interface HomeCliDeps {
   /** the starred files: their folders become readable roots */
   sourcePaths: () => readonly string[]
   recordRecent: (path: string) => void
+  /** Optional decrypted AI settings supplier for cloud CLI commands (search/image/media/capabilities). */
+  readDecryptedAiSettings?: () => Record<string, unknown> | null
 }
 
 export interface HomeCliRunRequest extends CliRunRequest {
@@ -247,16 +250,39 @@ export async function runHomeCli(
       throw new HomeCliError(`${inPlace} does not exist`)
     })
   }
-  const outcome = await deps.runner().run(args, {
-    cwd: ctx.workDir,
-    env: {
-      GENOFFICE_ALLOWED_ROOTS: allowedRootsFor(ctx, [
-        ...deps.sourcePaths(),
-        ...validateSources(request.sources),
-      ]),
-    },
-    timeoutMs: 300_000,
-  })
+  const CLOUD_COMMANDS = new Set(['search', 'image', 'media', 'capabilities'])
+  let cfgDir: string | null = null
+  const extraEnv: NodeJS.ProcessEnv = {}
+  if (CLOUD_COMMANDS.has(args[0] ?? '') && deps.readDecryptedAiSettings) {
+    const decrypted = deps.readDecryptedAiSettings()
+    if (decrypted) {
+      cfgDir = await mkdtemp(join(tmpdir(), 'genoffice-cli-ai-'))
+      const cfgPath = join(cfgDir, 'ai-settings.json')
+      await writeFile(cfgPath, JSON.stringify(decrypted), { encoding: 'utf8', mode: 0o600 })
+      try {
+        chmodSync(cfgPath, 0o600)
+      } catch {}
+      extraEnv.GENOFFICE_AI_SETTINGS = cfgPath
+    }
+  }
+  let outcome: CliRunOutcome
+  try {
+    outcome = await deps.runner().run(args, {
+      cwd: ctx.workDir,
+      env: {
+        GENOFFICE_ALLOWED_ROOTS: allowedRootsFor(ctx, [
+          ...deps.sourcePaths(),
+          ...validateSources(request.sources),
+        ]),
+        ...extraEnv,
+      },
+      timeoutMs: 300_000,
+    })
+  } finally {
+    if (cfgDir) {
+      await rm(cfgDir, { recursive: true, force: true }).catch(() => {})
+    }
+  }
   const out = outcome.json?.status === 'ok' ? outcome.json.output_path : undefined
   if (out && resolve(dirname(out)) === resolve(ctx.outDir)) deps.recordRecent(out)
   return {

@@ -1,4 +1,9 @@
 import { GoogleGenerativeAI } from '@google/generative-ai'
+import {
+  decryptSecret,
+  defaultUserConfigRoots,
+  migrateLegacyPlaintextSecrets,
+} from './secret-store'
 
 // Helper to parse key-value lines from a .env file without external dependencies
 function parseEnvContent(content: string): void {
@@ -49,23 +54,29 @@ export function loadEnv(force = false): void {
 
     const home = os.homedir()
     const cwd = typeof process.cwd === 'function' ? process.cwd() : ''
-    const appDataBase =
-      process.platform === 'win32'
-        ? process.env.APPDATA || path.join(home, 'AppData', 'Roaming')
-        : process.platform === 'linux'
-          ? process.env.XDG_CONFIG_HOME || path.join(home, '.config')
-          : path.join(home, 'Library', 'Application Support')
+    const roots = defaultUserConfigRoots(home)
+    const appDataBase = roots.appDataBase
 
-    // 1. Prioritize DT Office Settings (ai-settings.json)
-    for (const p of [
-      path.join(appDataBase, 'DT Office', 'ai-settings.json'),
-      path.join(appDataBase, 'GenOffice', 'ai-settings.json'),
-      path.join(appDataBase, 'GenOffice-Dev', 'ai-settings.json'),
-    ]) {
+    if (process.versions?.electron && !process.env.VITEST) {
+      migrateLegacyPlaintextSecrets({
+        aiSettingsPaths: roots.aiSettingsPaths,
+        appSettingsPaths: roots.appSettingsPaths,
+        primaryAiSettingsPath: roots.primaryAiSettingsPath,
+        legacyConfigPath: roots.legacyConfigPath,
+        envPaths: [
+          path.join(appDataBase, 'DT Office', '.env'),
+          path.join(appDataBase, 'GenOffice', '.env'),
+          path.join(appDataBase, 'GenOffice-Dev', '.env'),
+        ],
+      })
+    }
+
+    // 1. Prioritize DT Office Settings (ai-settings.json, decrypting safeStorage values)
+    for (const p of roots.aiSettingsPaths) {
       if (fs.existsSync(p)) {
         try {
           const raw = JSON.parse(fs.readFileSync(p, 'utf8'))
-          const k = raw?.providers?.gemini?.apiKey
+          const k = decryptSecret(raw?.providers?.gemini?.apiKey)
           if (k && typeof k === 'string' && k.trim()) {
             process.env.GEMINI_API_KEY = k.trim()
             if (raw?.providers?.gemini?.model) {

@@ -25,6 +25,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -92,6 +93,7 @@ import {
   editMenuTemplate,
   installContextMenu,
   installNavigationGuard,
+  installSessionPermissionGuard,
   isUsableSaveDir,
   HEADLESS_EXIT,
   formatHeadlessEnvelope,
@@ -158,6 +160,14 @@ import {
   preserveTempOrCacheFile,
   resolveMissingDocFile,
 } from './launch-paths'
+import {
+  decryptAiSettingsSecrets,
+  decryptKeyRecord,
+  defaultUserConfigRoots,
+  encryptKeyRecord,
+  hardenSettingsFilePermissions,
+  migrateLegacyPlaintextSecrets,
+} from '@genoffice/ai-provider'
 import {
   genofficeLogout,
   loadGenofficeAuth,
@@ -345,6 +355,7 @@ import {
   statPathEntriesAsync,
 } from './recent-files'
 import { isMoveSource, isUserVisibleFile, type FileTargetSources } from './file-targets'
+import { validateKnowledgeReadPath, validateStarrablePath } from './star-guard'
 import {
   DOCX_RE,
   HTML_RE,
@@ -3862,17 +3873,35 @@ function statMaybeFile(path: string): { isFile: () => boolean } | null {
   }
 }
 
-function fileTargetSources(): FileTargetSources {
+function insideAnyRealRoot(path: string): boolean {
+  return folderRootPaths().some((root) => {
+    try {
+      const realRoot = realpathSync(root)
+      return isInsideRoot(realRoot, path)
+    } catch {
+      return isInsideRoot(root, path)
+    }
+  })
+}
+
+function nonStarredFileTargetSources(): FileTargetSources {
   return {
-    insideAnyRoot: (p) => insideAnyRoot(p),
+    insideAnyRoot: (p) => insideAnyRoot(p) || insideAnyRealRoot(p),
     trackedPaths: [
       ...readRecentFiles(),
-      ...readStarredFiles(),
       ...projectFilePaths(),
       ...readSlidesRecentFiles(),
       ...(tabManager?.openFilePaths() ?? []),
       ...detachedFilePaths(),
     ],
+  }
+}
+
+function fileTargetSources(): FileTargetSources {
+  const base = nonStarredFileTargetSources()
+  return {
+    insideAnyRoot: base.insideAnyRoot,
+    trackedPaths: [...base.trackedPaths, ...readStarredFiles()],
   }
 }
 
@@ -3888,7 +3917,18 @@ let fileIndexer: FileIndexer | null = null
 let searchReranker: SearchReranker | null = null
 
 function readFileSearchSettings(): FileSearchSettings {
-  return normalizeFileSearchSettings(readAppSettings(APP_SETTINGS_PATH()).fileSearch)
+  const raw = readAppSettings(APP_SETTINGS_PATH()).fileSearch as
+    | Record<string, unknown>
+    | undefined
+  if (!raw || typeof raw !== 'object') return normalizeFileSearchSettings(raw)
+  const decrypted: Record<string, unknown> = { ...raw }
+  if (raw.keys && typeof raw.keys === 'object' && !Array.isArray(raw.keys)) {
+    decrypted.keys = decryptKeyRecord(raw.keys as Record<string, unknown>)
+  }
+  if (raw.jevKeys && typeof raw.jevKeys === 'object' && !Array.isArray(raw.jevKeys)) {
+    decrypted.jevKeys = decryptKeyRecord(raw.jevKeys as Record<string, unknown>)
+  }
+  return normalizeFileSearchSettings(decrypted)
 }
 
 /** the search index lives in userData and follows the save folder plus recents/starred */
@@ -4956,10 +4996,16 @@ function registerHomeIpc(): void {
     const path = typeof req.path === 'string' ? req.path : ''
     const offsetRaw = Number(req.offset)
     const offset = Number.isFinite(offsetRaw) ? Math.floor(offsetRaw) : 0
-    if (!path || !readStarredFiles().includes(path)) {
+    const realPath = validateKnowledgeReadPath(
+      path,
+      readStarredFiles(),
+      nonStarredFileTargetSources(),
+      app.getPath('userData'),
+    )
+    if (!realPath) {
       throw new Error('path is not in the knowledge base')
     }
-    return readKnowledgeFilePage(path, offset)
+    return readKnowledgeFilePage(realPath, offset)
   })
 
   ipcMain.handle('kb:create-document', async (_event, raw: unknown): Promise<unknown> => {
@@ -4991,6 +5037,15 @@ function registerHomeIpc(): void {
     outDir: defaultSaveDir,
     sourcePaths: readStarredFiles,
     recordRecent: recordRecentFile,
+    readDecryptedAiSettings: () => {
+      try {
+        const p = join(app.getPath('userData'), 'ai-settings.json')
+        if (!existsSync(p)) return null
+        return decryptAiSettingsSecrets(JSON.parse(readFileSync(p, 'utf8')) as Record<string, unknown>)
+      } catch {
+        return null
+      }
+    },
   }
   ipcMain.handle('kb:cli-context', (_event, sessionId: unknown): unknown =>
     homeCliContext(homeCliDeps, typeof sessionId === 'string' ? sessionId : ''),
@@ -5048,7 +5103,12 @@ function registerHomeIpc(): void {
         ...p,
         keys: { ...current.keys, ...(p.keys ?? {}) },
       })
-      writeAppSetting(APP_SETTINGS_PATH(), 'fileSearch', next)
+      const persisted: FileSearchSettings = {
+        ...next,
+        keys: encryptKeyRecord(next.keys).next as FileSearchSettings['keys'],
+      }
+      writeAppSetting(APP_SETTINGS_PATH(), 'fileSearch', persisted)
+      hardenSettingsFilePermissions(APP_SETTINGS_PATH())
       return next
     },
   )
@@ -5091,7 +5151,20 @@ function registerHomeIpc(): void {
   )
 
   ipcMain.handle(HOME_CHANNELS.toggleStar, (_event, path: unknown) => {
-    if (typeof path === 'string') toggleStarredFile(path)
+    if (typeof path !== 'string' || !path) return
+    if (readStarredFiles().includes(path)) {
+      toggleStarredFile(path)
+      return
+    }
+    const validPath = validateStarrablePath(
+      path,
+      nonStarredFileTargetSources(),
+      app.getPath('userData'),
+    )
+    if (!validPath) {
+      throw new Error('Cannot star path outside allowed files')
+    }
+    toggleStarredFile(validPath)
   })
 
   ipcMain.handle(HOME_CHANNELS.openPath, (_event, path: unknown) => {
@@ -7192,6 +7265,22 @@ async function runHeadlessExportEntry(
 }
 
 app.whenReady().then(async () => {
+  installSessionPermissionGuard(session.defaultSession, { isDev: !app.isPackaged })
+  if (!process.env.VITEST) {
+    const cfgRoots = defaultUserConfigRoots(home)
+    migrateLegacyPlaintextSecrets({
+      aiSettingsPaths: [join(app.getPath('userData'), 'ai-settings.json'), ...cfgRoots.aiSettingsPaths],
+      appSettingsPaths: [APP_SETTINGS_PATH(), ...cfgRoots.appSettingsPaths],
+      primaryAiSettingsPath: join(app.getPath('userData'), 'ai-settings.json'),
+      legacyConfigPath: cfgRoots.legacyConfigPath,
+      envPaths: [
+        join(cfgRoots.appDataBase, 'DT Office', '.env'),
+        join(cfgRoots.appDataBase, 'GenOffice', '.env'),
+        join(cfgRoots.appDataBase, 'GenOffice-Dev', '.env'),
+        ...(app.isPackaged ? [resolve(process.cwd(), '.env')] : []),
+      ],
+    })
+  }
   if (process.platform === 'darwin' && app.dock) {
     for (const candidate of [
       join(process.resourcesPath, 'icon.png'),

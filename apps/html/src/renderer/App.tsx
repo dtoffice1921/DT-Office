@@ -26,7 +26,6 @@ import {
 import { PreviewFrame, type PreviewFrameHandle } from './preview/PreviewFrame'
 import { instrumentForPreview } from './preview/instrument'
 import type { ComputedSnapshot, ElementRect, FromInspector } from './preview/inspector-protocol'
-import inspectorSource from './preview/inspector.js?raw'
 import { AiPanel, GensparkMark, type AiPreset, type HtmlAiDeps } from './ai/AiPanel'
 import { AiAskPopover, type AnchorRect, type AskMode } from './components/AiAskPopover'
 import {
@@ -144,6 +143,8 @@ export default function App() {
   const [findFocus, setFindFocus] = useState<FindFocusRequest>({ field: 'find', nonce: 0 })
   const [cursor, setCursor] = useState<CursorInfo>({ line: 1, col: 1, pos: 0 })
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [previewToken, setPreviewToken] = useState<string | null>(null)
+  const [previewVersion, setPreviewVersion] = useState(1)
   const [previewNonce, setPreviewNonce] = useState(0)
   const [draftHtml, setDraftHtml] = useState<string | null>(null)
   const [historyState, setHistoryState] = useState({ undo: false, redo: false })
@@ -290,15 +291,17 @@ export default function App() {
         textRef.current = doc.text
         // the frame must never race the first push: serve the buffer before the URL is known to React
         const map0 = getMap()
-        window.htmlApi.updatePreview(instrumentForPreview(doc.text, map0, inspectorSource))
+        window.htmlApi.updatePreview(instrumentForPreview(doc.text, map0, ''))
         pushedTextRef.current = doc.text
         pushedVersionRef.current = map0.version
+        setPreviewVersion(map0.version)
         frameVersionsRef.current = new Set([map0.version])
         frameScrollRef.current = null
         setPath(pending)
         setText(doc.text)
         setSavedText(doc.text)
         setPreviewUrl(info.url)
+        setPreviewToken(info.token ?? null)
         setStatus('ready')
       } catch (err) {
         console.error('[html] open failed:', err)
@@ -330,9 +333,10 @@ export default function App() {
       }
       if (pushedTextRef.current === nextText) return
       const map = getMap()
-      window.htmlApi.updatePreview(instrumentForPreview(nextText, map, inspectorSource))
+      window.htmlApi.updatePreview(instrumentForPreview(nextText, map, ''))
       pushedTextRef.current = nextText
       pushedVersionRef.current = map.version
+      setPreviewVersion(map.version)
       if (reload) {
         frameVersionsRef.current = new Set([map.version])
         setPreviewNonce((n) => n + 1)
@@ -669,6 +673,15 @@ export default function App() {
     (msg: FromInspector) => {
       // a click that lands while the frame is reloading carries sids from the previous copy
       if (!frameVersionsRef.current.has(msg.version)) return
+      if (
+        canvasModeRef.current === 'present' &&
+        msg.type !== 'gx:ready' &&
+        msg.type !== 'gx:scroll' &&
+        msg.type !== 'gx:navigateBlocked' &&
+        !(msg.type === 'gx:keyCommand' && msg.command === 'escape')
+      ) {
+        return
+      }
       switch (msg.type) {
         case 'gx:ready': {
           previewRef.current?.post({ type: 'gx:theme', dark: isDarkTheme() })
@@ -818,10 +831,18 @@ export default function App() {
           }
           return
         }
-        case 'gx:navigateBlocked':
-          window.open(msg.href)
-          setNotice(t('openExternal'))
+        case 'gx:navigateBlocked': {
+          try {
+            const parsed = new URL(msg.href)
+            if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'mailto:') {
+              window.open(msg.href)
+              setNotice(t('openExternal'))
+            }
+          } catch {
+            // Invalid URL ignored
+          }
           return
+        }
         case 'gx:resize':
           if (msg.sid === selectedSidRef.current) previewStyleRef.current(msg.styles)
           return
@@ -1796,6 +1817,8 @@ export default function App() {
                   ref={previewRef}
                   url={previewUrl}
                   nonce={previewNonce}
+                  token={previewToken}
+                  version={previewVersion}
                   zoom={zoom}
                   onMessage={onInspectorMessage}
                   onLoad={onPreviewLoad}

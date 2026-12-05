@@ -126,10 +126,13 @@ import {
   isAiOverloadedError,
   isAiRegionBlockedError,
   chatForProvider,
+  decryptAiSettingsSecrets,
   defaultAiSettings,
   activeProvider,
   testMediaProvider,
+  encryptAiSettingsSecrets,
   getGeminiApiKey,
+  hardenSettingsFilePermissions,
   type AiMediaProviderConfig,
   type AiMediaProviderId,
   type AiSearchProviderId,
@@ -4591,7 +4594,8 @@ function broadcastAiSettingsChanged(): void {
 export function registerAiIpc(): void {
   app.once('before-quit', shutdownCodexAppServers)
   ipcMain.handle('ai:get-settings', async (): Promise<AiSettings> => {
-    const stored = readJson<Partial<AiSettings> & LegacyAiSettings>(SETTINGS_PATH(), {})
+    const rawStored = readJson<Partial<AiSettings> & LegacyAiSettings>(SETTINGS_PATH(), {})
+    const stored = decryptAiSettingsSecrets(rawStored)
     // pre-lock legacy file: genspark selected with cloud tools opted out. The
     // settings UI locks the tools switch on with genspark and apps read this
     // file live, so heal the stored flag once. Judged on the *stored* provider
@@ -4599,7 +4603,8 @@ export function registerAiIpc(): void {
     // file and clobber a saved (half-configured) BYOK selection.
     if ((stored.provider ?? 'genspark') === 'genspark' && stored.gskToolsEnabled === false) {
       stored.gskToolsEnabled = true
-      writeJsonAtomic(SETTINGS_PATH(), stored)
+      writeJsonAtomic(SETTINGS_PATH(), encryptAiSettingsSecrets(stored))
+      hardenSettingsFilePermissions(SETTINGS_PATH())
     }
     const settings = resolveAiSettings(stored, defaultAiSettings())
     // a stored BYOK provider is honored when usable; half-filled configs fall back to genspark
@@ -4641,7 +4646,8 @@ export function registerAiIpc(): void {
     if (sanitized.providers?.gemini?.model?.trim()) {
       process.env.GEMINI_MODEL = sanitized.providers.gemini.model.trim()
     }
-    writeJsonAtomic(SETTINGS_PATH(), sanitized)
+    writeJsonAtomic(SETTINGS_PATH(), encryptAiSettingsSecrets(sanitized))
+    hardenSettingsFilePermissions(SETTINGS_PATH())
     broadcastAiSettingsChanged()
   })
 
@@ -5247,7 +5253,7 @@ export function registerDocsIpc(): void {
       const htmlPath = join(workDir, 'chunk.html')
       // the BOM outranks a stale <meta charset> left in the decoded markup
       await writeFile(htmlPath, `\ufeff${html}`, 'utf8')
-      driver = await ElectronBrowserDriver.create(ALT_CHUNK_VIEWPORT)
+      driver = await ElectronBrowserDriver.create(ALT_CHUNK_VIEWPORT, { blockRemoteNetwork: true })
       // The markup is an unsanitised AI artifact: a script that never yields
       // would otherwise keep executeJavaScript pending forever, and the
       // finally below would never run (the hidden window and workDir leak for

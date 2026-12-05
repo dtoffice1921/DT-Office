@@ -18,6 +18,10 @@ export type ToInspector =
   | { type: 'gx:mark'; marks: Array<{ sid: number; label: string }> }
   /** restore the window scroll of the copy an edit just replaced */
   | { type: 'gx:scrollTo'; y: number }
+  /** acknowledge MessageChannel handshake and deliver current parse-map version */
+  | { type: 'gx:channel-ack'; version: number }
+  /** keep inspector's parse-map version synchronized on non-reloading commits */
+  | { type: 'gx:setVersion'; version: number }
 
 /** effective styles of the selected element (px numbers without unit, colours as #rrggbb, '' when transparent) */
 export interface ComputedSnapshot {
@@ -149,13 +153,45 @@ const KNOWN_FROM_INSPECTOR = new Set([
   'gx:drag',
 ])
 
-export function isFromInspector(data: unknown): data is FromInspector {
-  // The frame has an opaque origin (no allow-same-origin), so event.origin is
-  // useless and any script in the previewed document can postMessage here:
-  // require a known tag plus the numeric instrumentation version (the App
-  // additionally drops versions outside its live parse-map set).
+export interface InspectorHandshake {
+  type: 'gx:channel-init'
+  token: string
+}
+
+export function isInspectorHandshake(
+  data: unknown,
+  expectedToken?: string | null,
+): data is InspectorHandshake {
   if (typeof data !== 'object' || data === null) return false
-  const { type, version } = data as { type?: unknown; version?: unknown }
+  const { type, token } = data as { type?: unknown; token?: unknown }
+  if (type !== 'gx:channel-init' || typeof token !== 'string' || token.length === 0) return false
+  if (expectedToken !== undefined && expectedToken !== null && expectedToken.length > 0) {
+    return token === expectedToken
+  }
+  return true
+}
+
+export function isFromInspector(
+  data: unknown,
+  expectedToken?: string | null,
+): data is FromInspector {
+  // When expectedToken is supplied, enforce exact token match in addition to
+  // MessagePort/event.source verification so forged window.postMessage payloads
+  // from untrusted page scripts are rejected.
+  if (typeof data !== 'object' || data === null) return false
+  const { type, version, token } = data as {
+    type?: unknown
+    version?: unknown
+    token?: unknown
+  }
+  if (
+    expectedToken !== undefined &&
+    expectedToken !== null &&
+    expectedToken.length > 0 &&
+    token !== expectedToken
+  ) {
+    return false
+  }
   return (
     typeof type === 'string' &&
     KNOWN_FROM_INSPECTOR.has(type) &&

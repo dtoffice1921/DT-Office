@@ -5,8 +5,12 @@
  * the document exactly as the preview does: scripts on, assets through
  * html-asset://, no preload and no Node.
  */
+import { realpathSync } from 'node:fs'
+import { BlockList, isIP } from 'node:net'
+import { dirname, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { BrowserWindow } from 'electron'
-import type { Debugger, WebContents } from 'electron'
+import type { Debugger, Session, WebContents } from 'electron'
 import type { BrowserDriver, ScreenshotOptions, Viewport } from '../driver'
 
 const NETWORK_QUIET_MS = 500
@@ -14,16 +18,128 @@ const POLL_MS = 100
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+const BLOCKED_NETS = (() => {
+  const list = new BlockList()
+  list.addSubnet('0.0.0.0', 8)
+  list.addSubnet('10.0.0.0', 8)
+  list.addSubnet('100.64.0.0', 10)
+  list.addSubnet('127.0.0.0', 8)
+  list.addSubnet('169.254.0.0', 16)
+  list.addSubnet('172.16.0.0', 12)
+  list.addSubnet('192.0.0.0', 24)
+  list.addSubnet('192.168.0.0', 16)
+  list.addSubnet('198.18.0.0', 15)
+  list.addSubnet('224.0.0.0', 4)
+  list.addSubnet('240.0.0.0', 4)
+  list.addAddress('::', 'ipv6')
+  list.addAddress('::1', 'ipv6')
+  list.addSubnet('::', 96, 'ipv6')
+  list.addSubnet('64:ff9b::', 96, 'ipv6')
+  list.addSubnet('fc00::', 7, 'ipv6')
+  list.addSubnet('fe80::', 10, 'ipv6')
+  list.addSubnet('ff00::', 8, 'ipv6')
+  return list
+})()
+
+interface DriverNetworkPolicy {
+  allowedDir?: string
+  blockRemoteNetwork: boolean
+}
+
+const driverPolicies = new WeakMap<Session, Map<number, DriverNetworkPolicy>>()
+
+function safeRealpath(path: string): string {
+  try {
+    return realpathSync(path)
+  } catch {
+    return resolve(path)
+  }
+}
+
+function isLocalOrPrivateHost(hostname: string): boolean {
+  const clean = hostname
+    .replace(/^\[|\]$/g, '')
+    .toLowerCase()
+    .replace(/\.+$/, '')
+  if (!clean || clean === 'localhost') return true
+  if (clean.endsWith('.localhost') || clean.endsWith('.local') || clean.endsWith('.internal')) {
+    return true
+  }
+  const family = isIP(clean)
+  if (family === 4) return BLOCKED_NETS.check(clean, 'ipv4')
+  if (family === 6) return BLOCKED_NETS.check(clean, 'ipv6')
+  return false
+}
+
+export function isAllowedDriverRequest(rawUrl: string, policy: DriverNetworkPolicy): boolean {
+  let url: URL
+  try {
+    url = new URL(rawUrl)
+  } catch {
+    return false
+  }
+  if (url.protocol === 'about:' || url.protocol === 'data:' || url.protocol === 'blob:' || url.protocol === 'html-asset:') {
+    return true
+  }
+  if (url.protocol === 'file:') {
+    if (!policy.allowedDir) return false
+    try {
+      const target = safeRealpath(fileURLToPath(url))
+      const root = safeRealpath(policy.allowedDir)
+      const prefix = root.endsWith(sep) ? root : `${root}${sep}`
+      return target === root || target.startsWith(prefix)
+    } catch {
+      return false
+    }
+  }
+  if (url.protocol === 'http:' || url.protocol === 'https:') {
+    if (policy.blockRemoteNetwork) return false
+    return !isLocalOrPrivateHost(url.hostname)
+  }
+  return false
+}
+
+export interface ElectronDriverOptions {
+  /** Block all http(s) requests in addition to loopback/private SSRF targets. */
+  blockRemoteNetwork?: boolean
+}
+
 export class ElectronBrowserDriver implements BrowserDriver {
   private readonly inflight = new Set<string>()
+  private readonly policy: DriverNetworkPolicy
 
   private constructor(
     private readonly win: BrowserWindow,
     private readonly wc: WebContents,
     private readonly cdp: Debugger,
-  ) {}
+    options: ElectronDriverOptions,
+  ) {
+    this.policy = { blockRemoteNetwork: options.blockRemoteNetwork === true }
+    let map = driverPolicies.get(wc.session)
+    if (!map) {
+      map = new Map()
+      driverPolicies.set(wc.session, map)
+      const mapRef = map
+      wc.session.webRequest.onBeforeRequest((details, callback) => {
+        const entry =
+          details.webContentsId !== undefined ? mapRef.get(details.webContentsId) : undefined
+        if (!entry) {
+          callback({})
+          return
+        }
+        callback({ cancel: !isAllowedDriverRequest(details.url, entry) })
+      })
+    }
+    map.set(wc.id, this.policy)
+    wc.once('destroyed', () => {
+      driverPolicies.get(wc.session)?.delete(wc.id)
+    })
+  }
 
-  static async create(viewport: Viewport): Promise<ElectronBrowserDriver> {
+  static async create(
+    viewport: Viewport,
+    options: ElectronDriverOptions = {},
+  ): Promise<ElectronBrowserDriver> {
     const win = new BrowserWindow({
       show: false,
       width: viewport.width,
@@ -44,7 +160,10 @@ export class ElectronBrowserDriver implements BrowserDriver {
       await wc.loadURL('about:blank')
       const cdp = wc.debugger
       cdp.attach('1.3')
-      const driver = new ElectronBrowserDriver(win, wc, cdp)
+      const driver = new ElectronBrowserDriver(win, wc, cdp, options)
+      wc.on('will-navigate', (event, navUrl) => {
+        if (!isAllowedDriverRequest(navUrl, driver.policy)) event.preventDefault()
+      })
       cdp.on('message', (_event, method, params) => driver.onCdpMessage(method, params))
       await cdp.sendCommand('Page.enable')
       await cdp.sendCommand('Network.enable')
@@ -77,6 +196,13 @@ export class ElectronBrowserDriver implements BrowserDriver {
   }
 
   async goto(url: string, { timeoutMs }: { timeoutMs: number }): Promise<void> {
+    if (url.startsWith('file:')) {
+      try {
+        this.policy.allowedDir = dirname(fileURLToPath(url))
+      } catch {
+        this.policy.allowedDir = undefined
+      }
+    }
     const deadline = Date.now() + timeoutMs
     this.inflight.clear()
     // loadURL settles on load or failure; a stalled subresource can hold it past
@@ -181,10 +307,12 @@ export class ElectronBrowserDriver implements BrowserDriver {
    *  conversion whose renderer never yields (a pending executeJavaScript can
    *  never settle, so a graceful close would never run either). */
   destroyNow(): void {
+    driverPolicies.get(this.wc.session)?.delete(this.wc.id)
     if (!this.win.isDestroyed()) this.win.destroy()
   }
 
   async close(): Promise<void> {
+    driverPolicies.get(this.wc.session)?.delete(this.wc.id)
     try {
       this.cdp.detach()
     } catch {

@@ -10,7 +10,7 @@ import { basename, join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { BrowserWindow, app, clipboard, dialog, ipcMain } from 'electron'
 import { atomicWriteFile } from '@genoffice/electron-utils'
-import { DEFAULT_GEMINI_MODEL, getGeminiApiKey } from '@genoffice/ai-provider'
+import { DEFAULT_GEMINI_MODEL, decryptSecret, getGeminiApiKey } from '@genoffice/ai-provider'
 import { convertPdfFileToDocxLocal, ensurePdfium } from './pdf2docx-local'
 import { chainPdfium } from '../../../pdf/src/main/wasm-path'
 import {
@@ -795,8 +795,9 @@ function getSharedGeminiConfig(): { apiKey: string; model: string } {
     if (existsSync(settingsPath)) {
       const parsed = JSON.parse(readFileSync(settingsPath, 'utf8'))
       const geminiCfg = parsed?.providers?.gemini
-      if (!apiKey && geminiCfg?.apiKey) {
-        apiKey = String(geminiCfg.apiKey).trim()
+      const decryptedKey = decryptSecret(geminiCfg?.apiKey).trim()
+      if (!apiKey && decryptedKey) {
+        apiKey = decryptedKey
       }
       if (geminiCfg?.model) {
         model = String(geminiCfg.model).trim()

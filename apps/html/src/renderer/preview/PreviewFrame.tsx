@@ -1,5 +1,10 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react'
-import { isFromInspector, type FromInspector, type ToInspector } from './inspector-protocol'
+import {
+  isFromInspector,
+  isInspectorHandshake,
+  type FromInspector,
+  type ToInspector,
+} from './inspector-protocol'
 import { DraftPreview } from './DraftPreview'
 import { useI18n } from '../i18n/locale'
 
@@ -12,6 +17,10 @@ interface Props {
   url: string | null
   /** bump to reload the frame after the buffer was pushed to the main process */
   nonce: number
+  /** per-view secret token shared via main-process IPC + Isolated World */
+  token?: string | null
+  /** current parse-map version, synced to the inspector over the authenticated MessagePort */
+  version?: number
   zoom: number
   onMessage: (msg: FromInspector) => void
   /** fires for every document the frame loads, link navigations included */
@@ -21,33 +30,86 @@ interface Props {
 }
 
 /**
- * The document runs in a sandboxed frame with an opaque origin: scripts and
- * network are allowed (CDN-dependent pages must render), the app itself is out
- * of reach. Reloads go through the src attribute because the frame's window is
- * cross-origin to us; the inspector talks back over postMessage.
+ * The document runs in a sandboxed frame with an opaque origin: untrusted
+ * page scripts run in world 0 while the inspector runs in an Electron Isolated
+ * World and authenticates a dedicated MessagePort using the per-view secret
+ * token. Once the port is established, window.postMessage payloads from
+ * untrusted page scripts are completely ignored.
  */
 export const PreviewFrame = forwardRef<PreviewFrameHandle, Props>(function PreviewFrame(
-  { url, nonce, zoom, onMessage, onLoad, draft },
+  { url, nonce, token = null, version = 1, zoom, onMessage, onLoad, draft },
   ref,
 ) {
   const frameRef = useRef<HTMLIFrameElement>(null)
+  const portRef = useRef<MessagePort | null>(null)
+  const tokenRef = useRef<string | null>(token)
+  tokenRef.current = token
+  const versionRef = useRef<number>(version)
+  versionRef.current = version
   const { t } = useI18n()
   const onMessageRef = useRef(onMessage)
   onMessageRef.current = onMessage
   const src = useMemo(() => (url ? `${url}?v=${nonce}` : 'about:blank'), [url, nonce])
 
   useEffect(() => {
+    // Drop any previous frame's MessagePort whenever src changes.
+    if (portRef.current) {
+      portRef.current.onmessage = null
+      portRef.current.close()
+      portRef.current = null
+    }
+  }, [src])
+
+  useEffect(() => {
+    if (portRef.current) {
+      portRef.current.postMessage({ type: 'gx:setVersion', version })
+    }
+  }, [version])
+
+  useEffect(() => {
     const listener = (event: MessageEvent) => {
       if (event.source !== frameRef.current?.contentWindow) return
-      if (isFromInspector(event.data)) onMessageRef.current(event.data)
+      const expectedToken = tokenRef.current
+      if (isInspectorHandshake(event.data, expectedToken) && event.ports?.[0]) {
+        if (portRef.current) {
+          portRef.current.onmessage = null
+          portRef.current.close()
+        }
+        const port = event.ports[0]
+        portRef.current = port
+        port.onmessage = (portEvent: MessageEvent) => {
+          if (isFromInspector(portEvent.data, tokenRef.current)) {
+            onMessageRef.current(portEvent.data)
+          }
+        }
+        port.postMessage({ type: 'gx:channel-ack', version: versionRef.current })
+        return
+      }
+      // Fallback only when no per-view token/port handshake is active (e.g. legacy tests)
+      if (!expectedToken && !portRef.current && isFromInspector(event.data)) {
+        onMessageRef.current(event.data)
+      }
     }
     window.addEventListener('message', listener)
-    return () => window.removeEventListener('message', listener)
+    return () => {
+      window.removeEventListener('message', listener)
+      if (portRef.current) {
+        portRef.current.onmessage = null
+        portRef.current.close()
+        portRef.current = null
+      }
+    }
   }, [])
 
   useImperativeHandle(ref, () => ({
     post(msg) {
-      frameRef.current?.contentWindow?.postMessage(msg, '*')
+      if (portRef.current) {
+        portRef.current.postMessage(msg)
+        return
+      }
+      if (!tokenRef.current) {
+        frameRef.current?.contentWindow?.postMessage(msg, '*')
+      }
     },
   }))
 

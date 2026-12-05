@@ -69,7 +69,12 @@ function replaceAuthoredSid(tag: string, sid: number): string {
  * a `data-gx-sid` so the inspector can map clicks straight back to the parse map,
  * and the inspector script is appended. The saved text never sees either.
  */
-export function instrumentForPreview(text: string, map: ParseMap, inspectorSource: string): string {
+export function instrumentForPreview(
+  text: string,
+  map: ParseMap,
+  inspectorSource: string,
+  token = '',
+): string {
   const edits = map.elements
     .map((entry) => ({
       start: entry.startTag[0],
@@ -79,8 +84,12 @@ export function instrumentForPreview(text: string, map: ParseMap, inspectorSourc
     .sort((a, b) => b.start - a.start)
   let out = text
   for (const edit of edits) out = out.slice(0, edit.start) + edit.text + out.slice(edit.end)
+  if (!inspectorSource) return out
   // the frame reports this version with every message so the app can drop input from a stale reload
-  const script = `<script data-gx-inspector>${inspectorSource.replace('__GX_VERSION__', String(map.version))}</script>`
+  const code = inspectorSource
+    .replace('__GX_VERSION__', String(map.version))
+    .replace('__GX_TOKEN__', token)
+  const script = `<script data-gx-inspector>${code}</script>`
   const bodyClose = out.search(/<\/body\s*>/i)
   return bodyClose >= 0 ? out.slice(0, bodyClose) + script + out.slice(bodyClose) : out + script
 }

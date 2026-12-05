@@ -184,3 +184,19 @@ export {
   isSafeAttachmentPath,
   type SafeAttachmentPathOptions,
 } from './safe-attachment-path'
+export {
+  installSessionPermissionGuard,
+  isAllowedSessionPermission,
+  isTrustedRendererOrigin,
+  type PermissionDetailsLike,
+  type PermissionSessionLike,
+} from './permission-guard'
+export {
+  buildStrictPrintCsp,
+  hardenHiddenPrintWebContents,
+  injectPrintCspMeta,
+  isAllowedHiddenRequestUrl,
+  type HiddenPrintWebContentsLike,
+  type HiddenRequestPolicy,
+  type PrintCspOptions,
+} from './hidden-print-guard'

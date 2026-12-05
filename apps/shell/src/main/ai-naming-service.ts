@@ -2,7 +2,7 @@ import { app, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import type { AgentMessage } from '@genoffice/agent-core'
-import { streamForProvider } from '@genoffice/ai-provider'
+import { decryptAiSettingsSecrets, streamForProvider } from '@genoffice/ai-provider'
 import { gskApiKey } from '@genoffice/ai-search'
 import {
   buildNamingInstruction,
@@ -23,9 +23,11 @@ export const AI_NAMING_SUGGEST_CHANNEL = 'ai:suggest-file-name'
  */
 function readAiSettingsFile(): unknown {
   try {
-    return JSON.parse(
-      readFileSync(join(app.getPath('userData'), 'ai-settings.json'), 'utf8'),
-    ) as unknown
+    return decryptAiSettingsSecrets(
+      JSON.parse(
+        readFileSync(join(app.getPath('userData'), 'ai-settings.json'), 'utf8'),
+      ) as unknown,
+    )
   } catch {
     // no file yet, or unreadable: a naming attempt will simply be declined
     return {}

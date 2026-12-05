@@ -50,6 +50,7 @@ import {
 } from 'node:fs/promises'
 import { refreshCsvDigest } from './csv-digest'
 import { ImportRegistry } from './import-registry'
+import { validateLocalImagePath } from './local-image-guard'
 import { createServer } from 'node:http'
 import { basename, dirname, isAbsolute } from 'node:path'
 
@@ -80,6 +81,7 @@ import {
   abortOnDestroyed,
   decryptOoxml,
   encryptOoxml,
+  GENERATED_IMAGE_DIR,
   isCfbFile,
   isEncryptedOoxml,
   appMenuLabels,
@@ -121,9 +123,12 @@ import {
   isAiOverloadedError,
   isAiRegionBlockedError,
   chatForProvider,
+  decryptAiSettingsSecrets,
   defaultAiSettings,
   activeProvider,
+  encryptAiSettingsSecrets,
   getGeminiApiKey,
+  hardenSettingsFilePermissions,
   maxOutputTokensOf,
   resolveAiSettings,
   setAiUserAgent,
@@ -3617,17 +3622,57 @@ export function registerSheetsIpc(): void {
     return null
   }
 
+  const pickedImagePaths = new Map<number, Set<string>>()
+  const grantPickedPaths = (sender: Electron.WebContents, paths: readonly string[]): void => {
+    if (paths.length === 0) return
+    let set = pickedImagePaths.get(sender.id)
+    if (!set) {
+      set = new Set<string>()
+      pickedImagePaths.set(sender.id, set)
+      sender.once('destroyed', () => pickedImagePaths.delete(sender.id))
+    }
+    for (const p of paths) set.add(resolve(p))
+  }
+  const safeAppPath = (
+    name: 'home' | 'userData' | 'temp' | 'pictures' | 'documents' | 'desktop' | 'downloads',
+  ): string | null => {
+    try {
+      return app.getPath(name)
+    } catch {
+      return null
+    }
+  }
+
   ipcMain.handle(IPC_CHANNELS.readLocalImage, async (event, input: unknown) => {
-    sessionFor(event)
+    const entry = sessionFor(event)
     const request = localImageRequestSchema.parse(input)
-    const resolved = request.path.startsWith('~/')
-      ? join(app.getPath('home'), request.path.slice(2))
-      : request.path
-    if (!isAbsolute(resolved)) throw new Error(tm('errImgAbsPath'))
-    const info = await stat(resolved).catch(() => null)
-    if (!info?.isFile()) throw new Error(tm('errImgNotFound', { path: request.path }))
-    if (info.size > 20 * 1024 * 1024) throw new Error(tm('errImgTooLarge20'))
-    const bytes = await readFile(resolved)
+    const allowedRoots = [
+      ...(entry.currentPath ? [dirname(entry.currentPath)] : []),
+      ...Array.from(entry.sessions.values()).map((s) => dirname(s.path)),
+      safeAppPath('pictures'),
+      safeAppPath('documents'),
+      safeAppPath('desktop'),
+      safeAppPath('downloads'),
+      configuredDefaultSaveDir(app),
+      ...(safeAppPath('temp') ? [join(safeAppPath('temp')!, GENERATED_IMAGE_DIR)] : []),
+    ].filter((dir): dir is string => typeof dir === 'string' && dir.length > 0)
+
+    const validation = validateLocalImagePath(request.path, {
+      homeDir: app.getPath('home'),
+      allowedRoots,
+      authorizedPaths: pickedImagePaths.get(event.sender.id),
+      userDataDir: safeAppPath('userData') ?? undefined,
+    })
+    if (!validation.ok) {
+      if (validation.reason === 'not-absolute') throw new Error(tm('errImgAbsPath'))
+      if (validation.reason === 'too-large') throw new Error(tm('errImgTooLarge20'))
+      if (validation.reason === 'bad-type') throw new Error(tm('errImgBadType'))
+      if (validation.reason === 'forbidden') {
+        throw new Error(`Access denied for local image path: ${request.path}`)
+      }
+      throw new Error(tm('errImgNotFound', { path: request.path }))
+    }
+    const bytes = await readFile(validation.realPath)
     const mediaType = sniffImageType(bytes)
     if (mediaType === null) {
       throw new Error(tm('errImgBadType'))
@@ -4346,6 +4391,7 @@ export function registerSheetsIpc(): void {
       properties: ['openFile', 'multiSelections'],
     })
     if (selection.canceled || selection.filePaths.length === 0) return null
+    grantPickedPaths(event.sender, selection.filePaths)
     return grantAttachmentPaths(event.sender, collectAttachments(selection.filePaths))
   })
 
@@ -4445,7 +4491,9 @@ export function registerSheetsAiIpc(): void {
 
   ipcMain.handle(IPC_CHANNELS.aiGetSettings, (event): AiSettings => {
     sessionFor(event)
-    const stored = readJson<Partial<AiSettings> & LegacyAiSettings>(SETTINGS_PATH(), {})
+    const stored = decryptAiSettingsSecrets(
+      readJson<Partial<AiSettings> & LegacyAiSettings>(SETTINGS_PATH(), {}),
+    )
     const settings = resolveAiSettings(stored, defaultAiSettings())
     // a stored BYOK provider is honored when usable; half-filled configs fall back to genspark
     settings.provider = activeProvider(settings)
@@ -4474,7 +4522,8 @@ export function registerSheetsAiIpc(): void {
   ipcMain.handle(IPC_CHANNELS.aiSetSettings, async (event, input: unknown) => {
     sessionFor(event)
     const settings = aiSettingsInputSchema.parse(input)
-    writeJsonAtomic(SETTINGS_PATH(), settings)
+    writeJsonAtomic(SETTINGS_PATH(), encryptAiSettingsSecrets(settings))
+    hardenSettingsFilePermissions(SETTINGS_PATH())
     for (const wc of webContents.getAllWebContents())
       if (!wc.isDestroyed()) wc.send(IPC_CHANNELS.aiSettingsChanged)
   })

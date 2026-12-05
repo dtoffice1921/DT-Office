@@ -129,5 +129,23 @@ export {
   createStreamWatchdog,
 } from './watchdog'
 export type { StreamWatchdog } from './watchdog'
+export {
+  ENCRYPTED_SECRET_PREFIX,
+  decryptAiSettingsSecrets,
+  decryptKeyRecord,
+  decryptSecret,
+  defaultUserConfigRoots,
+  encryptAiSettingsSecrets,
+  encryptKeyRecord,
+  encryptSecret,
+  hardenSettingsFilePermissions,
+  isEncryptedSecret,
+  migrateLegacyPlaintextSecrets,
+  resolveElectronSafeStorage,
+  setSafeStorageForTests,
+  type MigrateSecretsOptions,
+  type MigrateSecretsSummary,
+  type SafeStorageLike,
+} from './secret-store'
 export * from './geminiService'
 

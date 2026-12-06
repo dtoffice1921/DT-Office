@@ -7,8 +7,9 @@
  * Build first: `npm run build:all`.
  */
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
+import http from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
@@ -214,4 +215,166 @@ export async function freeMcpPort(): Promise<number> {
     if (free) return port
   }
   throw new Error('no free port found below the ephemeral range')
+}
+
+export interface McpRawResponse {
+  status: number
+  headers: http.IncomingHttpHeaders
+  body: string
+}
+
+export interface McpParsedResponse {
+  status: number
+  headers: http.IncomingHttpHeaders
+  body: unknown
+}
+
+export function parseMcpBody(text: string): unknown {
+  const trimmed = text.trim()
+  if (!trimmed) return null
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      return JSON.parse(trimmed)
+    } catch {
+      return trimmed
+    }
+  }
+  const out: unknown[] = []
+  for (const line of trimmed.split('\n')) {
+    if (!line.startsWith('data: ')) continue
+    try {
+      out.push(JSON.parse(line.slice(6)))
+    } catch {
+      /* endpoint/heartbeat line */
+    }
+  }
+  return out.length === 1 ? out[0] : out
+}
+
+/** Read the shell MCP server's persisted Bearer token from `<userDataDir>/mcp-token`. */
+export async function readMcpToken(userDataDir: string, timeoutMs = 20_000): Promise<string> {
+  const tokenPath = join(userDataDir, 'mcp-token')
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    try {
+      const value = (await readFile(tokenPath, 'utf8')).trim()
+      if (value) return value
+    } catch {
+      /* wait for shell startup to write mcp-token */
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`Timed out waiting for MCP Bearer token at ${tokenPath}`)
+    }
+    await new Promise((r) => setTimeout(r, 150))
+  }
+}
+
+export async function waitForMcpHealth(port: number, timeoutMs = 20_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    try {
+      const ok = await new Promise<boolean>((resolve) => {
+        const req = http.get({ hostname: '127.0.0.1', port, path: '/health' }, (res) => {
+          res.resume()
+          resolve(res.statusCode === 200)
+        })
+        req.on('error', () => resolve(false))
+      })
+      if (ok) return
+    } catch {
+      /* retry */
+    }
+    if (Date.now() > deadline) throw new Error('MCP server never became healthy')
+    await new Promise((r) => setTimeout(r, 250))
+  }
+}
+
+export function postMcpRaw(
+  port: number,
+  sessionId: string | null,
+  payload: unknown,
+  token: string,
+): Promise<McpRawResponse> {
+  return new Promise((resolve, reject) => {
+    const data = JSON.stringify(payload)
+    const headers: Record<string, string | number> = {
+      'Content-Type': 'application/json',
+      'Content-Length': Buffer.byteLength(data),
+      Accept: 'application/json, text/event-stream',
+      Authorization: `Bearer ${token}`,
+    }
+    if (sessionId) headers['Mcp-Session-Id'] = sessionId
+    const req = http.request(
+      { hostname: '127.0.0.1', port, path: '/mcp', method: 'POST', headers },
+      (res) => {
+        let text = ''
+        res.on('data', (c) => (text += c))
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: text }))
+      },
+    )
+    req.on('error', reject)
+    req.write(data)
+    req.end()
+  })
+}
+
+export async function postMcpParsed(
+  port: number,
+  sessionId: string | null,
+  payload: unknown,
+  token: string,
+): Promise<McpParsedResponse> {
+  const res = await postMcpRaw(port, sessionId, payload, token)
+  return { status: res.status, headers: res.headers, body: parseMcpBody(res.body) }
+}
+
+/**
+ * Wait for /health, read the Bearer token from `<userDataDir>/mcp-token`,
+ * perform the Streamable HTTP MCP handshake, and return a `tools/call` helper.
+ */
+export async function connectMcpSession(
+  port: number,
+  userDataDir: string,
+): Promise<(name: string, args: Record<string, unknown>) => Promise<{ isError: boolean; text: string }>> {
+  await waitForMcpHealth(port)
+  const token = await readMcpToken(userDataDir)
+  const init = await postMcpParsed(
+    port,
+    null,
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2024-11-05',
+        capabilities: {},
+        clientInfo: { name: 'e2e', version: '1.0' },
+      },
+    },
+    token,
+  )
+  if (init.status !== 200) {
+    throw new Error(`MCP initialize failed with HTTP ${init.status}: ${JSON.stringify(init.body)}`)
+  }
+  const sessionId = String(init.headers['mcp-session-id'] ?? '')
+  if (!sessionId) throw new Error('MCP initialize did not return mcp-session-id')
+  await postMcpParsed(port, sessionId, { jsonrpc: '2.0', method: 'notifications/initialized' }, token)
+  return async (name: string, args: Record<string, unknown>) => {
+    const res = await postMcpParsed(
+      port,
+      sessionId,
+      {
+        jsonrpc: '2.0',
+        id: Math.floor(Math.random() * 1e6),
+        method: 'tools/call',
+        params: { name, arguments: args },
+      },
+      token,
+    )
+    const body = res.body as {
+      result?: { isError?: boolean; content?: Array<{ text?: string }> }
+    }
+    const text = body?.result?.content?.map((c) => c.text ?? '').join('') ?? ''
+    return { isError: body?.result?.isError === true, text }
+  }
 }

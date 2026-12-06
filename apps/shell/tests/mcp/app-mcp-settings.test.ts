@@ -15,7 +15,7 @@ import type { McpSettings } from '../../src/main/mcp/app-mcp'
  * rebuilt until a port change or app restart.
  */
 
-let dir: string
+let dir: string | undefined
 let logPath: string
 let port: number
 
@@ -25,15 +25,17 @@ beforeEach(async () => {
   port = await freePort()
   configureMcpRuntime({
     version: 'test',
-    defaultSaveDir: () => dir,
+    defaultSaveDir: () => dir!,
     openPath: () => false,
     logFilePath: logPath,
+    tokenFilePath: join(dir, 'mcp-token'),
   })
 })
 
 afterEach(async () => {
   await stopMcp()
-  await rm(dir, { recursive: true, force: true })
+  if (dir) await rm(dir, { recursive: true, force: true })
+  dir = undefined
 })
 
 async function freePort(): Promise<number> {

@@ -1,43 +1,22 @@
 import { test, expect } from '@playwright/test'
-import { launchShell, closeAndSaveVideo, freeMcpPort } from './helpers'
+import {
+  launchShell,
+  closeAndSaveVideo,
+  freeMcpPort,
+  postMcpRaw,
+  readMcpToken,
+  waitForMcpHealth,
+} from './helpers'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
-import http from 'node:http'
 
 /**
  * MCP read_pdf against the real built app: proves the bundled main process
  * loads the pdfium wasm and extracts text over the actual HTTP transport.
  * Session-free by design — no tabs open, nothing to watch, just a read.
  */
-
-function postMcp(
-  port: number,
-  sessionId: string | null,
-  payload: unknown,
-): Promise<{ headers: http.IncomingHttpHeaders; body: string }> {
-  return new Promise((resolve, reject) => {
-    const data = JSON.stringify(payload)
-    const headers: Record<string, string | number> = {
-      'Content-Type': 'application/json',
-      'Content-Length': Buffer.byteLength(data),
-      Accept: 'application/json, text/event-stream',
-    }
-    if (sessionId) headers['Mcp-Session-Id'] = sessionId
-    const req = http.request(
-      { hostname: '127.0.0.1', port, path: '/mcp', method: 'POST', headers },
-      (res) => {
-        let text = ''
-        res.on('data', (c) => (text += c))
-        res.on('end', () => resolve({ headers: res.headers, body: text }))
-      },
-    )
-    req.on('error', reject)
-    req.write(data)
-    req.end()
-  })
-}
 
 test.describe('MCP read_pdf', () => {
   test('extracts pdf text through the real app server', async () => {
@@ -61,28 +40,40 @@ test.describe('MCP read_pdf', () => {
     const launched = await launchShell({ videoDir: 'mcp-read-pdf', userDataDir })
     try {
       // health → initialize → tools/call, the minimal real-client handshake
-      const init = await postMcp(port, null, {
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'initialize',
-        params: {
-          protocolVersion: '2024-11-05',
-          capabilities: {},
-          clientInfo: { name: 'e2e', version: '1.0' },
+      await waitForMcpHealth(port)
+      const token = await readMcpToken(userDataDir)
+      const init = await postMcpRaw(
+        port,
+        null,
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2024-11-05',
+            capabilities: {},
+            clientInfo: { name: 'e2e', version: '1.0' },
+          },
         },
-      })
+        token,
+      )
       expect(init.body).toContain('"result"')
       const sessionId = String(init.headers['mcp-session-id'] ?? '')
       expect(sessionId).not.toBe('')
-      await postMcp(port, sessionId, { jsonrpc: '2.0', method: 'notifications/initialized' })
+      await postMcpRaw(port, sessionId, { jsonrpc: '2.0', method: 'notifications/initialized' }, token)
 
       const call = async (args: Record<string, unknown>) =>
-        postMcp(port, sessionId, {
-          jsonrpc: '2.0',
-          id: Math.floor(Math.random() * 1e6),
-          method: 'tools/call',
-          params: { name: 'read_pdf', arguments: args },
-        })
+        postMcpRaw(
+          port,
+          sessionId,
+          {
+            jsonrpc: '2.0',
+            id: Math.floor(Math.random() * 1e6),
+            method: 'tools/call',
+            params: { name: 'read_pdf', arguments: args },
+          },
+          token,
+        )
 
       /** pull the tool's JSON payload out of the SSE-framed tools/call reply */
       const payloadOf = (body: string): Record<string, unknown> => {

@@ -1,11 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createServer, get as httpGet, request as httpRequest } from 'node:http'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { get as httpGet, request as httpRequest } from 'node:http'
+import { readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { parseDocx } from '@genoffice/docx-engine'
 import { openPptx } from '@genoffice/pptx-engine'
 import JSZip from 'jszip'
@@ -16,67 +14,19 @@ import {
   mcpStatus,
   stopMcp,
 } from '../../src/main/mcp/app-mcp'
+import { loadOrCreateMcpToken } from '../../src/main/mcp/mcp-auth'
 import type { DocsControl } from '../../src/main/mcp/tools/document-tools'
 import type { SlidesControl } from '../../src/main/mcp/tools/slides-tools'
 import type { SheetsControl } from '../../src/main/mcp/tools/sheets-tools'
+import {
+  authHeaders,
+  connectAuthenticatedClient,
+  freePort,
+  makeMcpTempDir,
+  removeTempDir,
+} from './helpers'
 import { realCliRunner } from './real-cli'
 
-/**
- * Full-surface MCP acceptance test over the REAL Streamable HTTP transport.
- *
- * Boots the server through the app's own composition path (configureMcpRuntime +
- * applyMcpSettings, i.e. exactly what the Settings toggle drives), then connects
- * an MCP client to `http://127.0.0.1:<port>/mcp` — the same URL an
- * `mcpServers` entry would use. Only the three editor bridges are faked (no
- * Electron windows in a headless run); the transport, handshake, tool
- * registration, schema validation, session host and the real docx/pptx/xlsx
- * headless engines are all exercised for real.
- */
-
-const DEFAULT_NAMES = [
-  'apply_ops',
-  'check_document',
-  'apply_sheet_ops',
-  'apply_slide_ops',
-  'create_session',
-  'get_app_info',
-  'insert_content',
-  'insert_picture',
-  'open_documents',
-  'open_in_genoffice',
-  'read_deck',
-  'read_document',
-  'read_docx',
-  'read_docx_properties',
-  'read_pdf',
-  'read_sheet',
-  'replace_blocks',
-  'sheet_links',
-  'save_session',
-].sort()
-
-const BACKGROUND_NAMES = [
-  ...DEFAULT_NAMES,
-  'convert_document',
-  'create_docx',
-  'create_pptx',
-  'create_xlsx',
-  'fill_template',
-].sort()
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer()
-    server.on('error', reject)
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address()
-      const port = typeof address === 'object' && address ? address.port : 0
-      server.close(() => resolve(port))
-    })
-  })
-}
-
-/** fake docs bridge that records every command the tools forward */
 function docsControl(): { control: DocsControl; calls: Array<Record<string, unknown>> } {
   const calls: Array<Record<string, unknown>> = []
   let wc = 100
@@ -156,8 +106,52 @@ function sheetsControl(): { control: SheetsControl; saved: string[] } {
   }
 }
 
+/**
+ * Full-surface MCP acceptance test over the REAL Streamable HTTP transport.
+ *
+ * Boots the server through the app's own composition path (configureMcpRuntime +
+ * applyMcpSettings, i.e. exactly what the Settings toggle drives), then connects
+ * an MCP client to `http://127.0.0.1:<port>/mcp` — the same URL an
+ * `mcpServers` entry would use. Only the three editor bridges are faked (no
+ * Electron windows in a headless run); the transport, handshake, tool
+ * registration, schema validation, session host and the real docx/pptx/xlsx
+ * headless engines are all exercised for real.
+ */
+
+const DEFAULT_NAMES = [
+  'apply_ops',
+  'check_document',
+  'apply_sheet_ops',
+  'apply_slide_ops',
+  'create_session',
+  'get_app_info',
+  'insert_content',
+  'insert_picture',
+  'open_documents',
+  'open_in_genoffice',
+  'read_deck',
+  'read_document',
+  'read_docx',
+  'read_docx_properties',
+  'read_pdf',
+  'read_sheet',
+  'replace_blocks',
+  'sheet_links',
+  'save_session',
+].sort()
+
+const BACKGROUND_NAMES = [
+  ...DEFAULT_NAMES,
+  'convert_document',
+  'create_docx',
+  'create_pptx',
+  'create_xlsx',
+  'fill_template',
+].sort()
+
 let port: number
-let workDir: string
+let workDir = ''
+let tokenPath = ''
 let logPath: string
 const docs = docsControl()
 const slides = slidesControl()
@@ -183,15 +177,8 @@ async function waitForHealth(p: number, timeoutMs = 10_000): Promise<void> {
 
 async function connect(): Promise<Client> {
   await waitForHealth(port)
-  const client = new Client({ name: 'genoffice-acceptance', version: '1.0.0' })
-  const token = mcpStatus().token
-  // exactly the shape in the mcpServers entry under test
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
-      requestInit: token ? { headers: { Authorization: `Bearer ${token}` } } : undefined,
-    }),
-  )
-  return client
+  const token = tokenPath ? loadOrCreateMcpToken(tokenPath) : (mcpStatus().token ?? '')
+  return connectAuthenticatedClient(port, token, { name: 'genoffice-acceptance', version: '1.0.0' })
 }
 
 async function call(
@@ -215,29 +202,34 @@ async function call(
 
 beforeAll(async () => {
   port = await freePort()
-  workDir = await mkdtemp(join(tmpdir(), 'genoffice-acceptance-'))
-  logPath = join(workDir, 'mcp-log.txt')
+  const dir = await makeMcpTempDir('genoffice-acceptance-')
+  workDir = dir
+  logPath = join(dir, 'mcp-log.txt')
+  tokenPath = join(dir, 'mcp-token')
   configureMcpRuntime({
     version: '0.9.0-acceptance',
-    defaultSaveDir: () => workDir,
+    defaultSaveDir: () => dir,
     openPath: (p) => {
       // pretend only .docx files in the temp dir route to a tab
-      const ok = p.startsWith(workDir) && /\.docx$/i.test(p)
+      const ok = p.startsWith(dir) && /\.docx$/i.test(p)
       if (ok) openedPaths.push(p)
       return ok
     },
     docsControl: docs.control,
     slidesControl: slides.control,
     sheetsControl: sheets.control,
-    cliRunner: realCliRunner(workDir),
+    cliRunner: realCliRunner(dir),
     logFilePath: logPath,
+    tokenFilePath: tokenPath,
   })
   await applyMcpSettings({ enabled: true, port, background: false, logging: true })
 })
 
 afterAll(async () => {
   await stopMcp()
-  await rm(workDir, { recursive: true, force: true })
+  if (workDir) await removeTempDir(workDir)
+  workDir = ''
+  tokenPath = ''
 })
 
 describe('MCP surface over Streamable HTTP (/mcp)', () => {
@@ -595,6 +587,33 @@ describe('MCP surface over Streamable HTTP (/mcp)', () => {
     console.log('[malformed body]', malformed.status, malformed.body)
   })
 
+  it('rejects unauthenticated or wrong Bearer token requests with 401 while keeping /health 200', async () => {
+    const health = await raw('GET', '/health', undefined, undefined, null)
+    expect(health.status).toBe(200)
+    const token = currentToken()
+    if (token) expect(health.body).not.toContain(token)
+
+    for (const [method, endpoint] of [
+      ['POST', '/mcp'],
+      ['GET', '/mcp'],
+      ['GET', '/sse'],
+      ['POST', '/messages?sessionId=abc'],
+    ] as const) {
+      const missing = await raw(method, endpoint, method === 'POST' ? {} : undefined, undefined, null)
+      expect(missing.status).toBe(401)
+      expect(missing.headers['www-authenticate']).toBe('Bearer')
+
+      const wrong = await raw(
+        method,
+        endpoint,
+        method === 'POST' ? {} : undefined,
+        undefined,
+        'Bearer wrong-token-value',
+      )
+      expect(wrong.status).toBe(401)
+    }
+  })
+
   it('isolates the active session between two concurrent clients', async () => {
     // background off so the surface is the visible-session one
     await applyMcpSettings({ enabled: true, port, background: false, logging: true })
@@ -634,12 +653,17 @@ describe('MCP surface over Streamable HTTP (/mcp)', () => {
   })
 })
 
-/** raw HTTP exchange, optionally carrying a session id — no MCP SDK involved */
+function currentToken(): string {
+  return tokenPath ? loadOrCreateMcpToken(tokenPath) : (mcpStatus().token ?? '')
+}
+
+/** raw HTTP exchange, carrying Bearer auth by default (pass `authHeader: null` to omit) */
 function raw(
   method: 'GET' | 'POST',
   path: string,
   payload?: unknown,
   sessionId?: string,
+  authHeader?: string | null,
 ): Promise<{
   status: number
   headers: Record<string, string | string[] | undefined>
@@ -647,6 +671,8 @@ function raw(
 }> {
   return new Promise((resolve, reject) => {
     const data = payload === undefined ? undefined : JSON.stringify(payload)
+    const resolvedAuth =
+      authHeader === undefined ? authHeaders(currentToken()) : authHeader ? { Authorization: authHeader } : {}
     const req = httpRequest(
       {
         hostname: '127.0.0.1',
@@ -659,6 +685,7 @@ function raw(
             : {}),
           Accept: 'application/json, text/event-stream',
           ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
+          ...resolvedAuth,
         },
       },
       (res) => {
@@ -679,8 +706,11 @@ function rawText(
   method: 'GET' | 'POST',
   path: string,
   body: string,
+  authHeader?: string | null,
 ): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
+    const resolvedAuth =
+      authHeader === undefined ? authHeaders(currentToken()) : authHeader ? { Authorization: authHeader } : {}
     const req = httpRequest(
       {
         hostname: '127.0.0.1',
@@ -691,6 +721,7 @@ function rawText(
           'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(body),
           Accept: 'application/json, text/event-stream',
+          ...resolvedAuth,
         },
       },
       (res) => {

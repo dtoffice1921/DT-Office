@@ -1,17 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { resolve } from 'node:path'
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import type { OpenDocumentTab } from '../../src/shared/tabs-api'
-import { McpServerService } from '../../src/main/mcp/mcp-server'
+import type { McpServerService } from '../../src/main/mcp/mcp-server'
 import {
   closeSavePath,
   createOpenDocumentTools,
   resolveOpenDocument,
   type OpenDocumentsControl,
 } from '../../src/main/mcp/tools/open-documents-tools'
+import { makeMcpTempDir, removeTempDir, startAuthenticatedMcpServer } from './helpers'
 
 /**
  * `open_documents` over a real MCP session: the list/read/save/close actions
@@ -21,23 +19,10 @@ import {
 
 let service: McpServerService | undefined
 let client: Client | undefined
-let dir: string
-
-async function freePort(): Promise<number> {
-  const { createServer } = await import('node:http')
-  return new Promise((resolvePort, reject) => {
-    const server = createServer()
-    server.on('error', reject)
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address()
-      const port = typeof address === 'object' && address ? address.port : 0
-      server.close(() => resolvePort(port))
-    })
-  })
-}
+let dir: string | undefined
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'genoffice-mcp-open-docs-'))
+  dir = await makeMcpTempDir('genoffice-mcp-open-docs-')
 })
 
 afterEach(async () => {
@@ -45,18 +30,18 @@ afterEach(async () => {
   client = undefined
   await service?.stop()
   service = undefined
-  await rm(dir, { recursive: true, force: true })
+  await removeTempDir(dir)
+  dir = undefined
 })
 
 async function startService(control?: OpenDocumentsControl): Promise<void> {
-  const port = await freePort()
-  service = new McpServerService({
-    port,
-    tools: createOpenDocumentTools({ defaultSaveDir: () => dir, ...(control ? { control } : {}) }),
+  const started = await startAuthenticatedMcpServer({
+    name: 'open-documents-test',
+    tokenFileDir: dir,
+    tools: createOpenDocumentTools({ defaultSaveDir: () => dir!, ...(control ? { control } : {}) }),
   })
-  await service.start()
-  client = new Client({ name: 'open-documents-test', version: '0.0.0' })
-  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)))
+  service = started.service
+  client = started.client
 }
 
 /** callTool's result carries the payload on `.content`; accept either shape */

@@ -1,10 +1,15 @@
 import { test, expect } from '@playwright/test'
-import { launchShell, closeAndSaveVideo, waitForPageWithUrl, freeMcpPort } from './helpers'
+import {
+  launchShell,
+  closeAndSaveVideo,
+  waitForPageWithUrl,
+  freeMcpPort,
+  connectMcpSession,
+} from './helpers'
 import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import http from 'node:http'
 import JSZip from 'jszip'
 
 /**
@@ -15,79 +20,6 @@ import JSZip from 'jszip'
  * file). Asserts the on-disk pptx content and that a slides tab actually
  * appeared in the shell UI.
  */
-
-interface RpcResponse {
-  status: number
-  headers: http.IncomingHttpHeaders
-  body: unknown
-}
-
-function parseBody(text: string): unknown {
-  const trimmed = text.trim()
-  if (!trimmed) return null
-  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-    try {
-      return JSON.parse(trimmed)
-    } catch {
-      return trimmed
-    }
-  }
-  const out: unknown[] = []
-  for (const line of trimmed.split('\n')) {
-    if (!line.startsWith('data: ')) continue
-    try {
-      out.push(JSON.parse(line.slice(6)))
-    } catch {
-      /* endpoint/heartbeat line */
-    }
-  }
-  return out.length === 1 ? out[0] : out
-}
-
-function postMcp(port: number, sessionId: string | null, payload: unknown): Promise<RpcResponse> {
-  return new Promise((resolve, reject) => {
-    const data = JSON.stringify(payload)
-    const headers: Record<string, string | number> = {
-      'Content-Type': 'application/json',
-      'Content-Length': Buffer.byteLength(data),
-      Accept: 'application/json, text/event-stream',
-    }
-    if (sessionId) headers['Mcp-Session-Id'] = sessionId
-    const req = http.request(
-      { hostname: '127.0.0.1', port, path: '/mcp', method: 'POST', headers },
-      (res) => {
-        let text = ''
-        res.on('data', (c) => (text += c))
-        res.on('end', () =>
-          resolve({ status: res.statusCode ?? 0, headers: res.headers, body: parseBody(text) }),
-        )
-      },
-    )
-    req.on('error', reject)
-    req.write(data)
-    req.end()
-  })
-}
-
-async function waitForHealth(port: number, timeoutMs = 20_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  for (;;) {
-    try {
-      const ok = await new Promise<boolean>((resolve) => {
-        const req = http.get({ hostname: '127.0.0.1', port, path: '/health' }, (res) => {
-          res.resume()
-          resolve(res.statusCode === 200)
-        })
-        req.on('error', () => resolve(false))
-      })
-      if (ok) return
-    } catch {
-      /* retry */
-    }
-    if (Date.now() > deadline) throw new Error('MCP server never became healthy')
-    await new Promise((r) => setTimeout(r, 250))
-  }
-}
 
 test.describe('MCP visible deck session', () => {
   test('creates, edits and saves a pptx through a visible slides tab', async () => {
@@ -105,36 +37,7 @@ test.describe('MCP visible deck session', () => {
     })
     const { app, page } = launched
     try {
-      await waitForHealth(port)
-
-      const init = await postMcp(port, null, {
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'initialize',
-        params: {
-          protocolVersion: '2024-11-05',
-          capabilities: {},
-          clientInfo: { name: 'e2e', version: '1.0' },
-        },
-      })
-      expect(init.status).toBe(200)
-      const sessionId = String(init.headers['mcp-session-id'] ?? '')
-      expect(sessionId).not.toBe('')
-      await postMcp(port, sessionId, { jsonrpc: '2.0', method: 'notifications/initialized' })
-
-      const call = async (name: string, args: Record<string, unknown>) => {
-        const res = await postMcp(port, sessionId, {
-          jsonrpc: '2.0',
-          id: Math.floor(Math.random() * 1e6),
-          method: 'tools/call',
-          params: { name, arguments: args },
-        })
-        const body = res.body as {
-          result?: { isError?: boolean; content?: Array<{ text?: string }> }
-        }
-        const text = body?.result?.content?.map((c) => c.text ?? '').join('') ?? ''
-        return { isError: body?.result?.isError === true, text }
-      }
+      const call = await connectMcpSession(port, userDataDir)
 
       // 1. open a visible blank deck — the session tools do not need the
       // background switch, so they are registered with the default settings

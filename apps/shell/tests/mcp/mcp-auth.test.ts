@@ -216,3 +216,40 @@ describe('GENOFFICE_ALLOWED_ROOTS enforcement for CLI runner', () => {
     expect(stdout).toContain('outside GENOFFICE_ALLOWED_ROOTS')
   })
 })
+
+describe('internal MCP clients Bearer token wiring', () => {
+  it('McpServerSection config snippet includes Bearer authorization header', async () => {
+    const { mcpConfigExample } = await import('../../src/renderer/src/McpServerSection')
+    const parsed = JSON.parse(mcpConfigExample('3093', 'tok-123')) as {
+      mcpServers: { 'genoffice-editor': { url: string; headers?: { Authorization?: string } } }
+    }
+    expect(parsed.mcpServers['genoffice-editor'].url).toBe('http://127.0.0.1:3093/mcp')
+    expect(parsed.mcpServers['genoffice-editor'].headers?.Authorization).toBe('Bearer tok-123')
+  })
+
+  it('stdio bridge reads GENOFFICE_USER_DATA/mcp-token and attaches Authorization header', () => {
+    const bridgeSource = readFileSync(join(import.meta.dirname, '../../../../scripts/mcp-stdio-bridge.js'), 'utf8')
+    expect(bridgeSource).toContain('GENOFFICE_USER_DATA')
+    expect(bridgeSource).toContain("'mcp-token'")
+    expect(bridgeSource).toContain('Authorization: `Bearer ${token}`')
+    expect(bridgeSource).toContain('http.get(url.href, { headers: authHeaders() }')
+  })
+
+  it('all E2E MCP specs authenticate with readMcpToken + Authorization: Bearer', async () => {
+    const { readdirSync } = await import('node:fs')
+    const e2eDir = join(import.meta.dirname, '../../../../e2e')
+    const helpers = readFileSync(join(e2eDir, 'helpers.ts'), 'utf8')
+    expect(helpers).toContain("join(userDataDir, 'mcp-token')")
+    expect(helpers).toContain('Authorization: `Bearer ${token}`')
+
+    const mcpSpecs = readdirSync(e2eDir).filter((f) => f.startsWith('mcp-') && f.endsWith('.spec.ts'))
+    expect(mcpSpecs.length).toBeGreaterThanOrEqual(7)
+    for (const spec of mcpSpecs) {
+      const content = readFileSync(join(e2eDir, spec), 'utf8')
+      const usesSharedHelper =
+        content.includes('connectMcpSession(') ||
+        (content.includes('postMcpRaw(') && content.includes('readMcpToken('))
+      expect(usesSharedHelper, `${spec} must use authenticated MCP helper`).toBe(true)
+    }
+  })
+})

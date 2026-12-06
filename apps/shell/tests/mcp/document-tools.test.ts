@@ -1,11 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { McpServerService } from '../../src/main/mcp/mcp-server'
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import type { McpServerService } from '../../src/main/mcp/mcp-server'
 import {
   createDocumentTools,
   documentDriver,
@@ -14,6 +12,7 @@ import {
 } from '../../src/main/mcp/tools/document-tools'
 import { createSessionHost, createSessionTools } from '../../src/main/mcp/tools/session-tools'
 import { fakeCli } from './fake-cli'
+import { makeMcpTempDir, removeTempDir, startAuthenticatedMcpServer } from './helpers'
 
 /**
  * The docx tool surface over a real MCP session. Files are written to a temp dir
@@ -23,35 +22,22 @@ import { fakeCli } from './fake-cli'
  */
 
 let service: McpServerService | undefined
-let dir: string
+let dir: string | undefined
 let client: Client | undefined
 let opened: string[]
 let cli: ReturnType<typeof fakeCli>
 
-async function freePort(): Promise<number> {
-  const { createServer } = await import('node:http')
-  return new Promise((resolve, reject) => {
-    const server = createServer()
-    server.on('error', reject)
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address()
-      const port = typeof address === 'object' && address ? address.port : 0
-      server.close(() => resolve(port))
-    })
-  })
-}
-
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'genoffice-mcp-'))
+  dir = await makeMcpTempDir('genoffice-mcp-')
   opened = []
   cli = fakeCli()
-  const port = await freePort()
-  service = new McpServerService({
-    port,
+  const started = await startAuthenticatedMcpServer({
+    name: 'm3-test',
+    tokenFileDir: dir,
     tools: createDocumentTools(
       {
         version: '0.9.0-test',
-        defaultSaveDir: () => dir,
+        defaultSaveDir: () => dir!,
         openInTab: (filePath) => {
           opened.push(filePath)
         },
@@ -60,9 +46,8 @@ beforeEach(async () => {
       createSessionHost(),
     ),
   })
-  await service.start()
-  client = new Client({ name: 'm3-test', version: '0.0.0' })
-  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)))
+  service = started.service
+  client = started.client
 })
 
 afterEach(async () => {
@@ -70,7 +55,8 @@ afterEach(async () => {
   client = undefined
   await service?.stop()
   service = undefined
-  await rm(dir, { recursive: true, force: true })
+  await removeTempDir(dir)
+  dir = undefined
 })
 
 function text(content: unknown): string {
@@ -283,28 +269,17 @@ function fakeDocsControl(wcId = 42) {
 }
 
 describe('M6 visible-editing tools (docs control wired)', () => {
-  let dir2: string
+  let dir2: string | undefined
   let service2: McpServerService | undefined
   let client2: Client | undefined
   let fake: ReturnType<typeof fakeDocsControl>
 
   beforeEach(async () => {
-    dir2 = await mkdtemp(join(tmpdir(), 'genoffice-mcp-visible-'))
+    dir2 = await makeMcpTempDir('genoffice-mcp-visible-')
     fake = fakeDocsControl()
-    const port = await (async () => {
-      const { createServer } = await import('node:http')
-      return new Promise<number>((resolve, reject) => {
-        const server = createServer()
-        server.on('error', reject)
-        server.listen(0, '127.0.0.1', () => {
-          const address = server.address()
-          const p = typeof address === 'object' && address ? address.port : 0
-          server.close(() => resolve(p))
-        })
-      })
-    })()
-    service2 = new McpServerService({
-      port,
+    const started = await startAuthenticatedMcpServer({
+      name: 'm6-test',
+      tokenFileDir: dir2,
       tools: (() => {
         const host = createSessionHost()
         return [
@@ -312,7 +287,7 @@ describe('M6 visible-editing tools (docs control wired)', () => {
           ...createDocumentTools(
             {
               version: '0.9.0-test',
-              defaultSaveDir: () => dir2,
+              defaultSaveDir: () => dir2!,
               docs: fake.control,
             },
             host,
@@ -320,11 +295,8 @@ describe('M6 visible-editing tools (docs control wired)', () => {
         ]
       })(),
     })
-    await service2.start()
-    client2 = new Client({ name: 'm6-test', version: '0.0.0' })
-    await client2.connect(
-      new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)),
-    )
+    service2 = started.service
+    client2 = started.client
   })
 
   afterEach(async () => {
@@ -332,7 +304,8 @@ describe('M6 visible-editing tools (docs control wired)', () => {
     client2 = undefined
     await service2?.stop()
     service2 = undefined
-    await rm(dir2, { recursive: true, force: true })
+    await removeTempDir(dir2)
+    dir2 = undefined
   })
 
   function textOf(content: unknown): string {

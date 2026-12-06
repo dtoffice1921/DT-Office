@@ -5,6 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { McpServerService, type McpToolDefinition } from '../../src/main/mcp/mcp-server'
+import { authRequestInit, freePort } from './helpers'
 
 /**
  * M2: transport-level behaviour of the local MCP server.
@@ -36,29 +37,11 @@ afterEach(async () => {
   service = undefined
 })
 
-/** find a free port by binding an ephemeral one, then releasing it */
-async function freePort(): Promise<number> {
-  const { createServer } = await import('node:http')
-  return new Promise((resolve, reject) => {
-    const server = createServer()
-    server.on('error', reject)
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address()
-      const port = typeof address === 'object' && address ? address.port : 0
-      server.close(() => resolve(port))
-    })
-  })
-}
-
 async function startService(): Promise<{ port: number; token: string }> {
   const port = await freePort()
   service = new McpServerService({ port, tools: TOOLS })
   await service.start()
   return { port, token: service.getAuthToken() }
-}
-
-function authInit(token: string): RequestInit {
-  return { headers: { Authorization: `Bearer ${token}` } }
 }
 
 describe('MCP server core', () => {
@@ -75,7 +58,7 @@ describe('MCP server core', () => {
     const { port, token } = await startService()
     const client = new Client({ name: 'test-client', version: '0.0.0' })
     const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
-      requestInit: authInit(token),
+      requestInit: authRequestInit(token),
     })
     await client.connect(transport)
 
@@ -90,7 +73,7 @@ describe('MCP server core', () => {
     const client = new Client({ name: 'test-client', version: '0.0.0' })
     await client.connect(
       new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
-        requestInit: authInit(token),
+        requestInit: authRequestInit(token),
       }),
     )
 
@@ -107,7 +90,7 @@ describe('MCP server core', () => {
     const client = new Client({ name: 'test-client', version: '0.0.0' })
     await client.connect(
       new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
-        requestInit: authInit(token),
+        requestInit: authRequestInit(token),
       }),
     )
 
@@ -158,7 +141,7 @@ describe('MCP server core', () => {
     const { port, token } = await startService()
     const client = new Client({ name: 'sse-test', version: '0.0.0' })
     const transport = new SSEClientTransport(new URL(`http://127.0.0.1:${port}/sse`), {
-      requestInit: authInit(token),
+      requestInit: authRequestInit(token),
       fetch: (input, init) => {
         const headers = new Headers(init?.headers)
         headers.set('Authorization', `Bearer ${token}`)
@@ -216,7 +199,7 @@ describe('MCP server core', () => {
       const c = new Client({ name: 'factory-test', version: '0.0.0' })
       await c.connect(
         new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
-          requestInit: authInit(token),
+          requestInit: authRequestInit(token),
         }),
       )
       return c
@@ -237,5 +220,32 @@ describe('MCP server core', () => {
 
     await a.close()
     await b.close()
+  })
+
+  it('rejects missing or invalid Bearer tokens over real HTTP while serving /health unauthenticated', async () => {
+    const { port, token } = await startService()
+
+    const health = await fetch(`http://127.0.0.1:${port}/health`)
+    expect(health.status).toBe(200)
+    const healthText = await health.text()
+    expect(healthText).not.toContain(token)
+
+    const missing = await fetch(`http://127.0.0.1:${port}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+    })
+    expect(missing.status).toBe(401)
+    expect(missing.headers.get('www-authenticate')).toBe('Bearer')
+
+    const wrong = await fetch(`http://127.0.0.1:${port}/mcp`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer invalid-token',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+    })
+    expect(wrong.status).toBe(401)
   })
 })

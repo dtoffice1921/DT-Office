@@ -1,11 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtemp, rm } from 'node:fs/promises'
 import { existsSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { McpServerService } from '../../src/main/mcp/mcp-server'
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import type { McpServerService } from '../../src/main/mcp/mcp-server'
 import {
   createSheetsTools,
   sheetsDriver,
@@ -13,6 +10,7 @@ import {
 } from '../../src/main/mcp/tools/sheets-tools'
 import { createSessionHost, createSessionTools } from '../../src/main/mcp/tools/session-tools'
 import { fakeCli } from './fake-cli'
+import { makeMcpTempDir, removeTempDir, startAuthenticatedMcpServer } from './helpers'
 
 /**
  * Sheets tool surface over a real MCP session: headless create_xlsx (row
@@ -21,24 +19,11 @@ import { fakeCli } from './fake-cli'
  */
 
 let service: McpServerService | undefined
-let dir: string
+let dir: string | undefined
 let client: Client | undefined
 
-async function freePort(): Promise<number> {
-  const { createServer } = await import('node:http')
-  return new Promise((resolve, reject) => {
-    const server = createServer()
-    server.on('error', reject)
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address()
-      const port = typeof address === 'object' && address ? address.port : 0
-      server.close(() => resolve(port))
-    })
-  })
-}
-
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'genoffice-mcp-xlsx-'))
+  dir = await makeMcpTempDir('genoffice-mcp-xlsx-')
 })
 
 afterEach(async () => {
@@ -46,15 +31,18 @@ afterEach(async () => {
   client = undefined
   await service?.stop()
   service = undefined
-  await rm(dir, { recursive: true, force: true })
+  await removeTempDir(dir)
+  dir = undefined
 })
 
 async function startService(tools: ReturnType<typeof createSheetsTools>): Promise<void> {
-  const port = await freePort()
-  service = new McpServerService({ port, tools })
-  await service.start()
-  client = new Client({ name: 'sheets-test', version: '0.0.0' })
-  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)))
+  const started = await startAuthenticatedMcpServer({
+    name: 'sheets-test',
+    tokenFileDir: dir,
+    tools,
+  })
+  service = started.service
+  client = started.client
 }
 
 /** content tools + the shared session tools wired against the same host, as the shell does */
@@ -62,7 +50,7 @@ function sessionSurface(control: SheetsControl): ReturnType<typeof createSheetsT
   const host = createSessionHost()
   return [
     ...createSessionTools([sheetsDriver(control)], host),
-    ...createSheetsTools({ defaultSaveDir: () => dir, sheets: control }, host),
+    ...createSheetsTools({ defaultSaveDir: () => dir!, sheets: control }, host),
   ]
 }
 
@@ -70,7 +58,7 @@ function baseDeps(background?: boolean): {
   defaultSaveDir: () => string
   background?: boolean
 } {
-  return { defaultSaveDir: () => dir, ...(background === undefined ? {} : { background }) }
+  return { defaultSaveDir: () => dir!, ...(background === undefined ? {} : { background }) }
 }
 
 function text(content: unknown): string {

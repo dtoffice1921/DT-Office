@@ -1,12 +1,18 @@
 import { test, expect } from '@playwright/test'
-import { launchShell, closeAndSaveVideo, freeMcpPort } from './helpers'
+import {
+  launchShell,
+  closeAndSaveVideo,
+  freeMcpPort,
+  postMcpRaw,
+  readMcpToken,
+  waitForMcpHealth,
+} from './helpers'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseDocx } from '@genoffice/docx-engine'
 import { openPptx } from '@genoffice/pptx-engine'
 import JSZip from 'jszip'
-import http from 'node:http'
 
 /**
  * MCP headless generation against the real built app.
@@ -16,33 +22,6 @@ import http from 'node:http'
  * that exercises that spawn path end to end: the app has to locate and run the
  * CLI, and the produced files are reparsed with the real engines.
  */
-
-function postMcp(
-  port: number,
-  sessionId: string | null,
-  payload: unknown,
-): Promise<{ headers: http.IncomingHttpHeaders; body: string }> {
-  return new Promise((resolve, reject) => {
-    const data = JSON.stringify(payload)
-    const headers: Record<string, string | number> = {
-      'Content-Type': 'application/json',
-      'Content-Length': Buffer.byteLength(data),
-      Accept: 'application/json, text/event-stream',
-    }
-    if (sessionId) headers['Mcp-Session-Id'] = sessionId
-    const req = http.request(
-      { hostname: '127.0.0.1', port, path: '/mcp', method: 'POST', headers },
-      (res) => {
-        let text = ''
-        res.on('data', (c) => (text += c))
-        res.on('end', () => resolve({ headers: res.headers, body: text }))
-      },
-    )
-    req.on('error', reject)
-    req.write(data)
-    req.end()
-  })
-}
 
 test.describe('MCP headless generation', () => {
   test('spawns the bundled CLI to create docx/pptx/xlsx', async () => {
@@ -62,19 +41,26 @@ test.describe('MCP headless generation', () => {
     )
     const launched = await launchShell({ videoDir: 'mcp-headless', userDataDir })
     try {
-      const init = await postMcp(port, null, {
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'initialize',
-        params: {
-          protocolVersion: '2024-11-05',
-          capabilities: {},
-          clientInfo: { name: 'e2e', version: '1.0' },
+      await waitForMcpHealth(port)
+      const token = await readMcpToken(userDataDir)
+      const init = await postMcpRaw(
+        port,
+        null,
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2024-11-05',
+            capabilities: {},
+            clientInfo: { name: 'e2e', version: '1.0' },
+          },
         },
-      })
+        token,
+      )
       expect(init.body).toContain('"result"')
       const sessionId = String(init.headers['mcp-session-id'] ?? '')
-      await postMcp(port, sessionId, { jsonrpc: '2.0', method: 'notifications/initialized' })
+      await postMcpRaw(port, sessionId, { jsonrpc: '2.0', method: 'notifications/initialized' }, token)
 
       const payloadOf = (body: string): Record<string, unknown> => {
         const dataLine = body.split('\n').find((l) => l.startsWith('data: ')) ?? ''
@@ -88,12 +74,17 @@ test.describe('MCP headless generation', () => {
       const call = async (name: string, args: Record<string, unknown>) =>
         payloadOf(
           (
-            await postMcp(port, sessionId, {
-              jsonrpc: '2.0',
-              id: Math.floor(Math.random() * 1e6),
-              method: 'tools/call',
-              params: { name, arguments: args },
-            })
+            await postMcpRaw(
+              port,
+              sessionId,
+              {
+                jsonrpc: '2.0',
+                id: Math.floor(Math.random() * 1e6),
+                method: 'tools/call',
+                params: { name, arguments: args },
+              },
+              token,
+            )
           ).body,
         )
 

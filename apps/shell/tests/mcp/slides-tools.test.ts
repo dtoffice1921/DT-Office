@@ -1,11 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtemp, rm } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { McpServerService } from '../../src/main/mcp/mcp-server'
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import type { McpServerService } from '../../src/main/mcp/mcp-server'
 import { outlineToOps, parsePptxOutline } from '../../src/main/mcp/pptx-outline'
 import {
   createSlidesTools,
@@ -14,6 +11,7 @@ import {
 } from '../../src/main/mcp/tools/slides-tools'
 import { createSessionHost, createSessionTools } from '../../src/main/mcp/tools/session-tools'
 import { fakeCli } from './fake-cli'
+import { makeMcpTempDir, removeTempDir, startAuthenticatedMcpServer } from './helpers'
 
 /**
  * Slides tool surface over a real MCP session: headless create_pptx (markdown
@@ -22,24 +20,11 @@ import { fakeCli } from './fake-cli'
  */
 
 let service: McpServerService | undefined
-let dir: string
+let dir: string | undefined
 let client: Client | undefined
 
-async function freePort(): Promise<number> {
-  const { createServer } = await import('node:http')
-  return new Promise((resolve, reject) => {
-    const server = createServer()
-    server.on('error', reject)
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address()
-      const port = typeof address === 'object' && address ? address.port : 0
-      server.close(() => resolve(port))
-    })
-  })
-}
-
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'genoffice-mcp-pptx-'))
+  dir = await makeMcpTempDir('genoffice-mcp-pptx-')
 })
 
 afterEach(async () => {
@@ -47,15 +32,18 @@ afterEach(async () => {
   client = undefined
   await service?.stop()
   service = undefined
-  await rm(dir, { recursive: true, force: true })
+  await removeTempDir(dir)
+  dir = undefined
 })
 
 async function startService(tools: ReturnType<typeof createSlidesTools>): Promise<void> {
-  const port = await freePort()
-  service = new McpServerService({ port, tools })
-  await service.start()
-  client = new Client({ name: 'slides-test', version: '0.0.0' })
-  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)))
+  const started = await startAuthenticatedMcpServer({
+    name: 'slides-test',
+    tokenFileDir: dir,
+    tools,
+  })
+  service = started.service
+  client = started.client
 }
 
 /** content tools + the shared session tools wired against the same host, as the shell does */
@@ -63,7 +51,7 @@ function sessionSurface(control: SlidesControl): ReturnType<typeof createSlidesT
   const host = createSessionHost()
   return [
     ...createSessionTools([slidesDriver(control)], host),
-    ...createSlidesTools({ defaultSaveDir: () => dir, slides: control }, host),
+    ...createSlidesTools({ defaultSaveDir: () => dir!, slides: control }, host),
   ]
 }
 
@@ -71,7 +59,7 @@ function baseDeps(background?: boolean): {
   defaultSaveDir: () => string
   background?: boolean
 } {
-  return { defaultSaveDir: () => dir, ...(background === undefined ? {} : { background }) }
+  return { defaultSaveDir: () => dir!, ...(background === undefined ? {} : { background }) }
 }
 
 function text(content: unknown): string {

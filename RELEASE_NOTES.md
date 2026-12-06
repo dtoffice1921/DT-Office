@@ -1,4 +1,14 @@
-# Ghi chú phát hành — DTOffice (`1.0.7`)
+# Ghi chú phát hành DTOffice
+
+## 1.0.8
+
+- Đồng bộ tên sản phẩm thành **DTOffice**, lệnh thao tác tài liệu thành `dtoffice` và tên các gói nội bộ thành `@dtoffice/*`.
+- Hồ sơ mới ưu tiên Codex CLI cho chat AI. DTOffice dùng phiên đăng nhập Codex hiện có và giữ lựa chọn nhà cung cấp của hồ sơ cũ.
+- Bản đóng gói bỏ Genspark CLI. Các nhà cung cấp tìm kiếm và media độc lập vẫn hoạt động.
+- Giữ định danh cài đặt và cập nhật, tên dịch vụ Keychain, đường đọc hồ sơ cũ và bí danh cho CLI, biến môi trường và MCP. Xem [ghi chú tương thích khi nâng cấp](docs/dtoffice-compatibility.md).
+- Cập nhật `node-forge` lên `1.4.4` cho tính năng ký PDF.
+
+## 1.0.7
 
 Tài liệu này tổng hợp các thay đổi từ commit gốc `ce0da89` đến nhánh `fix/phase5.5` (Chuỗi khắc phục & gia cố bảo mật Giai đoạn 1 → 5.5).
 

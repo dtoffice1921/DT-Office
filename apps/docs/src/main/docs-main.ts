@@ -4636,7 +4636,11 @@ function broadcastAiSettingsChanged(): void {
  * register them exactly once for all window types (docs, sheets, home) —
  * sheets' standalone AI handlers use the same channel names.
  */
+let aiIpcRegistered = false
+
 export function registerAiIpc(): void {
+  if (aiIpcRegistered) return
+  aiIpcRegistered = true
   app.once('before-quit', shutdownCodexAppServers)
   ipcMain.handle('ai:get-settings', async (): Promise<AiSettings> => {
     const rawStored = readJson<Partial<AiSettings> & LegacyAiSettings>(SETTINGS_PATH(), {})
@@ -5239,8 +5243,12 @@ const reissuedDoc = (
   plain: Buffer,
 ): { dataUrl?: string } => (encrypted && hashes.size > 0 ? { dataUrl: handOffBytes(plain) } : {})
 
+let docsIpcRegistered = false
+
 /** document/attachment/window IPC (everything except the AI proxy above) */
 export function registerDocsIpc(): void {
+  if (docsIpcRegistered) return
+  docsIpcRegistered = true
   registerZoteroIpc()
   void app.whenReady().then(registerLazyMediaProtocol)
   // Node fetch (undici) direct connections get reset under VPN/tun setups; retry over Chromium's stack
@@ -7276,6 +7284,7 @@ async function performDocsClose(
 }
 
 export function createDocsView(openPath?: string): WebContentsView {
+  registerDocsIpc()
   const decodedPath = openPath ? preserveTempOrCacheFile(openPath, userDataPath()) : undefined
   const view = new WebContentsView({
     webPreferences: {

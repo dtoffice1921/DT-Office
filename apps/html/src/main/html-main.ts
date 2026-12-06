@@ -1367,7 +1367,7 @@ async function readHead(target: string): Promise<Uint8Array> {
 
 let ipcRegistered = false
 
-function registerHtmlIpc(): void {
+export function registerHtmlIpc(): void {
   if (ipcRegistered) return
   ipcRegistered = true
 
@@ -2179,7 +2179,7 @@ export async function exportHtmlHeadless(
 
 let standaloneAiSettingsIpcRegistered = false
 
-function registerHtmlStandaloneAiSettingsIpc(): void {
+export function registerHtmlStandaloneAiSettingsIpc(): void {
   if (standaloneAiSettingsIpcRegistered) return
   standaloneAiSettingsIpcRegistered = true
   const settingsPath = () => join(app.getPath('userData'), 'ai-settings.json')

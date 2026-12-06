@@ -5294,6 +5294,7 @@ function armVibrancy(view: WebContentsView): void {
 
 /** Tab version of createSlidesWindow: same runtime/IPC, hosted in the shell's WebContentsView */
 export function createSlidesView(openPath?: string | null): WebContentsView {
+  registerSlidesIpc()
   const view = new WebContentsView({
     webPreferences: {
       preload: runtime.preloadPath,
@@ -5302,7 +5303,6 @@ export function createSlidesView(openPath?: string | null): WebContentsView {
       sandbox: true,
     },
   })
-  registerSlidesIpc()
   trackSlidesWebContents(view.webContents)
   armVibrancy(view)
   // The renderer calls consumePendingOpen on mount; use that to avoid a did-finish-load timing race

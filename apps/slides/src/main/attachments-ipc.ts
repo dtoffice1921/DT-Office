@@ -196,9 +196,14 @@ function isAuthorizedAttachmentPath(wcId: number, filePath: unknown): filePath i
   return authorizedAttachmentPaths.get(wcId)?.has(resolve(filePath)) === true
 }
 
+const handleChannel: typeof ipcMain.handle = (channel, listener) => {
+  ipcMain.removeHandler?.(channel)
+  ipcMain.handle(channel, listener)
+}
+
 /** Register the slides:files-* attachment channels (called from registerSlidesIpc). */
 export function registerAttachmentIpc(): void {
-  ipcMain.handle('slides:files-pick', async (event): Promise<AttachmentAddResult | null> => {
+  handleChannel('slides:files-pick', async (event): Promise<AttachmentAddResult | null> => {
     const parent = dialogParent()
     const options = {
       title: tm('dlgAddAttachment'),
@@ -213,11 +218,11 @@ export function registerAttachmentIpc(): void {
     return grantAttachmentPaths(event.sender, collectAttachments(r.filePaths))
   })
 
-  ipcMain.handle('slides:files-add', (event, paths: string[]) =>
+  handleChannel('slides:files-add', (event, paths: string[]) =>
     grantAttachmentPaths(event.sender, collectAttachments(Array.isArray(paths) ? paths : [])),
   )
 
-  ipcMain.handle(
+  handleChannel(
     'slides:files-read',
     async (
       event,
@@ -253,7 +258,7 @@ export function registerAttachmentIpc(): void {
   )
 
   // Image attachments read raw bytes -> base64; AiPanel puts them into the user message's images for multimodal
-  ipcMain.handle('slides:files-read-image', (event, filePath: string): AttachmentImageResult => {
+  handleChannel('slides:files-read-image', (event, filePath: string): AttachmentImageResult => {
     if (!isAuthorizedAttachmentPath(event.sender.id, filePath)) {
       return { ok: false, error: tm('errUnreadable') }
     }
@@ -274,7 +279,7 @@ export function registerAttachmentIpc(): void {
   })
 
   // Clipboard-pasted images (screenshots and other bitmaps without a local path): saved to a temp file then take the regular attachment chain
-  ipcMain.handle(
+  handleChannel(
     'slides:files-add-pasted-image',
     (event, data: unknown, ext: unknown): AttachmentAddResult => {
       const saved = savePastedImage(data, ext)

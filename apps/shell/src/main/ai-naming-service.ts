@@ -76,7 +76,11 @@ async function askModel(content: string, lang: string): Promise<string> {
  * There is no preference and no automatic path: a name is proposed because the
  * reader asked for one, and the caller puts it in front of them.
  */
+let aiNamingIpcRegistered = false
+
 export function registerAiNamingIpc(lang: () => string): void {
+  if (aiNamingIpcRegistered) return
+  aiNamingIpcRegistered = true
   ipcMain.handle(
     AI_NAMING_SUGGEST_CHANNEL,
     async (

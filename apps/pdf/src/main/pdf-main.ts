@@ -1223,7 +1223,7 @@ export async function readMergeInputs(
   return { base: new Uint8Array(await io.readFile(basePath)), others }
 }
 
-function registerPdfIpc(): void {
+export function registerPdfIpc(): void {
   if (ipcRegistered) return
   ipcRegistered = true
 
@@ -2382,7 +2382,7 @@ function grantAndTrack(wc: WebContents, openPath?: string | null): void {
 
 let standaloneAiSettingsIpcRegistered = false
 
-function registerPdfStandaloneAiSettingsIpc(): void {
+export function registerPdfStandaloneAiSettingsIpc(): void {
   if (standaloneAiSettingsIpcRegistered) return
   standaloneAiSettingsIpcRegistered = true
   const settingsPath = () => join(app.getPath('userData'), 'ai-settings.json')

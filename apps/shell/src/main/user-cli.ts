@@ -88,9 +88,13 @@ function clip(text: string): string {
 }
 
 export function registerUserSkillsIpc(deps: UserSkillsDeps): void {
+  const handleChannel: typeof ipcMain.handle = (channel, listener) => {
+    ipcMain.removeHandler?.(channel)
+    ipcMain.handle(channel, listener)
+  }
   const runner = (): CliRunner => deps.cliRunner()
 
-  ipcMain.handle('ai:skills-list', async (): Promise<UserSkillEntry[]> => {
+  handleChannel('ai:skills-list', async (): Promise<UserSkillEntry[]> => {
     const skills = await usableSkills(app.getPath('userData'))
     return skills.map(({ name, description, relevance }) => ({
       name,
@@ -99,7 +103,7 @@ export function registerUserSkillsIpc(deps: UserSkillsDeps): void {
     }))
   })
 
-  ipcMain.handle('ai:skill-text', async (_e, name: unknown): Promise<string> => {
+  handleChannel('ai:skill-text', async (_e, name: unknown): Promise<string> => {
     if (typeof name !== 'string' || name.trim() === '') {
       throw new Error('a skill name is required')
     }
@@ -109,7 +113,7 @@ export function registerUserSkillsIpc(deps: UserSkillsDeps): void {
     return clip(readSkillBody(skill.path))
   })
 
-  ipcMain.handle('ai:run-cli', async (e: IpcMainInvokeEvent, args: unknown) => {
+  handleChannel('ai:run-cli', async (e: IpcMainInvokeEvent, args: unknown) => {
     const argv = validateCliArgs(args)
     const roots = deps.folderRoots()
     const file = deps.senderFile(e.sender.id)

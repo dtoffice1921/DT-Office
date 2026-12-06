@@ -58,6 +58,10 @@ export interface IntegrationsDeps {
 
 /** Settings → Integrations: probe, install, uninstall, zip. No write happens without a click in that pane. */
 export function registerIntegrationsIpc(deps: IntegrationsDeps): void {
+  const handleChannel: typeof ipcMain.handle = (channel, listener) => {
+    ipcMain.removeHandler?.(channel)
+    ipcMain.handle(channel, listener)
+  }
   const bundled = (): BundledSkill => bundledSkillFrom(readFileSync(deps.skillPath))
   const ledger = (): SkillLedger => ledgerFromSettings(readAppSettings(deps.settingsPath()))
   const saveLedger = (l: SkillLedger) => writeAppSetting(deps.settingsPath(), LEDGER_KEY, l)
@@ -70,7 +74,7 @@ export function registerIntegrationsIpc(deps: IntegrationsDeps): void {
   const stateOf = (skillsDir: string): SkillInstallState =>
     readInstallState(skillsDir, bundled(), ledger())
 
-  ipcMain.handle(INTEGRATIONS_CHANNELS.status, (): IntegrationsStatus => {
+  handleChannel(INTEGRATIONS_CHANNELS.status, (): IntegrationsStatus => {
     const skill = bundled()
     const l = ledger()
     const launcher = join(deps.cliDir, process.platform === 'win32' ? 'genoffice.cmd' : 'genoffice')
@@ -88,7 +92,7 @@ export function registerIntegrationsIpc(deps: IntegrationsDeps): void {
     }
   })
 
-  ipcMain.handle(
+  handleChannel(
     INTEGRATIONS_CHANNELS.installSkill,
     (_e, target: { agentId?: AgentId; dir?: string }): SkillInstallState => {
       const skillsDir = target.dir ?? agentTarget(target.agentId!)?.skillsDir
@@ -106,7 +110,7 @@ export function registerIntegrationsIpc(deps: IntegrationsDeps): void {
     },
   )
 
-  ipcMain.handle(INTEGRATIONS_CHANNELS.sweepLegacySkillCopies, (): LegacySweepResult => {
+  handleChannel(INTEGRATIONS_CHANNELS.sweepLegacySkillCopies, (): LegacySweepResult => {
     const l = ledger()
     // without the current copy the legacy ones are all the user has
     if (!currentSkillInstalled(l)) {
@@ -117,7 +121,7 @@ export function registerIntegrationsIpc(deps: IntegrationsDeps): void {
     return sweep
   })
 
-  ipcMain.handle(
+  handleChannel(
     INTEGRATIONS_CHANNELS.uninstallSkill,
     (_e, agentId: AgentId): SkillInstallState => {
       const target = agentTarget(agentId)
@@ -129,7 +133,7 @@ export function registerIntegrationsIpc(deps: IntegrationsDeps): void {
   )
 
   // dialog titles come from the renderer, which owns the UI language
-  ipcMain.handle(
+  handleChannel(
     INTEGRATIONS_CHANNELS.pickSkillDir,
     async (_e, title: string): Promise<string | null> => {
       const opts: Electron.OpenDialogOptions = {
@@ -144,7 +148,7 @@ export function registerIntegrationsIpc(deps: IntegrationsDeps): void {
     },
   )
 
-  ipcMain.handle(
+  handleChannel(
     INTEGRATIONS_CHANNELS.saveSkillZip,
     async (_e, title: string): Promise<string | null> => {
       const skill = bundled()
@@ -161,30 +165,30 @@ export function registerIntegrationsIpc(deps: IntegrationsDeps): void {
     },
   )
 
-  ipcMain.handle(INTEGRATIONS_CHANNELS.copyText, (_e, text: string): void => {
+  handleChannel(INTEGRATIONS_CHANNELS.copyText, (_e, text: string): void => {
     if (typeof text === 'string') clipboard.writeText(text)
   })
 
-  ipcMain.handle(INTEGRATIONS_CHANNELS.listSkills, async (): Promise<FoundSkill[]> =>
+  handleChannel(INTEGRATIONS_CHANNELS.listSkills, async (): Promise<FoundSkill[]> =>
     usableSkills(app.getPath('userData')),
   )
 
-  ipcMain.handle(INTEGRATIONS_CHANNELS.removeSkill, (_e, name: string): void => {
+  handleChannel(INTEGRATIONS_CHANNELS.removeSkill, (_e, name: string): void => {
     removeSkill(name, app.getPath('userData'))
   })
 
-  ipcMain.handle(
+  handleChannel(
     INTEGRATIONS_CHANNELS.listRecommendedSkills,
     async (): Promise<RecommendedSkill[]> =>
       recommendedSkills(deps.recommendedSkillsDir, app.getPath('userData')),
   )
 
-  ipcMain.handle(INTEGRATIONS_CHANNELS.installRecommendedSkill, (_e, name: unknown): FoundSkill => {
+  handleChannel(INTEGRATIONS_CHANNELS.installRecommendedSkill, (_e, name: unknown): FoundSkill => {
     if (typeof name !== 'string') throw new Error('unknown skill')
     return installRecommendedSkill(name, deps.recommendedSkillsDir, app.getPath('userData'))
   })
 
-  ipcMain.handle(INTEGRATIONS_CHANNELS.skillBody, (_e, path: string): string => {
+  handleChannel(INTEGRATIONS_CHANNELS.skillBody, (_e, path: string): string => {
     // the path came from the renderer, so it is only a file we just listed
     const roots = [skillsRoot(app.getPath('userData')), deps.recommendedSkillsDir]
     if (!roots.some((root) => isKnownSkillPath(path, root))) {
@@ -201,7 +205,7 @@ export function registerIntegrationsIpc(deps: IntegrationsDeps): void {
     return r.canceled ? null : (r.filePaths[0] ?? null)
   }
 
-  ipcMain.handle(
+  handleChannel(
     INTEGRATIONS_CHANNELS.importSkillFolder,
     async (_e, title: string): Promise<FoundSkill | null> => {
       const dir = await pick({ title: String(title ?? ''), properties: ['openDirectory'] })
@@ -209,7 +213,7 @@ export function registerIntegrationsIpc(deps: IntegrationsDeps): void {
     },
   )
 
-  ipcMain.handle(
+  handleChannel(
     INTEGRATIONS_CHANNELS.importSkillZip,
     async (_e, title: string): Promise<FoundSkill | null> => {
       const file = await pick({

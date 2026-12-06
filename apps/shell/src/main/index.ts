@@ -4533,7 +4533,11 @@ const droppedFilesDeps = () => ({
   unsupportedMessage: (exts: string[]) => tm('errUnsupportedExt', { ext: exts.join(', ') }),
 })
 
+let droppedFilesIpcRegistered = false
+
 function registerDroppedFilesIpc(): void {
+  if (droppedFilesIpcRegistered) return
+  droppedFilesIpcRegistered = true
   ipcMain.on(DROP_OPEN_CHANNEL, (_event, raw: unknown) =>
     handleDroppedFiles(raw, droppedFilesDeps()),
   )
@@ -4907,7 +4911,11 @@ function statEntries(paths: string[]): Promise<RecentEntry[]> {
   return statPathEntriesAsync(paths, new Set(readStarredFiles()))
 }
 
+let homeIpcRegistered = false
+
 function registerHomeIpc(): void {
+  if (homeIpcRegistered) return
+  homeIpcRegistered = true
   const LOCAL_ACCOUNT_KEY = 'localAccountSignedIn'
   ipcMain.handle(HOME_CHANNELS.accountStatus, async () => {
     const auth = loadGenofficeAuth()
@@ -6082,7 +6090,11 @@ function tabMenuActions(): TabMenuActions {
   }
 }
 
+let tabsIpcRegistered = false
+
 function registerTabsIpc(): void {
+  if (tabsIpcRegistered) return
+  tabsIpcRegistered = true
   ipcMain.on(TABS_CHANNELS.chromePressed, (event) => broadcastChromePressed(event.sender))
   ipcMain.handle(TABS_CHANNELS.list, () => tabManager?.list() ?? [])
   ipcMain.handle(TABS_CHANNELS.activate, (_event, id: unknown) => {

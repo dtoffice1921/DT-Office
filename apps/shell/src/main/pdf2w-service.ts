@@ -1130,11 +1130,15 @@ export function cancelPdf2wAnalysis(senderId?: number): boolean {
   return cancelledAny
 }
 
+let pdf2wIpcRegistered = false
+
 export function registerPdf2wIpc(deps: {
   getDefaultSaveDir: () => string
   recordRecentFile: (path: string) => void
   getShellWindow: () => BrowserWindow | null
 }): void {
+  if (pdf2wIpcRegistered) return
+  pdf2wIpcRegistered = true
   ipcMain.handle(HOME_CHANNELS.pdf2wListChatSessions, async (): Promise<Pdf2wChatSession[]> => {
     const sessions = await listChatSessions(30)
     authorizedChatSessionPaths.clear()

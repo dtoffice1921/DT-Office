@@ -52,8 +52,12 @@ function closePresenterShow(presenterId: number): void {
   }
 }
 
+let presenterIpcRegistered = false
+
 /** Register the slides:presenter-* / slides:audience-* channels (called from registerSlidesIpc). */
 export function registerPresenterIpc(): void {
+  if (presenterIpcRegistered) return
+  presenterIpcRegistered = true
   ipcMain.handle('slides:presenter-start', (e) => {
     const existing = presenterShows.get(e.sender.id)
     if (existing) return { audience: existing.audienceWin != null }

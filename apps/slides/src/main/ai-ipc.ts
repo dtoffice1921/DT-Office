@@ -122,7 +122,11 @@ function appendRunFailure(entry: AiRunFailure): void {
   }
 }
 
+let slidesAiIpcRegistered = false
+
 export function registerAiIpc(): void {
+  if (slidesAiIpcRegistered) return
+  slidesAiIpcRegistered = true
   app.once('before-quit', shutdownCodexAppServers)
   // Node fetch (undici) direct connections get reset under VPN/tun setups; retry over Chromium's stack
   setRescueFetch((url, init) => net.fetch(url, init))
@@ -358,7 +362,11 @@ export function registerAiIpc(): void {
 // generic ai:* channels are registered by docs-main.registerAiIpc, and slides' registerAiIpc is
 // never called; docs does not have these channels, so putting them in the wrong place raises
 // "No handler registered".
+let slidesOnlyAiIpcRegistered = false
+
 export function registerSlidesOnlyAiIpc(): void {
+  if (slidesOnlyAiIpcRegistered) return
+  slidesOnlyAiIpcRegistered = true
   // gsk (Genspark CLI) capabilities: AI image generation / media analysis. Returns an error prompt when not logged in.
   ipcMain.handle(
     'ai:generate-image',

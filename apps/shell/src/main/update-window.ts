@@ -68,7 +68,11 @@ export function setOpenDownloadFallback(handler: () => void): void {
   openDownloadFallback = handler
 }
 
+let settingsIpcRegistered = false
+
 function registerSettingsIpc(): void {
+  if (settingsIpcRegistered) return
+  settingsIpcRegistered = true
   ipcMain.handle(UPDATE_CHANNELS.getState, () => currentState)
   ipcMain.handle(UPDATE_CHANNELS.checkNow, async (): Promise<UpdateCheckResult> => {
     if (!manualCheckHandler) {

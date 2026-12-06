@@ -808,7 +808,7 @@ const imageExports = new ImageExportSessions()
 
 let ipcRegistered = false
 
-function registerMarkdownIpc(): void {
+export function registerMarkdownIpc(): void {
   if (ipcRegistered) return
   ipcRegistered = true
 
@@ -1452,7 +1452,7 @@ export async function exportMarkdownPdfHeadless(
 
 let standaloneAiSettingsIpcRegistered = false
 
-function registerMarkdownStandaloneAiSettingsIpc(): void {
+export function registerMarkdownStandaloneAiSettingsIpc(): void {
   if (standaloneAiSettingsIpcRegistered) return
   standaloneAiSettingsIpcRegistered = true
   const settingsPath = () => join(app.getPath('userData'), 'ai-settings.json')

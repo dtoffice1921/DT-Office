@@ -71,3 +71,35 @@ Tài liệu này tổng hợp các thay đổi từ commit gốc `ce0da89` đế
 - Bổ sung cổng kiểm tra đóng gói tự động `scripts/release-verify.mjs` (cho cả macOS `.app`/`.zip`/`.dmg` và Windows unpacked/NSIS `.exe`) + tích hợp vào `afterAllArtifactBuild` và `scripts/run-release-builder.mjs`.
 - Bổ sung script khóa phát hành & công cụ ký `scripts/gen-update-key.mjs`, `scripts/sign-update.mjs`, `scripts/release-signing-guard.mjs`, smoke-test gói CLI `scripts/smoke-cli-dist.mjs`, và công cụ kiểm tra đồng bộ phiên bản workspace `tools/check-workspace-tooling-versions.mjs`.
 - Đưa `.env.example` sạch (chỉ chứa placeholder) vào kho mã nguồn.
+
+---
+
+## Script thử tay trước phát hành (Manual Smoke Script)
+
+Thực hiện tuần tự trên bản đóng gói (`dist:mac` / `dist:win`) trước khi gắn thẻ phát hành:
+
+1. **Mở từng tab trong Shell:** Mở lần lượt **Docs**, **Sheets**, **Slides**, **PDF**, **Markdown**, **HTML**; xác nhận mỗi tab tải UI đầy đủ, không báo `No handler registered` và tách/nhập cửa sổ hoạt động bình thường.
+2. **Nhập khóa / đổi cài đặt / mở lại:** Vào *Settings → AI*, nhập API key, lưu; thay đổi một tùy chọn khác (ví dụ *Max Output Tokens* / *Model*), tắt hẳn app rồi mở lại -> xác nhận `ai-settings.json` có tiền tố `enc:v1:` với quyền `0o600` và không mất khóa khi lưu cài đặt khác (nếu giả lập lỗi giải mã, UI báo *"Khóa không đọc được, hãy nhập lại"* và giữ nguyên `enc:v1:` cũ).
+3. **Sheets tính lại:** Mở workbook `.xlsx`, sửa giá trị ô đầu vào và công thức (`=SUM(...)`), xác nhận `xlsx-sidecar` cập nhật lại giá trị hiển thị và lưu thành công.
+4. **HWP:** Mở/chuyển đổi một tệp `.hwp` hoặc `.hwpx` sang Docs, kiểm tra nội dung và định dạng hiển thị đầy đủ.
+5. **Xuất PDF HTML:** Mở tệp HTML có thẻ `<script>` / `@import` hoặc ảnh, chuyển sang Preview rồi **Export PDF** -> xác nhận PDF xuất ra từ DOM snapshot sạch, không thực thi `<script>` hay gọi mạng ngoài ý muốn.
+6. **Micro Slides:** Mở tab Slides, kích hoạt ghi âm/thuyết trình dùng micro -> xác nhận hộp thoại cấp quyền micro của session guard hoạt động và thu được tín hiệu âm thanh.
+7. **MCP token:** Bật MCP server trong *Settings*, thử `curl http://127.0.0.1:3093/mcp` không có header -> nhận `401`; đọc token tại `<userData>/mcp-token` gửi `Authorization: Bearer <token>` -> gọi `initialize` / `tools/list` thành công.
+8. **CLI:** Chạy `genoffice` CLI (chuyển đổi/đọc `.docx`/`.xlsx`), kiểm tra lệnh dùng AI khi thiếu `GEMINI_API_KEY` hiện gợi ý rõ ràng thay vì crash hay ghi đè khóa `enc:v1:` của desktop.
+9. **Cập nhật ad-hoc A → B:** Chạy bản A (`1.0.x`) ký ad-hoc + khóa công khai Ed25519 thử nghiệm, trỏ feed tới bản B (`1.0.y`) kèm `.sig`; kiểm tra Windows giữ `autoInstallOnAppQuit = false`, nút khởi động lại khóa trong khi kiểm `.sig`, xác minh `.sig` thành công rồi khởi động lại lên bản B.
+
+---
+
+## Bảng ghi số đo (Metrics Log)
+
+| Hạng mục đo | Nền tảng / Cấu hình | Giá trị baseline | Giá trị đo thực tế | Ghi chú |
+| --- | --- | --- | --- | --- |
+| Kích thước `.dmg` / `.exe` | macOS arm64 (`.dmg`) / Win x64 (`.exe`) | | | |
+| Thời gian khởi động (launch → Home ready) | Cold start (ms) | | | |
+| RAM — Tab Home (mặc định) | Process total / renderer (MB) | | | |
+| RAM — Tab Docs | +1 tab `.docx` (MB) | | | |
+| RAM — Tab Sheets | +1 tab `.xlsx` + `xlsx-sidecar` (MB) | | | |
+| RAM — Tab Slides | +1 tab `.pptx` (MB) | | | |
+| RAM — Tab PDF | +1 tab `.pdf` (MB) | | | |
+| RAM — Tab Markdown | +1 tab `.md` (MB) | | | |
+| RAM — Tab HTML | +1 tab `.html` + preview (MB) | | | |

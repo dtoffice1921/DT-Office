@@ -19,7 +19,7 @@ import {
   getResolvedAiSettingsFromFile,
   registerSecretCipher,
   saveSanitizedAiSettingsToFile,
-} from '@genoffice/ai-provider'
+} from '@dtoffice/ai-provider'
 import {
   MAX_REMOTE_IMAGE_BYTES,
   configuredDefaultSaveDir,
@@ -36,16 +36,16 @@ import {
   installRendererProtocol,
   registerRendererScheme,
   rendererUrl,
-} from '@genoffice/electron-utils'
-import { createI18n, getUiLang } from '@genoffice/i18n'
-import { generateImageTool, documentMediaRoots } from '@genoffice/ai-search'
+} from '@dtoffice/electron-utils'
+import { createI18n, getUiLang } from '@dtoffice/i18n'
+import { generateImageTool, documentMediaRoots } from '@dtoffice/ai-search'
 import { ImageExportSessions } from './image-export'
 import { printMarkdownPdf } from './print-pdf'
 import { atomicWriteFile } from './atomic-write'
 import {
   createDocumentDiskWatcher,
   type DocumentDiskWatcher,
-} from '@genoffice/electron-utils/disk-watch'
+} from '@dtoffice/electron-utils/disk-watch'
 import {
   copyImageIntoOwnedAssets,
   discardPendingOwnedAssets,
@@ -407,7 +407,7 @@ interface RuntimePaths {
   preloadPath: string
   rendererUrl?: string
   rendererFile?: string
-  /** Shell router used to open exported PDFs in a new GenOffice tab. */
+  /** Shell router used to open exported PDFs in a new DTOffice tab. */
   openGeneratedPath?: (path: string) => boolean
 }
 
@@ -1168,11 +1168,7 @@ export function registerMarkdownIpc(): void {
       if (typeof src !== 'string') return null
       if (/^https?:/i.test(src)) return readRemoteImage(src)
       const docPath = savePathByWc.get(e.sender.id)
-      const target = await resolveSafeExportImagePath(
-        configuredDefaultSaveDir(app),
-        docPath,
-        src,
-      )
+      const target = await resolveSafeExportImagePath(configuredDefaultSaveDir(app), docPath, src)
       if (!target) return null
       const mime = EXPORT_IMAGE_MIME_BY_EXT[extname(target).toLowerCase()]
       if (!mime || !existsSync(target)) return null
@@ -1484,7 +1480,7 @@ export function createMarkdownView(openPath?: string | null): WebContentsView {
   return view
 }
 
-/** Standalone window mode: `npm run dev -w @genoffice/markdown`, md path passed via argv */
+/** Standalone window mode: `npm run dev -w @dtoffice/markdown`, md path passed via argv */
 export function startMarkdownStandalone(): void {
   registerRendererScheme()
   installNavigationGuard(app)

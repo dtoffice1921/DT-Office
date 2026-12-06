@@ -1,6 +1,6 @@
-# Installare DT Office
+# Installare DTOffice
 
-Ogni build viene pubblicato sulla [pagina Releases](https://github.com/genspark-ai/genoffice/releases/latest). Provengono tutti da `main`; i programmi di installazione per macOS e Windows sono firmati.
+Ogni build viene pubblicato sulla [pagina Releases](https://github.com/dtoffice1921/DT-Office/releases/latest). Provengono tutti da `main`; i programmi di installazione per macOS e Windows sono firmati.
 
 ## Scegli il file giusto per il tuo computer
 
@@ -18,11 +18,11 @@ Le versioni più vecchie restano sulla pagina Releases.
 
 ## Su macOS
 
-Apri il file `.dmg` e trascina **DT Office** in Applicazioni. Su una build Intel il primo avvio ti chiede di confermare l'apertura: fai clic con il tasto destro sull'app in Applicazioni ▸ Apri. Non è un download danneggiato: è Gatekeeper che incontra un'immagine disco che sembra non firmata.
+Apri il file `.dmg` e trascina **DTOffice** in Applicazioni. Su una build Intel il primo avvio ti chiede di confermare l'apertura: fai clic con il tasto destro sull'app in Applicazioni ▸ Apri. Non è un download danneggiato: è Gatekeeper che incontra un'immagine disco che sembra non firmata.
 
 ## Su Windows
 
-Esegui il programma di installazione `.exe`. Inserisce DT Office nel menu Start e registra `.docx`, `.xlsx`, `.pptx`, `.pdf` e simili, così un doppio clic su un file lo apre.
+Esegui il programma di installazione `.exe`. Inserisce DTOffice nel menu Start e registra `.docx`, `.xlsx`, `.pptx`, `.pdf` e simili, così un doppio clic su un file lo apre.
 
 ## Su Linux
 
@@ -42,8 +42,8 @@ sudo zypper install ./genoffice-<version>.x86_64.rpm  # openSUSE
 **AppImage** — funziona da dove si trova, senza alcuna fase di installazione:
 
 ```sh
-chmod +x DT Office-<version>.AppImage
-./DT Office-<version>.AppImage
+chmod +x DTOffice-<version>.AppImage
+./DTOffice-<version>.AppImage
 ```
 
 Richiede il runtime FUSE 2. Se preferisci non installarlo, avvialo con `--appimage-extract-and-run`: la sandbox funziona dalla directory estratta.
@@ -64,4 +64,4 @@ Tutte e tre avvolgono gli artefatti pubblicati invece di ricompilare l'app, cos�
 
 ## La riga di comando è inclusa
 
-Ogni installazione include il comando `genoffice`, che comunica con gli stessi motori della finestra, così i due non si contraddicono mai su un file. Su macOS e Windows si trova dentro il bundle dell'app; `genoffice install-cli` lo mette sul tuo `PATH`. Vedi **Riga di comando e agenti** per scoprire cosa può fare.
+Ogni installazione include il comando `dtoffice`, che comunica con gli stessi motori della finestra, così i due non si contraddicono mai su un file. Su macOS e Windows si trova dentro il bundle dell'app; `dtoffice install-cli` lo mette sul tuo `PATH`. Vedi **Riga di comando e agenti** per scoprire cosa può fare.

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { type SectionSettings, type TextboxDisplay } from '@genoffice/docx-engine'
+import { type SectionSettings, type TextboxDisplay } from '@dtoffice/docx-engine'
 import { WRAP_OPTIONS } from './ContextMenu'
 import {
   MarginDialog,

@@ -18,7 +18,7 @@ vi.mock('electron', () => ({
     getPath: (name: string) => join(state.root, name),
     getAppPath: () => state.root,
     getVersion: () => '0.1',
-    getName: () => 'GenOffice',
+    getName: () => 'DTOffice',
     on: vi.fn(),
   },
   BrowserWindow: class {
@@ -62,7 +62,7 @@ describe('docs:save-new filename & directory containment guard', () => {
   it('sanitizes path traversal, separators, control chars, and Windows reserved names', async () => {
     const { sanitizeNewDocFileName, safeNewDocPathIn } = await import('../src/main/docs-main')
 
-    const dir = join(state.root, 'documents', 'DT Office')
+    const dir = join(state.root, 'documents', 'DTOffice')
     mkdirSync(dir, { recursive: true })
 
     expect(sanitizeNewDocFileName('Report 2026.docx')).toBe('Report 2026.docx')
@@ -124,15 +124,15 @@ describe('docs:save-new filename & directory containment guard', () => {
       isDestroyed: () => false,
       getOwnerBrowserWindow: () => null,
     }
-    const res = (await handler!(
-      { sender },
-      '../../../outside.docx',
-      buf,
-    )) as { ok: boolean; path?: string; error?: string }
+    const res = (await handler!({ sender }, '../../../outside.docx', buf)) as {
+      ok: boolean
+      path?: string
+      error?: string
+    }
 
     expect(res.ok).toBe(true)
     expect(existsSync(outsideTarget)).toBe(false)
-    const expectedDir = resolve(join(state.root, 'documents', 'DT Office'))
+    const expectedDir = resolve(join(state.root, 'documents', 'DTOffice'))
     expect(res.path).toBeTruthy()
     expect(resolve(res.path!).startsWith(expectedDir + sep)).toBe(true)
     expect(readdirSync(expectedDir)).toContain('outside.docx')

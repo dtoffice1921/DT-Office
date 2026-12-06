@@ -1,5 +1,5 @@
 /**
- * DT / DT(...) Custom AI Formula for DT Office Sheets.
+ * DT / DT(...) Custom AI Formula for DTOffice Sheets.
  *
  * Syntax:
  *   =DT
@@ -96,7 +96,7 @@ export const DT_FORMULA_GEN_SYSTEM_PROMPT = [
   '+ Khóa dòng dữ liệu bằng dấu $ chính xác theo phạm vi bảng (ví dụ: D$7:D$50).',
 ].join('\n')
 export const DT_VALUE_SYSTEM_PROMPT = [
-  'Bạn là trợ lý AI trong bảng tính DT Office. Nhiệm vụ của bạn là thực hiện yêu cầu của người dùng dựa trên ngữ cảnh bảng tính và trả về giá trị kết quả trực tiếp cho ô hiện tại.',
+  'Bạn là trợ lý AI trong bảng tính DTOffice. Nhiệm vụ của bạn là thực hiện yêu cầu của người dùng dựa trên ngữ cảnh bảng tính và trả về giá trị kết quả trực tiếp cho ô hiện tại.',
   'Quy tắc bắt buộc:',
   '+ Chỉ trả về giá trị kết quả cuối cùng (số, ngày tháng hoặc văn bản tiếng Việt rõ ràng), không thêm lời giải thích thừa, không bọc trong markdown code block.',
   "+ Không trả về công thức bảng tính bắt đầu bằng dấu '=' trừ khi đề bài yêu cầu hiển thị văn bản mẫu.",
@@ -210,7 +210,7 @@ export interface CallGeminiOptions {
 }
 
 /**
- * Call Gemini AI via DT Office desktop IPC (aiChat) with throttled concurrency and retry.
+ * Call Gemini AI via DTOffice desktop IPC (aiChat) with throttled concurrency and retry.
  */
 export async function callGeminiForPrompt(
   promptText: string,
@@ -228,7 +228,7 @@ export async function callGeminiForPrompt(
     if (options?.signal?.aborted) return '[Cancelled]'
     const desktop = typeof window !== 'undefined' ? (window as any).desktopApi : null
     if (!desktop || typeof desktop.aiChat !== 'function') {
-      return '[Lỗi: Không tìm thấy desktopApi.aiChat trong DT Office]'
+      return '[Lỗi: Không tìm thấy desktopApi.aiChat trong DTOffice]'
     }
 
     for (let attempt = 0; attempt <= retryDelays.length; attempt++) {

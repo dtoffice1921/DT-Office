@@ -1,12 +1,12 @@
 /** Home tab of the slides ribbon. Extracted from Ribbon.tsx. */
 import { useState } from 'react'
-import { platformShortcuts } from '@genoffice/i18n'
+import { platformShortcuts } from '@dtoffice/i18n'
 import {
   ColorPicker,
   isSymbolFontFamily,
   partitionFontFamilies,
   useScrollWindow,
-} from '@genoffice/ui'
+} from '@dtoffice/ui'
 import { saveEditSelection } from '../TextEditOverlay'
 import { armColorInput } from '../color-input'
 import { displayFontFamily } from '../konva-adapter'

@@ -144,7 +144,7 @@ import {
   resolvePrinterSelection,
   type PrinterCapabilities,
   type PrinterNoticeKind,
-} from '@genoffice/electron-utils/print-selection'
+} from '@dtoffice/electron-utils/print-selection'
 import { readFileBytes } from './file-bytes'
 import type {
   PdfEncryptionInput,
@@ -199,7 +199,7 @@ import {
   spliceCharColors,
 } from './color-runs'
 import type { CharStyle } from './color-runs'
-import { platformShortcuts } from '@genoffice/i18n'
+import { platformShortcuts } from '@dtoffice/i18n'
 import {
   Dropdown,
   aiPanelInitiallyOpen,
@@ -207,7 +207,7 @@ import {
   useDismissablePopover,
   useRibbonCollapse,
   useAiSidebarEnabled,
-} from '@genoffice/ui'
+} from '@dtoffice/ui'
 import { useI18n } from './i18n/locale'
 import { useAutosave } from './useAutosave'
 import type {
@@ -2043,7 +2043,7 @@ export default function App() {
     el.scrollTop = rowTop(rowOfVis(target - 1)) - PAGE_GAP / 2
   }
 
-  // genoffice CLI (`open --page`, `selection`): the shell evaluates this hook
+  // dtoffice CLI (`open --page`, `selection`): the shell evaluates this hook
   useEffect(() => {
     ;(window as unknown as Record<string, unknown>).__genofficeControl = (req: ControlRequest) =>
       handlePdfControl(req, {
@@ -6877,7 +6877,9 @@ export default function App() {
     printerCapsLoaded &&
     pdfDuplexAvailability.allowed
   const pdfAvailableDuplexModes = PRINT_DUPLEX_MODES.filter(
-    (m) => m === 'simplex' || (pdfDuplexAllowed && (printerCaps?.supportedDuplexModes.includes(m) ?? false)),
+    (m) =>
+      m === 'simplex' ||
+      (pdfDuplexAllowed && (printerCaps?.supportedDuplexModes.includes(m) ?? false)),
   )
   const effectivePrintDuplex: PrintDuplex =
     pdfDuplexAllowed && pdfAvailableDuplexModes.includes(printDuplex) ? printDuplex : 'simplex'
@@ -11774,7 +11776,9 @@ export default function App() {
                           ].filter(Boolean)
                           return (
                             <option key={p.name} value={p.name}>
-                              {tags.length > 0 ? `${p.displayName} (${tags.join(', ')})` : p.displayName}
+                              {tags.length > 0
+                                ? `${p.displayName} (${tags.join(', ')})`
+                                : p.displayName}
                             </option>
                           )
                         })}

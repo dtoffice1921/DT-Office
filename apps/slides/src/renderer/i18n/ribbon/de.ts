@@ -1,5 +1,5 @@
 import type { zh } from './zh'
-import { ribbonCommonDe } from '@genoffice/i18n'
+import { ribbonCommonDe } from '@dtoffice/i18n'
 
 export const de = {
   ...ribbonCommonDe,

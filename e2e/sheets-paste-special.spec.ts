@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
-process.env.GENOFFICE_DEBUG_HOOKS = '1'
+process.env.DTOFFICE_DEBUG_HOOKS = '1'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 
 interface SheetFacade {

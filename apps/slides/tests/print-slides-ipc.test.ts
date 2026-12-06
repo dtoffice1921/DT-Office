@@ -90,17 +90,18 @@ vi.mock('../src/main/shaped-metrics', () => ({
 vi.mock('../src/main/print-window', () => ({ printSlidesHtml: mocks.printSlidesHtml }))
 // macOS silent jobs spool through lp; the handler-level test only asserts the
 // route and the resolved job options, never touches CUPS.
-vi.mock('@genoffice/electron-utils/print-cups', () => ({
+vi.mock('@dtoffice/electron-utils/print-cups', () => ({
   printPdfViaCups: mocks.printPdfViaCups,
   printToPdfOptionsFor: (request: Record<string, unknown>) => request,
 }))
-vi.mock('@genoffice/electron-utils/printer-options', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@genoffice/electron-utils/printer-options')>()
+vi.mock('@dtoffice/electron-utils/printer-options', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@dtoffice/electron-utils/printer-options')>()
   return {
     ...actual,
     queryPrinterCapabilities: vi.fn(async (queue: string) => ({
       duplexSupported: queue === 'Office-Printer',
-      supportedDuplexModes: queue === 'Office-Printer' ? ['simplex', 'longEdge', 'shortEdge'] : ['simplex'],
+      supportedDuplexModes:
+        queue === 'Office-Printer' ? ['simplex', 'longEdge', 'shortEdge'] : ['simplex'],
       duplexMechanism: queue === 'Office-Printer' ? 'cups-sides' : 'none',
       options: [],
     })),

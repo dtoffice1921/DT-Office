@@ -7,7 +7,7 @@ import {
   upsertCustomEndpoint,
   type AiProviderId,
   type AiSettings,
-} from '@genoffice/ai-provider/browser'
+} from '@dtoffice/ai-provider/browser'
 
 export interface AiModelPickerGroup {
   readonly id: AiProviderId

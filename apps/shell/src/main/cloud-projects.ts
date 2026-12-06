@@ -1,6 +1,6 @@
 import { readFileSync, unlinkSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { gskApiKey, hasGskAuth } from '@genoffice/ai-search'
+import { gskApiKey, hasGskAuth } from '@dtoffice/ai-search'
 import type { CloudProjectKind, CloudProjectsSnapshot } from '../shared/home-api'
 
 const KINDS: readonly CloudProjectKind[] = ['docs', 'sheets', 'slides']

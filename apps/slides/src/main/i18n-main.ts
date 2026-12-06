@@ -1,5 +1,5 @@
-/** Main-process i18n strings for GenOffice Slides (dialogs, native menus, export, autosave prompts). */
-import { createI18n, getUiLang } from '@genoffice/i18n'
+/** Main-process i18n strings for DTOffice Slides (dialogs, native menus, export, autosave prompts). */
+import { createI18n, getUiLang } from '@dtoffice/i18n'
 
 export const tMain = createI18n({
   zh: {
@@ -40,13 +40,13 @@ export const tMain = createI18n({
     mediaAviBody:
       'AVI 格式不受内置播放器支持，无法在应用内播放。文件会原样嵌入，导出后在 PowerPoint 中仍可播放。',
     pptImportDetail:
-      'DT Office 会把演示文稿重建为可编辑的文本框，保持原来的幻灯片顺序和尺寸；形状位置、图片和文字格式暂不保留。原文件不会被改动，转换出的 .pptx 是一个独立副本，之后的保存都写入它。',
+      'DTOffice 会把演示文稿重建为可编辑的文本框，保持原来的幻灯片顺序和尺寸；形状位置、图片和文字格式暂不保留。原文件不会被改动，转换出的 .pptx 是一个独立副本，之后的保存都写入它。',
     pptImportFailedTitle: '无法转换这个 .ppt',
     pptImportFailedBody: '文件可能已损坏，或不是有效的 PowerPoint 97-2003 演示文稿。',
     legacyPptTitle: '无法打开 .ppt 旧格式',
     odpImportMsg: '转换 .{ext} 演示文稿？',
     odpImportDetail:
-      'DT Office 只编辑 .pptx，不编辑 ODF。每页会变成一张幻灯片，文字框和图片按原位置摆放；母版、占位符版式、表格和图形样式不会保留。原文件不会被修改，转换出的 .pptx 是一份独立副本，之后的保存都写入它。',
+      'DTOffice 只编辑 .pptx，不编辑 ODF。每页会变成一张幻灯片，文字框和图片按原位置摆放；母版、占位符版式、表格和图形样式不会保留。原文件不会被修改，转换出的 .pptx 是一份独立副本，之后的保存都写入它。',
     odpImportConvertBtn: '转换并打开',
     importSkipConfirm: '下次直接转换，不再提示',
     odpImportFailedTitle: '无法转换 .odp',
@@ -164,13 +164,13 @@ export const tMain = createI18n({
     mediaAviBody:
       'The AVI format is not supported by the built-in player, so it cannot be played inside the app. The file is embedded as-is and still plays in PowerPoint after export.',
     pptImportDetail:
-      'DT Office rebuilds the deck as editable text boxes, in the original slide order and size; shape geometry, images and text formatting are not carried over yet. The original file is never changed; the converted .pptx is a separate copy that later saves write to.',
+      'DTOffice rebuilds the deck as editable text boxes, in the original slide order and size; shape geometry, images and text formatting are not carried over yet. The original file is never changed; the converted .pptx is a separate copy that later saves write to.',
     pptImportFailedTitle: 'Cannot convert this .ppt',
     pptImportFailedBody: 'The file may be damaged or not a valid PowerPoint 97-2003 presentation.',
     legacyPptTitle: 'Cannot open legacy .ppt',
     odpImportMsg: 'Convert this .{ext} presentation?',
     odpImportDetail:
-      'DT Office edits .pptx, not ODF. Each page becomes a slide with its text boxes and pictures placed at their original positions; masters, placeholder layouts, tables and shape styling are not preserved. The original file is never changed; the converted .pptx is a separate copy that later saves write to.',
+      'DTOffice edits .pptx, not ODF. Each page becomes a slide with its text boxes and pictures placed at their original positions; masters, placeholder layouts, tables and shape styling are not preserved. The original file is never changed; the converted .pptx is a separate copy that later saves write to.',
     odpImportConvertBtn: 'Convert and open',
     importSkipConfirm: 'Convert without asking next time',
     odpImportFailedTitle: 'Cannot convert this .odp',
@@ -289,14 +289,14 @@ export const tMain = createI18n({
     mediaAviBody:
       'Định dạng AVI không được trình phát tích hợp hỗ trợ, vì vậy nó không thể phát bên trong ứng dụng. Tệp được nhúng nguyên trạng và vẫn phát được trong PowerPoint sau khi xuất.',
     pptImportDetail:
-      'DT Office dựng lại bản trình bày thành các hộp văn bản có thể chỉnh sửa, theo thứ tự và kích thước slide gốc; vị trí hình khối, hình ảnh và định dạng chữ chưa được giữ lại. Tệp gốc không bị thay đổi; tệp .pptx đã chuyển đổi là bản sao riêng mà các lần lưu sau ghi vào.',
+      'DTOffice dựng lại bản trình bày thành các hộp văn bản có thể chỉnh sửa, theo thứ tự và kích thước slide gốc; vị trí hình khối, hình ảnh và định dạng chữ chưa được giữ lại. Tệp gốc không bị thay đổi; tệp .pptx đã chuyển đổi là bản sao riêng mà các lần lưu sau ghi vào.',
     pptImportFailedTitle: 'Không thể chuyển đổi tệp .ppt này',
     pptImportFailedBody:
       'Tệp có thể bị hỏng hoặc không phải bản trình bày PowerPoint 97-2003 hợp lệ.',
     legacyPptTitle: 'Không thể mở tệp .ppt phiên bản cũ',
     odpImportMsg: 'Chuyển đổi bản trình bày .{ext} này?',
     odpImportDetail:
-      'DT Office chỉnh sửa .pptx chứ không chỉnh sửa ODF. Mỗi trang trở thành một slide với hộp văn bản và hình ảnh đặt đúng vị trí gốc; mẫu trình chiếu, bố cục giữ chỗ, bảng và kiểu hình khối không được giữ lại. Tệp gốc không bao giờ bị sửa; bản .pptx sau chuyển đổi là một bản sao độc lập để tiếp tục chỉnh sửa và lưu.',
+      'DTOffice chỉnh sửa .pptx chứ không chỉnh sửa ODF. Mỗi trang trở thành một slide với hộp văn bản và hình ảnh đặt đúng vị trí gốc; mẫu trình chiếu, bố cục giữ chỗ, bảng và kiểu hình khối không được giữ lại. Tệp gốc không bao giờ bị sửa; bản .pptx sau chuyển đổi là một bản sao độc lập để tiếp tục chỉnh sửa và lưu.',
     odpImportConvertBtn: 'Chuyển đổi và mở',
     importSkipConfirm: 'Lần sau chuyển đổi ngay, không hỏi lại',
     odpImportFailedTitle: 'Không thể chuyển đổi .odp này',
@@ -420,14 +420,14 @@ export const tMain = createI18n({
     mediaAviBody:
       'AVI biçimi yerleşik oynatıcı tarafından desteklenmiyor; bu nedenle uygulama içinde oynatılamaz. Dosya olduğu gibi gömülür ve dışa aktarıldıktan sonra PowerPoint’te yine oynatılır.',
     pptImportDetail:
-      'DT Office, desteyi özgün slayt sırası ve boyutuyla düzenlenebilir metin kutuları olarak yeniden kurar; şekil yerleşimi, görseller ve metin biçimlendirmesi henüz aktarılmaz. Özgün dosya değiştirilmez; dönüştürülen .pptx, sonraki kayıtların yazıldığı ayrı bir kopyadır.',
+      'DTOffice, desteyi özgün slayt sırası ve boyutuyla düzenlenebilir metin kutuları olarak yeniden kurar; şekil yerleşimi, görseller ve metin biçimlendirmesi henüz aktarılmaz. Özgün dosya değiştirilmez; dönüştürülen .pptx, sonraki kayıtların yazıldığı ayrı bir kopyadır.',
     pptImportFailedTitle: 'Bu .ppt dosyası dönüştürülemiyor',
     pptImportFailedBody:
       'Dosya hasarlı olabilir veya geçerli bir PowerPoint 97-2003 sunumu olmayabilir.',
     legacyPptTitle: 'Eski .ppt dosyası açılamıyor',
     odpImportMsg: 'Bu .{ext} sunusu dönüştürülsün mü?',
     odpImportDetail:
-      'DT Office ODF değil .pptx düzenler. Her sayfa, metin kutuları ve resimleri özgün konumlarına yerleştirilmiş bir slayt olur; asıl slaytlar, yer tutucu düzenleri, tablolar ve şekil stilleri korunmaz. Özgün dosya hiçbir zaman değiştirilmez; dönüştürülen .pptx, sonraki kayıtların yazıldığı ayrı bir kopyadır.',
+      'DTOffice ODF değil .pptx düzenler. Her sayfa, metin kutuları ve resimleri özgün konumlarına yerleştirilmiş bir slayt olur; asıl slaytlar, yer tutucu düzenleri, tablolar ve şekil stilleri korunmaz. Özgün dosya hiçbir zaman değiştirilmez; dönüştürülen .pptx, sonraki kayıtların yazıldığı ayrı bir kopyadır.',
     odpImportConvertBtn: 'Dönüştür ve aç',
     importSkipConfirm: 'Bir dahaki sefere sormadan dönüştür',
     odpImportFailedTitle: 'Bu .odp dönüştürülemiyor',
@@ -545,14 +545,14 @@ export const tMain = createI18n({
     mediaAviBody:
       'AVI 形式は内蔵プレーヤーでサポートされていないため、アプリ内では再生できません。ファイルはそのまま埋め込まれ、エクスポート後は PowerPoint で再生できます。',
     pptImportDetail:
-      'DT Office はデッキを、元のスライドの順序とサイズのまま編集可能なテキストボックスとして再構成します。図形の位置、画像、文字書式はまだ反映されません。元のファイルは変更されず、変換された .pptx はそれ以降の保存先となる独立したコピーです。',
+      'DTOffice はデッキを、元のスライドの順序とサイズのまま編集可能なテキストボックスとして再構成します。図形の位置、画像、文字書式はまだ反映されません。元のファイルは変更されず、変換された .pptx はそれ以降の保存先となる独立したコピーです。',
     pptImportFailedTitle: 'この .ppt を変換できません',
     pptImportFailedBody:
       'ファイルが壊れているか、有効な PowerPoint 97-2003 プレゼンテーションではない可能性があります。',
     legacyPptTitle: '.ppt 形式は開けません',
     odpImportMsg: 'この .{ext} プレゼンテーションを変換しますか？',
     odpImportDetail:
-      'DT Office は ODF ではなく .pptx を編集します。各ページがスライドになり、テキストボックスと画像は元の位置に配置されます。マスター・プレースホルダーレイアウト・表・図形スタイルは保持されません。元のファイルは変更されず、変換後の .pptx は独立したコピーとして以後の保存先になります。',
+      'DTOffice は ODF ではなく .pptx を編集します。各ページがスライドになり、テキストボックスと画像は元の位置に配置されます。マスター・プレースホルダーレイアウト・表・図形スタイルは保持されません。元のファイルは変更されず、変換後の .pptx は独立したコピーとして以後の保存先になります。',
     odpImportConvertBtn: '変換して開く',
     importSkipConfirm: '次回から確認せずに変換する',
     odpImportFailedTitle: 'この .odp を変換できません',
@@ -677,14 +677,14 @@ export const tMain = createI18n({
     mediaAviBody:
       'AVI 형식은 내장 플레이어에서 지원되지 않아 앱 내에서 재생할 수 없습니다. 파일은 원본 그대로 삽입되며 내보낸 후 PowerPoint에서는 재생할 수 있습니다.',
     pptImportDetail:
-      'DT Office는 데크를 원본 슬라이드 순서와 크기대로 편집 가능한 텍스트 상자로 다시 만듭니다. 도형 위치, 이미지, 텍스트 서식은 아직 옮겨지지 않습니다. 원본 파일은 변경되지 않으며, 변환된 .pptx는 이후 저장이 기록되는 별도의 사본입니다.',
+      'DTOffice는 데크를 원본 슬라이드 순서와 크기대로 편집 가능한 텍스트 상자로 다시 만듭니다. 도형 위치, 이미지, 텍스트 서식은 아직 옮겨지지 않습니다. 원본 파일은 변경되지 않으며, 변환된 .pptx는 이후 저장이 기록되는 별도의 사본입니다.',
     pptImportFailedTitle: '이 .ppt를 변환할 수 없습니다',
     pptImportFailedBody:
       '파일이 손상되었거나 유효한 PowerPoint 97-2003 프레젠테이션이 아닐 수 있습니다.',
     legacyPptTitle: '.ppt 형식을 열 수 없음',
     odpImportMsg: '이 .{ext} 프레젠테이션을 변환할까요?',
     odpImportDetail:
-      'DT Office은 ODF가 아니라 .pptx를 편집합니다. 각 페이지가 슬라이드가 되고 텍스트 상자와 이미지는 원래 위치에 배치됩니다. 마스터, 자리 표시자 레이아웃, 표, 도형 스타일은 유지되지 않습니다. 원본 파일은 변경되지 않으며, 변환된 .pptx는 이후 저장이 기록되는 독립적인 사본입니다.',
+      'DTOffice은 ODF가 아니라 .pptx를 편집합니다. 각 페이지가 슬라이드가 되고 텍스트 상자와 이미지는 원래 위치에 배치됩니다. 마스터, 자리 표시자 레이아웃, 표, 도형 스타일은 유지되지 않습니다. 원본 파일은 변경되지 않으며, 변환된 .pptx는 이후 저장이 기록되는 독립적인 사본입니다.',
     odpImportConvertBtn: '변환 후 열기',
     importSkipConfirm: '다음부터 묻지 않고 변환',
     odpImportFailedTitle: '이 .odp을 변환할 수 없습니다',
@@ -725,8 +725,7 @@ export const tMain = createI18n({
       'Gemini에 로그인되어 있지 않습니다. 아래 "Gemini 로그인"을 눌러 로그인한 뒤 다시 시도하세요',
     errNoApiKey: '{provider}의 API 키가 설정되지 않았습니다',
     errNoModel: '모델 이름이 설정되지 않았습니다',
-    errGskCli:
-      'gsk가 로그인되어 있지 않습니다. 먼저 gsk login을 실행해 Gemini 계정에 로그인하세요',
+    errGskCli: 'gsk가 로그인되어 있지 않습니다. 먼저 gsk login을 실행해 Gemini 계정에 로그인하세요',
     errNoDeckAppend:
       '추가할 수 있는 문서가 없습니다(세션 없음). 먼저 mode:"replace"로 첫 페이지를 생성하거나 네이티브 도구로 페이지를 추가하세요.',
     errAppendFailed: '추가 실패: {reason}',
@@ -805,14 +804,14 @@ export const tMain = createI18n({
     mediaAviBody:
       'Le format AVI n’est pas pris en charge par le lecteur intégré : lecture impossible dans l’application. Le fichier est incorporé tel quel et reste lisible dans PowerPoint après export.',
     pptImportDetail:
-      'DT Office reconstruit le deck en zones de texte modifiables, dans l’ordre et à la taille d’origine des diapositives ; la géométrie des formes, les images et la mise en forme du texte ne sont pas encore conservées. Le fichier d’origine n’est jamais modifié ; le .pptx converti est une copie distincte sur laquelle les enregistrements suivants écrivent.',
+      'DTOffice reconstruit le deck en zones de texte modifiables, dans l’ordre et à la taille d’origine des diapositives ; la géométrie des formes, les images et la mise en forme du texte ne sont pas encore conservées. Le fichier d’origine n’est jamais modifié ; le .pptx converti est une copie distincte sur laquelle les enregistrements suivants écrivent.',
     pptImportFailedTitle: 'Impossible de convertir ce .ppt',
     pptImportFailedBody:
       'Le fichier est peut-être endommagé ou n’est pas une présentation PowerPoint 97-2003 valide.',
     legacyPptTitle: 'Impossible d’ouvrir le format .ppt',
     odpImportMsg: 'Convertir cette présentation .{ext} ?',
     odpImportDetail:
-      'DT Office modifie des .pptx, pas de l’ODF. Chaque page devient une diapositive, avec les zones de texte et les images à leur position d’origine ; les masques, les dispositions d’espaces réservés, les tableaux et les styles de formes ne sont pas conservés. Le fichier d’origine n’est jamais modifié ; le .pptx converti est une copie distincte où s’effectuent les enregistrements suivants.',
+      'DTOffice modifie des .pptx, pas de l’ODF. Chaque page devient une diapositive, avec les zones de texte et les images à leur position d’origine ; les masques, les dispositions d’espaces réservés, les tableaux et les styles de formes ne sont pas conservés. Le fichier d’origine n’est jamais modifié ; le .pptx converti est une copie distincte où s’effectuent les enregistrements suivants.',
     odpImportConvertBtn: 'Convertir et ouvrir',
     importSkipConfirm: 'La prochaine fois, convertir sans demander',
     odpImportFailedTitle: 'Impossible de convertir ce .odp',
@@ -939,14 +938,14 @@ export const tMain = createI18n({
     mediaAviBody:
       'Das AVI-Format wird vom integrierten Player nicht unterstützt und kann in der App nicht wiedergegeben werden. Die Datei wird unverändert eingebettet und ist nach dem Export in PowerPoint weiterhin abspielbar.',
     pptImportDetail:
-      'DT Office baut das Deck als editierbare Textfelder in der ursprünglichen Folienreihenfolge und -größe wieder auf; Formgeometrie, Bilder und Textformatierung werden noch nicht übernommen. Die Originaldatei wird nie verändert; die konvertierte .pptx ist eine separate Kopie, in die spätere Speicherungen schreiben.',
+      'DTOffice baut das Deck als editierbare Textfelder in der ursprünglichen Folienreihenfolge und -größe wieder auf; Formgeometrie, Bilder und Textformatierung werden noch nicht übernommen. Die Originaldatei wird nie verändert; die konvertierte .pptx ist eine separate Kopie, in die spätere Speicherungen schreiben.',
     pptImportFailedTitle: 'Diese .ppt kann nicht konvertiert werden',
     pptImportFailedBody:
       'Die Datei ist möglicherweise beschädigt oder keine gültige PowerPoint-97-2003-Präsentation.',
     legacyPptTitle: '.ppt kann nicht geöffnet werden',
     odpImportMsg: 'Diese .{ext}-Präsentation konvertieren?',
     odpImportDetail:
-      'DT Office bearbeitet .pptx, nicht ODF. Jede Seite wird eine Folie, mit Textfeldern und Bildern an ihren ursprünglichen Positionen; Masters, Platzhalterlayouts, Tabellen und Formatstile werden nicht übernommen. Die Originaldatei bleibt unverändert; die konvertierte .pptx-Kopie ist eigenständig, und spätere Speicherungen landen in ihr.',
+      'DTOffice bearbeitet .pptx, nicht ODF. Jede Seite wird eine Folie, mit Textfeldern und Bildern an ihren ursprünglichen Positionen; Masters, Platzhalterlayouts, Tabellen und Formatstile werden nicht übernommen. Die Originaldatei bleibt unverändert; die konvertierte .pptx-Kopie ist eigenständig, und spätere Speicherungen landen in ihr.',
     odpImportConvertBtn: 'Konvertieren und öffnen',
     importSkipConfirm: 'Nächstes Mal ohne Nachfrage konvertieren',
     odpImportFailedTitle: 'Diese .odp-Datei kann nicht konvertiert werden',
@@ -1072,14 +1071,14 @@ export const tMain = createI18n({
     mediaAviBody:
       'El formato AVI no es compatible con el reproductor integrado y no se puede reproducir en la aplicación. El archivo se incrusta tal cual y sigue reproduciéndose en PowerPoint tras exportar.',
     pptImportDetail:
-      'DT Office reconstruye la presentación como cuadros de texto editables, en el orden y tamaño originales de las diapositivas; la geometría de las formas, las imágenes y el formato del texto aún no se conservan. El archivo original nunca se modifica; el .pptx convertido es una copia aparte en la que se escriben los guardados posteriores.',
+      'DTOffice reconstruye la presentación como cuadros de texto editables, en el orden y tamaño originales de las diapositivas; la geometría de las formas, las imágenes y el formato del texto aún no se conservan. El archivo original nunca se modifica; el .pptx convertido es una copia aparte en la que se escriben los guardados posteriores.',
     pptImportFailedTitle: 'No se puede convertir este .ppt',
     pptImportFailedBody:
       'El archivo puede estar dañado o no ser una presentación válida de PowerPoint 97-2003.',
     legacyPptTitle: 'No se puede abrir el formato .ppt',
     odpImportMsg: '¿Convertir esta presentación .{ext}?',
     odpImportDetail:
-      'DT Office edita .pptx, no ODF. Cada página se convierte en una diapositiva, con los cuadros de texto y las imágenes en su posición original; los patrones, los diseños de marcadores de posición, las tablas y los estilos de forma no se conservan. El archivo original nunca se modifica; el .pptx convertido es una copia independiente en la que se guardan los cambios posteriores.',
+      'DTOffice edita .pptx, no ODF. Cada página se convierte en una diapositiva, con los cuadros de texto y las imágenes en su posición original; los patrones, los diseños de marcadores de posición, las tablas y los estilos de forma no se conservan. El archivo original nunca se modifica; el .pptx convertido es una copia independiente en la que se guardan los cambios posteriores.',
     odpImportConvertBtn: 'Convertir y abrir',
     importSkipConfirm: 'La próxima vez, convertir sin preguntar',
     odpImportFailedTitle: 'No se puede convertir este .odp',
@@ -1203,13 +1202,13 @@ export const tMain = createI18n({
     mediaAviBody:
       'รูปแบบ AVI ไม่รองรับโดยเครื่องเล่นในตัว จึงเล่นในแอปไม่ได้ ไฟล์จะถูกฝังตามต้นฉบับและยังเล่นได้ใน PowerPoint หลังส่งออก',
     pptImportDetail:
-      'DT Office สร้างเดคใหม่เป็นกล่องข้อความที่แก้ไขได้ตามลำดับและขนาดสไลด์เดิม; ตำแหน่งรูปทรง รูปภาพ และการจัดรูปแบบข้อความยังไม่ถูกนำมาด้วย ไฟล์ต้นฉบับจะไม่ถูกแก้ไข; ไฟล์ .pptx ที่แปลงแล้วเป็นสำเนาแยกต่างหากที่การบันทึกครั้งถัดไปจะเขียนลงไป',
+      'DTOffice สร้างเดคใหม่เป็นกล่องข้อความที่แก้ไขได้ตามลำดับและขนาดสไลด์เดิม; ตำแหน่งรูปทรง รูปภาพ และการจัดรูปแบบข้อความยังไม่ถูกนำมาด้วย ไฟล์ต้นฉบับจะไม่ถูกแก้ไข; ไฟล์ .pptx ที่แปลงแล้วเป็นสำเนาแยกต่างหากที่การบันทึกครั้งถัดไปจะเขียนลงไป',
     pptImportFailedTitle: 'ไม่สามารถแปลงไฟล์ .ppt นี้',
     pptImportFailedBody: 'ไฟล์อาจเสียหายหรือไม่ใช่งานนำเสนอ PowerPoint 97-2003 ที่ถูกต้อง',
     legacyPptTitle: 'ไม่สามารถเปิดไฟล์ .ppt',
     odpImportMsg: 'แปลงงานนำเสนอ .{ext} นี้ไหม?',
     odpImportDetail:
-      'DT Office แก้ไข .pptx ไม่ใช่ ODF แต่ละหน้าจะกลายเป็นสไลด์ โดยกล่องข้อความและรูปภาพจะอยู่ตำแหน่งเดิม ส่วนต้นแบบ เลย์เอาต์ตัวยึด ตาราง และสไตล์รูปทรงจะไม่ถูกเก็บไว้ ไฟล์ต้นทางจะไม่ถูกแก้ไข และไฟล์ .pptx ที่แปลงแล้วเป็นสำเนาแยกต่างหากที่การบันทึกครั้งต่อไปจะเขียนลง',
+      'DTOffice แก้ไข .pptx ไม่ใช่ ODF แต่ละหน้าจะกลายเป็นสไลด์ โดยกล่องข้อความและรูปภาพจะอยู่ตำแหน่งเดิม ส่วนต้นแบบ เลย์เอาต์ตัวยึด ตาราง และสไตล์รูปทรงจะไม่ถูกเก็บไว้ ไฟล์ต้นทางจะไม่ถูกแก้ไข และไฟล์ .pptx ที่แปลงแล้วเป็นสำเนาแยกต่างหากที่การบันทึกครั้งต่อไปจะเขียนลง',
     odpImportConvertBtn: 'แปลงแล้วเปิด',
     importSkipConfirm: 'ครั้งถัดไปแปลงทันทีโดยไม่ต้องถาม',
     odpImportFailedTitle: 'ไม่สามารถแปลงไฟล์ .odp นี้ได้',
@@ -1329,13 +1328,13 @@ export const tMain = createI18n({
     mediaAviBody:
       'Format AVI tidak didukung pemutar bawaan sehingga tidak dapat diputar di aplikasi. File disematkan apa adanya dan tetap dapat diputar di PowerPoint setelah diekspor.',
     pptImportDetail:
-      'DT Office membangun kembali dek sebagai kotak teks yang dapat diedit, dalam urutan dan ukuran slide asli; geometri bentuk, gambar, dan pemformatan teks belum dibawa. File asli tidak pernah diubah; .pptx yang dikonversi adalah salinan terpisah yang ditulis oleh penyimpanan berikutnya.',
+      'DTOffice membangun kembali dek sebagai kotak teks yang dapat diedit, dalam urutan dan ukuran slide asli; geometri bentuk, gambar, dan pemformatan teks belum dibawa. File asli tidak pernah diubah; .pptx yang dikonversi adalah salinan terpisah yang ditulis oleh penyimpanan berikutnya.',
     pptImportFailedTitle: 'Tidak dapat mengonversi .ppt ini',
     pptImportFailedBody: 'File mungkin rusak atau bukan presentasi PowerPoint 97-2003 yang valid.',
     legacyPptTitle: 'Tidak dapat membuka format .ppt',
     odpImportMsg: 'Konversi presentasi .{ext} ini?',
     odpImportDetail:
-      'DT Office mengedit .pptx, bukan ODF. Setiap halaman menjadi satu salindia dengan kotak teks dan gambar pada posisi aslinya; master, tata letak placeholder, tabel, dan gaya bentuk tidak dipertahankan. File asli tidak pernah diubah; salinan .pptx hasil konversi berdiri sendiri dan penyimpanan berikutnya ditulis ke sana.',
+      'DTOffice mengedit .pptx, bukan ODF. Setiap halaman menjadi satu salindia dengan kotak teks dan gambar pada posisi aslinya; master, tata letak placeholder, tabel, dan gaya bentuk tidak dipertahankan. File asli tidak pernah diubah; salinan .pptx hasil konversi berdiri sendiri dan penyimpanan berikutnya ditulis ke sana.',
     odpImportConvertBtn: 'Konversi dan buka',
     importSkipConfirm: 'Lain kali langsung konversi tanpa bertanya',
     odpImportFailedTitle: 'Tidak dapat mengonversi .odp ini',
@@ -1458,14 +1457,14 @@ export const tMain = createI18n({
     mediaAviBody:
       'Формат AVI не поддерживается встроенным проигрывателем, воспроизведение в приложении невозможно. Файл встраивается без изменений и по-прежнему воспроизводится в PowerPoint после экспорта.',
     pptImportDetail:
-      'DT Office пересобирает презентацию в редактируемые текстовые блоки, сохраняя порядок и размер исходных слайдов; геометрия фигур, изображения и форматирование текста пока не переносятся. Исходный файл не меняется; преобразованный .pptx — отдельная копия, в которую пишутся последующие сохранения.',
+      'DTOffice пересобирает презентацию в редактируемые текстовые блоки, сохраняя порядок и размер исходных слайдов; геометрия фигур, изображения и форматирование текста пока не переносятся. Исходный файл не меняется; преобразованный .pptx — отдельная копия, в которую пишутся последующие сохранения.',
     pptImportFailedTitle: 'Не удалось преобразовать этот .ppt',
     pptImportFailedBody:
       'Возможно, файл повреждён или это не действительная презентация PowerPoint 97-2003.',
     legacyPptTitle: 'Не удаётся открыть формат .ppt',
     odpImportMsg: 'Преобразовать эту презентацию .{ext}?',
     odpImportDetail:
-      'DT Office редактирует .pptx, а не ODF. Каждая страница становится слайдом, текстовые поля и изображения располагаются на исходных местах; образцы, макеты заполнителей, таблицы и стили фигур не сохраняются. Исходный файл никогда не изменяется; преобразованный .pptx — отдельная копия, в которую записывается дальнейшее сохранение.',
+      'DTOffice редактирует .pptx, а не ODF. Каждая страница становится слайдом, текстовые поля и изображения располагаются на исходных местах; образцы, макеты заполнителей, таблицы и стили фигур не сохраняются. Исходный файл никогда не изменяется; преобразованный .pptx — отдельная копия, в которую записывается дальнейшее сохранение.',
     odpImportConvertBtn: 'Преобразовать и открыть',
     importSkipConfirm: 'В следующий раз конвертировать без запроса',
     odpImportFailedTitle: 'Не удалось преобразовать этот .odp',
@@ -1589,14 +1588,14 @@ export const tMain = createI18n({
     mediaAviBody:
       'تنسيق AVI غير مدعوم في المشغّل المدمج ولا يمكن تشغيله داخل التطبيق. يتم تضمين الملف كما هو ويظل قابلاً للتشغيل في PowerPoint بعد التصدير.',
     pptImportDetail:
-      'يعيد DT Office بناء العرض كمربعات نص قابلة للتحرير، بترتيب الشرائح وأبعادها الأصلية؛ لا يتم نقل موضع الأشكال أو الصور أو تنسيق النص بعد. الملف الأصلي لا يتغير أبداً؛ ملف .pptx المحوَّل نسخة منفصلة تُكتب فيها عمليات الحفظ اللاحقة.',
+      'يعيد DTOffice بناء العرض كمربعات نص قابلة للتحرير، بترتيب الشرائح وأبعادها الأصلية؛ لا يتم نقل موضع الأشكال أو الصور أو تنسيق النص بعد. الملف الأصلي لا يتغير أبداً؛ ملف .pptx المحوَّل نسخة منفصلة تُكتب فيها عمليات الحفظ اللاحقة.',
     pptImportFailedTitle: 'لا يمكن تحويل ملف .ppt هذا',
     pptImportFailedBody:
       'قد يكون الملف تالفاً أو ليس عرضاً تقديمياً صالحاً بصيغة PowerPoint 97-2003.',
     legacyPptTitle: 'تعذّر فتح تنسيق .ppt',
     odpImportMsg: 'تحويل هذا العرض التقديمي ‎.{ext}؟',
     odpImportDetail:
-      'يحرّر DT Office ملفات ‎.pptx ولا يحرّر ODF. تصبح كل صفحة شريحة، مع مربعات النصوص والصور في مواضعها الأصلية؛ أما الشرائح الرئيسية وتخطيطات العناصر النائبة والجداول وأنماط الأشكال فلا تُحفظ. لا يتغيّر الملف الأصلي أبدًا؛ والملف ‎.pptx المحوَّل نسخة مستقلة تُكتب فيها عمليات الحفظ اللاحقة.',
+      'يحرّر DTOffice ملفات ‎.pptx ولا يحرّر ODF. تصبح كل صفحة شريحة، مع مربعات النصوص والصور في مواضعها الأصلية؛ أما الشرائح الرئيسية وتخطيطات العناصر النائبة والجداول وأنماط الأشكال فلا تُحفظ. لا يتغيّر الملف الأصلي أبدًا؛ والملف ‎.pptx المحوَّل نسخة مستقلة تُكتب فيها عمليات الحفظ اللاحقة.',
     odpImportConvertBtn: 'تحويل وفتح',
     importSkipConfirm: 'في المرة القادمة، حوّل دون سؤال',
     odpImportFailedTitle: 'تعذّر تحويل هذا الملف ‎.odp',
@@ -1716,14 +1715,14 @@ export const tMain = createI18n({
     mediaAviBody:
       'O formato AVI não é suportado pelo player integrado e não pode ser reproduzido no aplicativo. O arquivo é incorporado como está e continua reproduzível no PowerPoint após a exportação.',
     pptImportDetail:
-      'O DT Office reconstrói a apresentação como caixas de texto editáveis, na ordem e tamanho originais dos slides; geometria das formas, imagens e formatação de texto ainda não são transportadas. O arquivo original nunca é alterado; o .pptx convertido é uma cópia separada em que os salvamentos seguintes gravam.',
+      'O DTOffice reconstrói a apresentação como caixas de texto editáveis, na ordem e tamanho originais dos slides; geometria das formas, imagens e formatação de texto ainda não são transportadas. O arquivo original nunca é alterado; o .pptx convertido é uma cópia separada em que os salvamentos seguintes gravam.',
     pptImportFailedTitle: 'Não é possível converter este .ppt',
     pptImportFailedBody:
       'O arquivo pode estar danificado ou não é uma apresentação válida do PowerPoint 97-2003.',
     legacyPptTitle: 'Não é possível abrir o formato .ppt antigo',
     odpImportMsg: 'Converter esta apresentação .{ext}?',
     odpImportDetail:
-      'O DT Office edita .pptx, não ODF. Cada página torna-se um slide, com caixas de texto e imagens nas posições originais; mestres, layouts de espaços reservados, tabelas e estilos de formas não são preservados. O arquivo original nunca é alterado; o .pptx convertido é uma cópia independente em que os salvamentos seguintes são gravados.',
+      'O DTOffice edita .pptx, não ODF. Cada página torna-se um slide, com caixas de texto e imagens nas posições originais; mestres, layouts de espaços reservados, tabelas e estilos de formas não são preservados. O arquivo original nunca é alterado; o .pptx convertido é uma cópia independente em que os salvamentos seguintes são gravados.',
     odpImportConvertBtn: 'Converter e abrir',
     importSkipConfirm: 'Da próxima vez, converter sem perguntar',
     odpImportFailedTitle: 'Não foi possível converter este .odp',
@@ -1847,14 +1846,14 @@ export const tMain = createI18n({
     mediaAviBody:
       'Il formato AVI non è supportato dal lettore integrato e non può essere riprodotto nell’app. Il file viene incorporato così com’è e resta riproducibile in PowerPoint dopo l’esportazione.',
     pptImportDetail:
-      'DT Office ricostruisce il deck come caselle di testo modificabili, nell’ordine e con le dimensioni originali delle diapositive; geometria delle forme, immagini e formattazione del testo non sono ancora trasferite. Il file originale non viene mai modificato; il .pptx convertito è una copia separata su cui vengono scritti i salvataggi successivi.',
+      'DTOffice ricostruisce il deck come caselle di testo modificabili, nell’ordine e con le dimensioni originali delle diapositive; geometria delle forme, immagini e formattazione del testo non sono ancora trasferite. Il file originale non viene mai modificato; il .pptx convertito è una copia separata su cui vengono scritti i salvataggi successivi.',
     pptImportFailedTitle: 'Impossibile convertire questo .ppt',
     pptImportFailedBody:
       'Il file potrebbe essere danneggiato o non essere una presentazione PowerPoint 97-2003 valida.',
     legacyPptTitle: 'Impossibile aprire il vecchio formato .ppt',
     odpImportMsg: 'Convertire questa presentazione .{ext}?',
     odpImportDetail:
-      'DT Office modifica .pptx, non ODF. Ogni pagina diventa una diapositiva, con caselle di testo e immagini nelle posizioni originali; schemi, layout dei segnaposto, tabelle e stili delle forme non sono conservati. Il file originale non viene mai modificato; il .pptx convertito è una copia indipendente su cui vengono salvate le modifiche successive.',
+      'DTOffice modifica .pptx, non ODF. Ogni pagina diventa una diapositiva, con caselle di testo e immagini nelle posizioni originali; schemi, layout dei segnaposto, tabelle e stili delle forme non sono conservati. Il file originale non viene mai modificato; il .pptx convertito è una copia indipendente su cui vengono salvate le modifiche successive.',
     odpImportConvertBtn: 'Converti e apri',
     importSkipConfirm: 'La prossima volta converti senza chiedere',
     odpImportFailedTitle: 'Impossibile convertire questo .odp',
@@ -1981,14 +1980,14 @@ export const tMain = createI18n({
     mediaAviBody:
       'Format AVI nie jest obsługiwany przez wbudowany odtwarzacz i nie można go odtworzyć w aplikacji. Plik jest osadzany bez zmian i po eksporcie nadal odtwarza się w programie PowerPoint.',
     pptImportDetail:
-      'DT Office przebudowuje prezentację na edytowalne pola tekstowe, w oryginalnej kolejności i rozmiarze slajdów; geometria kształtów, obrazy i formatowanie tekstu nie są jeszcze przenoszone. Oryginalny plik nigdy nie jest zmieniany; przekonwertowany .pptx to osobna kopia, do której zapisują się kolejne zapisy.',
+      'DTOffice przebudowuje prezentację na edytowalne pola tekstowe, w oryginalnej kolejności i rozmiarze slajdów; geometria kształtów, obrazy i formatowanie tekstu nie są jeszcze przenoszone. Oryginalny plik nigdy nie jest zmieniany; przekonwertowany .pptx to osobna kopia, do której zapisują się kolejne zapisy.',
     pptImportFailedTitle: 'Nie można przekonwertować tego pliku .ppt',
     pptImportFailedBody:
       'Plik może być uszkodzony lub nie jest prawidłową prezentacją PowerPoint 97-2003.',
     legacyPptTitle: 'Nie można otworzyć starego formatu .ppt',
     odpImportMsg: 'Skonwertować tę prezentację .{ext}?',
     odpImportDetail:
-      'DT Office edytuje .pptx, a nie ODF. Każda strona staje się slajdem, a pola tekstowe i obrazy trafiają na swoje pierwotne pozycje; wzorce, układy symboli zastępczych, tabele i style kształtów nie są zachowywane. Plik oryginalny nigdy nie jest zmieniany; skonwertowany .pptx to niezależna kopia, do której trafiają kolejne zapisy.',
+      'DTOffice edytuje .pptx, a nie ODF. Każda strona staje się slajdem, a pola tekstowe i obrazy trafiają na swoje pierwotne pozycje; wzorce, układy symboli zastępczych, tabele i style kształtów nie są zachowywane. Plik oryginalny nigdy nie jest zmieniany; skonwertowany .pptx to niezależna kopia, do której trafiają kolejne zapisy.',
     odpImportConvertBtn: 'Konwertuj i otwórz',
     importSkipConfirm: 'Następnym razem konwertuj bez pytania',
     odpImportFailedTitle: 'Nie można skonwertować tego pliku .odp',
@@ -2112,14 +2111,14 @@ export const tMain = createI18n({
     mediaAviBody:
       'Formát AVI není vestavěným přehrávačem podporován, takže ho v aplikaci nelze přehrát. Soubor je vložen beze změny a po exportu se v PowerPointu stále přehrává.',
     pptImportDetail:
-      'DT Office prezentaci znovu sestaví jako upravitelná textová pole, v původním pořadí a velikosti snímků; geometrie tvarů, obrázky a formátování textu se zatím nepřenášejí. Původní soubor se nikdy nemění; převedený .pptx je samostatná kopie, do které se zapisují další uložení.',
+      'DTOffice prezentaci znovu sestaví jako upravitelná textová pole, v původním pořadí a velikosti snímků; geometrie tvarů, obrázky a formátování textu se zatím nepřenášejí. Původní soubor se nikdy nemění; převedený .pptx je samostatná kopie, do které se zapisují další uložení.',
     pptImportFailedTitle: 'Tento .ppt nelze převést',
     pptImportFailedBody:
       'Soubor může být poškozený nebo jde o neplatnou prezentaci PowerPoint 97-2003.',
     legacyPptTitle: 'Nelze otevřít starší formát .ppt',
     odpImportMsg: 'Převést tuto prezentaci .{ext}?',
     odpImportDetail:
-      'DT Office upravuje .pptx, nikoli ODF. Každá stránka se stane snímkem, textová pole a obrázky zůstanou na původních pozicích; předlohy, rozložení zástupných symbolů, tabulky a styly tvarů se nepřevezmou. Původní soubor se nikdy nemění; převedený .pptx je samostatná kopie, do níž se dalším ukládáním zapisuje.',
+      'DTOffice upravuje .pptx, nikoli ODF. Každá stránka se stane snímkem, textová pole a obrázky zůstanou na původních pozicích; předlohy, rozložení zástupných symbolů, tabulky a styly tvarů se nepřevezmou. Původní soubor se nikdy nemění; převedený .pptx je samostatná kopie, do níž se dalším ukládáním zapisuje.',
     odpImportConvertBtn: 'Převést a otevřít',
     importSkipConfirm: 'Příště převést bez ptaní',
     odpImportFailedTitle: 'Tento soubor .odp nelze převést',
@@ -2241,14 +2240,14 @@ export const tMain = createI18n({
     mediaAviBody:
       'Het AVI-formaat wordt niet ondersteund door de ingebouwde speler en kan niet in de app worden afgespeeld. Het bestand wordt ongewijzigd ingesloten en blijft na export afspeelbaar in PowerPoint.',
     pptImportDetail:
-      'DT Office bouwt de deck opnieuw op als bewerkbare tekstvakken, in de oorspronkelijke slidevolgorde en -grootte; vormgeometrie, afbeeldingen en tekstopmaak worden nog niet overgezet. Het originele bestand wordt nooit gewijzigd; de geconverteerde .pptx is een aparte kopie waar latere opslagen naar schrijven.',
+      'DTOffice bouwt de deck opnieuw op als bewerkbare tekstvakken, in de oorspronkelijke slidevolgorde en -grootte; vormgeometrie, afbeeldingen en tekstopmaak worden nog niet overgezet. Het originele bestand wordt nooit gewijzigd; de geconverteerde .pptx is een aparte kopie waar latere opslagen naar schrijven.',
     pptImportFailedTitle: 'Deze .ppt kan niet worden geconverteerd',
     pptImportFailedBody:
       'Het bestand is mogelijk beschadigd of geen geldige PowerPoint 97-2003-presentatie.',
     legacyPptTitle: 'Kan het oude .ppt-formaat niet openen',
     odpImportMsg: 'Deze .{ext}-presentatie converteren?',
     odpImportDetail:
-      'DT Office bewerkt .pptx, niet ODF. Elke pagina wordt een dia, met tekstvakken en afbeeldingen op hun oorspronkelijke positie; modellen, plaatsaanduidingslay-outs, tabellen en vormstijlen worden niet overgenomen. Het oorspronkelijke bestand wordt nooit gewijzigd; de omgezette .pptx is een zelfstandige kopie waarin volgende opslaan-acties terechtkomen.',
+      'DTOffice bewerkt .pptx, niet ODF. Elke pagina wordt een dia, met tekstvakken en afbeeldingen op hun oorspronkelijke positie; modellen, plaatsaanduidingslay-outs, tabellen en vormstijlen worden niet overgenomen. Het oorspronkelijke bestand wordt nooit gewijzigd; de omgezette .pptx is een zelfstandige kopie waarin volgende opslaan-acties terechtkomen.',
     odpImportConvertBtn: 'Converteren en openen',
     importSkipConfirm: 'Volgende keer converteren zonder te vragen',
     odpImportFailedTitle: 'Deze .odp kan niet worden omgezet',
@@ -2372,13 +2371,13 @@ export const tMain = createI18n({
     mediaAviBody:
       'Format AVI tidak disokong oleh pemain terbina dalam dan tidak boleh dimainkan dalam aplikasi. Fail dibenamkan seadanya dan masih boleh dimainkan dalam PowerPoint selepas eksport.',
     pptImportDetail:
-      'DT Office membina semula dek sebagai kotak teks yang boleh disunting, mengikut urutan dan saiz slaid asal; geometri bentuk, imej dan pemformatan teks belum dibawa. Fail asal tidak pernah diubah; .pptx yang ditukar ialah salinan berasingan yang ditulis oleh simpanan berikutnya.',
+      'DTOffice membina semula dek sebagai kotak teks yang boleh disunting, mengikut urutan dan saiz slaid asal; geometri bentuk, imej dan pemformatan teks belum dibawa. Fail asal tidak pernah diubah; .pptx yang ditukar ialah salinan berasingan yang ditulis oleh simpanan berikutnya.',
     pptImportFailedTitle: 'Tidak dapat menukar .ppt ini',
     pptImportFailedBody: 'Fail mungkin rosak atau bukan pembentangan PowerPoint 97-2003 yang sah.',
     legacyPptTitle: 'Tidak dapat membuka format .ppt lama',
     odpImportMsg: 'Tukar pembentangan .{ext} ini?',
     odpImportDetail:
-      'DT Office menyunting .pptx, bukan ODF. Setiap halaman menjadi satu slaid, dengan kotak teks dan imej pada kedudukan asalnya; induk, susun atur pemegang tempat, jadual dan gaya bentuk tidak dikekalkan. Fail asal tidak pernah diubah; salinan .pptx yang ditukar ialah salinan berasingan tempat simpanan seterusnya ditulis.',
+      'DTOffice menyunting .pptx, bukan ODF. Setiap halaman menjadi satu slaid, dengan kotak teks dan imej pada kedudukan asalnya; induk, susun atur pemegang tempat, jadual dan gaya bentuk tidak dikekalkan. Fail asal tidak pernah diubah; salinan .pptx yang ditukar ialah salinan berasingan tempat simpanan seterusnya ditulis.',
     odpImportConvertBtn: 'Tukar dan buka',
     importSkipConfirm: 'Lain kali terus tukar tanpa bertanya',
     odpImportFailedTitle: 'Tidak dapat menukar .odp ini',
@@ -2500,13 +2499,13 @@ export const tMain = createI18n({
     mediaAviBody:
       'פורמט AVI אינו נתמך בנגן המובנה ולא ניתן להפעילו באפליקציה. הקובץ מוטמע כפי שהוא ועדיין ניתן להפעלה ב-PowerPoint לאחר הייצוא.',
     pptImportDetail:
-      'DT Office בונה מחדש את החפיסה כתיבות טקסט הניתנות לעריכה, בסדר ובגודל המקוריים של השקופיות; מיקום צורות, תמונות ועיצוב טקסט עדיין לא מועברים. הקובץ המקורי לעולם אינו משתנה; ה-.pptx המומר הוא עותק נפרד שאליו נכתבות השמירות הבאות.',
+      'DTOffice בונה מחדש את החפיסה כתיבות טקסט הניתנות לעריכה, בסדר ובגודל המקוריים של השקופיות; מיקום צורות, תמונות ועיצוב טקסט עדיין לא מועברים. הקובץ המקורי לעולם אינו משתנה; ה-.pptx המומר הוא עותק נפרד שאליו נכתבות השמירות הבאות.',
     pptImportFailedTitle: 'לא ניתן להמיר את קובץ ה-.ppt הזה',
     pptImportFailedBody: 'ייתכן שהקובץ פגום או שאינו מצגת PowerPoint 97-2003 תקינה.',
     legacyPptTitle: 'לא ניתן לפתוח את הפורמט הישן .ppt',
     odpImportMsg: 'להמיר את מצגת ה‑.{ext} הזו?',
     odpImportDetail:
-      'DT Office עורך קבצי ‎.pptx ולא ODF. כל עמוד הופך לשקופית, עם תיבות הטקסט והתמונות במקומן המקורי; גבות, פריסות של מצייני מקום, טבלאות וסגנונות צורות אינם נשמרים. קובץ המקור לעולם אינו משתנה; קובץ ה‑.pptx שהומר הוא עותק נפרד שאליו נכתבות השמירות הבאות.',
+      'DTOffice עורך קבצי ‎.pptx ולא ODF. כל עמוד הופך לשקופית, עם תיבות הטקסט והתמונות במקומן המקורי; גבות, פריסות של מצייני מקום, טבלאות וסגנונות צורות אינם נשמרים. קובץ המקור לעולם אינו משתנה; קובץ ה‑.pptx שהומר הוא עותק נפרד שאליו נכתבות השמירות הבאות.',
     odpImportConvertBtn: 'המר ופתח',
     importSkipConfirm: 'בפעם הבאה להמיר בלי לשאול',
     odpImportFailedTitle: 'לא ניתן להמיר את קובץ ה‑.odp הזה',
@@ -2624,14 +2623,14 @@ export const tMain = createI18n({
     mediaAviBody:
       'AVI प्रारूप अंतर्निहित प्लेयर द्वारा समर्थित नहीं है और ऐप में नहीं चलाया जा सकता। फ़ाइल यथावत एम्बेड की जाती है और निर्यात के बाद PowerPoint में चलती रहती है।',
     pptImportDetail:
-      'DT Office प्रस्तुति को संपादन योग्य टेक्स्ट बॉक्स के रूप में, मूल स्लाइड क्रम और आकार में फिर से बनाता है; आकृतियों की स्थिति, चित्र और टेक्स्ट फ़ॉर्मैटिंग अभी नहीं लाए जाते। मूल फ़ाइल कभी नहीं बदलती; रूपांतरित .pptx एक अलग प्रति है जिसमें आगे के सेव लिखे जाते हैं।',
+      'DTOffice प्रस्तुति को संपादन योग्य टेक्स्ट बॉक्स के रूप में, मूल स्लाइड क्रम और आकार में फिर से बनाता है; आकृतियों की स्थिति, चित्र और टेक्स्ट फ़ॉर्मैटिंग अभी नहीं लाए जाते। मूल फ़ाइल कभी नहीं बदलती; रूपांतरित .pptx एक अलग प्रति है जिसमें आगे के सेव लिखे जाते हैं।',
     pptImportFailedTitle: 'इस .ppt को बदला नहीं जा सकता',
     pptImportFailedBody:
       'फ़ाइल क्षतिग्रस्त हो सकती है या मान्य PowerPoint 97-2003 प्रस्तुति नहीं है।',
     legacyPptTitle: 'पुराना .ppt प्रारूप नहीं खोला जा सकता',
     odpImportMsg: 'इस .{ext} प्रेजेंटेशन को बदलें?',
     odpImportDetail:
-      'DT Office .pptx संपादित करता है, ODF नहीं। हर पृष्ठ एक स्लाइड बन जाता है, टेक्स्ट बॉक्स और चित्र अपनी मूल स्थिति पर रखे जाते हैं; मास्टर, प्लेसहोल्डर लेआउट, तालिकाएँ और आकृति शैलियाँ नहीं रखी जातीं। मूल फ़ाइल कभी नहीं बदलती; बदली हुई .pptx एक स्वतंत्र प्रति है जिसमें आगे के सेव लिखे जाते हैं।',
+      'DTOffice .pptx संपादित करता है, ODF नहीं। हर पृष्ठ एक स्लाइड बन जाता है, टेक्स्ट बॉक्स और चित्र अपनी मूल स्थिति पर रखे जाते हैं; मास्टर, प्लेसहोल्डर लेआउट, तालिकाएँ और आकृति शैलियाँ नहीं रखी जातीं। मूल फ़ाइल कभी नहीं बदलती; बदली हुई .pptx एक स्वतंत्र प्रति है जिसमें आगे के सेव लिखे जाते हैं।',
     odpImportConvertBtn: 'बदलकर खोलें',
     importSkipConfirm: 'अगली बार बिना पूछे बदलें',
     odpImportFailedTitle: 'यह .odp बदला नहीं जा सका',
@@ -2751,13 +2750,13 @@ export const tMain = createI18n({
     mediaAviBody:
       'AVI 格式不受內建播放器支援，無法在應用程式內播放。檔案會原樣嵌入，匯出後在 PowerPoint 中仍可播放。',
     pptImportDetail:
-      'DT Office 會把簡報重建為可編輯的文字方塊，保持原來的投影片順序和尺寸；形狀位置、圖片和文字格式暫不保留。原檔案不會被改動，轉換出的 .pptx 是一個獨立副本，之後的儲存都寫入它。',
+      'DTOffice 會把簡報重建為可編輯的文字方塊，保持原來的投影片順序和尺寸；形狀位置、圖片和文字格式暫不保留。原檔案不會被改動，轉換出的 .pptx 是一個獨立副本，之後的儲存都寫入它。',
     pptImportFailedTitle: '無法轉換這個 .ppt',
     pptImportFailedBody: '檔案可能已損毀，或不是有效的 PowerPoint 97-2003 簡報。',
     legacyPptTitle: '無法開啟 .ppt 舊格式',
     odpImportMsg: '轉換這個 .{ext} 簡報？',
     odpImportDetail:
-      'DT Office 只編輯 .pptx，不編輯 ODF。每一頁會變成一張投影片，文字方塊與圖片按原始位置擺放；母片、預留位置版面、表格與圖形樣式不會保留。原始檔案不會被修改，轉換後的 .pptx 是獨立副本，之後的儲存都寫入它。',
+      'DTOffice 只編輯 .pptx，不編輯 ODF。每一頁會變成一張投影片，文字方塊與圖片按原始位置擺放；母片、預留位置版面、表格與圖形樣式不會保留。原始檔案不會被修改，轉換後的 .pptx 是獨立副本，之後的儲存都寫入它。',
     odpImportConvertBtn: '轉換並開啟',
     importSkipConfirm: '下次直接轉換，不再提示',
     odpImportFailedTitle: '無法轉換這個 .odp',

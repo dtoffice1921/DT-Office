@@ -30,7 +30,7 @@ import {
   isKoreanFaceName,
   KO_FACE_RE as KO_FONT_RE,
 } from './text-layout/face-info'
-import type { DocGrid } from '@genoffice/docx-engine'
+import type { DocGrid } from '@dtoffice/docx-engine'
 import {
   isCjkLetterChar,
   isDoubleByteChar,
@@ -38,12 +38,12 @@ import {
   isEastAsianLangTag,
   isHangulChar,
   textHasEastAsian,
-} from '@genoffice/docx-engine'
+} from '@dtoffice/docx-engine'
 import {
   arabicCodePage,
   latinSlotSubstitute,
   type ResolvedFace,
-} from '@genoffice/font-metrics/resolve'
+} from '@dtoffice/font-metrics/resolve'
 
 import {
   recordResolveDiff,
@@ -791,7 +791,7 @@ export function unloadedBundledPrimary(chain: string): string | null {
  * while layout later resolves the loaded alias (0.69/0.25em) as primary.
  */
 function isWebFace(family: string): boolean {
-  return isBundledFont(family) || / GO$/.test(family) || /^GenOffice /.test(family)
+  return isBundledFont(family) || / GO$/.test(family) || /^DTOffice /.test(family)
 }
 
 /** bundled web face a chain resolves to before any installed family or generic */

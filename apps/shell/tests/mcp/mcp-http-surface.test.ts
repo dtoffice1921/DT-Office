@@ -4,8 +4,8 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { parseDocx } from '@genoffice/docx-engine'
-import { openPptx } from '@genoffice/pptx-engine'
+import { parseDocx } from '@dtoffice/docx-engine'
+import { openPptx } from '@dtoffice/pptx-engine'
 import JSZip from 'jszip'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 import {
@@ -250,7 +250,7 @@ describe('MCP surface over Streamable HTTP (/mcp)', () => {
         formats: string[]
         families: Array<{ family: string; editor: { open: string[] }; mcp?: unknown }>
       }
-      expect(infoJson.name).toBe('GenOffice')
+      expect(infoJson.name).toBe('DTOffice')
       expect(infoJson.version).toBe('0.9.0-acceptance')
       expect(infoJson.defaultSaveDir).toBe(workDir)
       // background generation is off here, so create_docx/create_pptx/create_xlsx
@@ -566,7 +566,7 @@ describe('MCP surface over Streamable HTTP (/mcp)', () => {
       result?: { content?: Array<{ text?: string }> }
     }
     const infoText = (callBody.result?.content ?? []).map((c) => c.text ?? '').join('')
-    expect(infoText).toContain('GenOffice')
+    expect(infoText).toContain('DTOffice')
     console.log('[tools/call get_app_info] ok,', infoText.length, 'chars')
 
     // a bad session id is refused, not silently accepted
@@ -599,7 +599,13 @@ describe('MCP surface over Streamable HTTP (/mcp)', () => {
       ['GET', '/sse'],
       ['POST', '/messages?sessionId=abc'],
     ] as const) {
-      const missing = await raw(method, endpoint, method === 'POST' ? {} : undefined, undefined, null)
+      const missing = await raw(
+        method,
+        endpoint,
+        method === 'POST' ? {} : undefined,
+        undefined,
+        null,
+      )
       expect(missing.status).toBe(401)
       expect(missing.headers['www-authenticate']).toBe('Bearer')
 
@@ -672,7 +678,11 @@ function raw(
   return new Promise((resolve, reject) => {
     const data = payload === undefined ? undefined : JSON.stringify(payload)
     const resolvedAuth =
-      authHeader === undefined ? authHeaders(currentToken()) : authHeader ? { Authorization: authHeader } : {}
+      authHeader === undefined
+        ? authHeaders(currentToken())
+        : authHeader
+          ? { Authorization: authHeader }
+          : {}
     const req = httpRequest(
       {
         hostname: '127.0.0.1',
@@ -710,7 +720,11 @@ function rawText(
 ): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
     const resolvedAuth =
-      authHeader === undefined ? authHeaders(currentToken()) : authHeader ? { Authorization: authHeader } : {}
+      authHeader === undefined
+        ? authHeaders(currentToken())
+        : authHeader
+          ? { Authorization: authHeader }
+          : {}
     const req = httpRequest(
       {
         hostname: '127.0.0.1',

@@ -1,4 +1,4 @@
-import type { NoteProps } from '@genoffice/docx-engine'
+import type { NoteProps } from '@dtoffice/docx-engine'
 
 export type NoteKind = 'footnote' | 'endnote'
 

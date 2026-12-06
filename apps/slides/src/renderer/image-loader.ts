@@ -4,8 +4,8 @@
  * until the last one settled). Loaded/in-flight urls are tracked across calls
  * so re-collecting urls after an edit never reloads or discards progress.
  */
-import { metafileToDataUrl } from '@genoffice/docx-engine/metafile'
-import type { RenderFill, RenderNode, RenderSlide } from '@genoffice/pptx-render'
+import { metafileToDataUrl } from '@dtoffice/docx-engine/metafile'
+import type { RenderFill, RenderNode, RenderSlide } from '@dtoffice/pptx-render'
 
 /** Collect every image/metafile URL referenced by a list of RenderSlides (including fills, charts, tables, groups, bullets). */
 export function collectRenderSlideImageUrls(slides: readonly RenderSlide[]): Set<string> {
@@ -38,7 +38,13 @@ export function collectRenderSlideImageUrls(slides: readonly RenderSlide[]): Set
       }
       if (n.type === 'group' && Array.isArray(n.children)) walk(n.children)
       if (n.type === 'table' && Array.isArray(n.cells)) {
-        const tbl = n as { bgFill?: RenderFill; cells: Array<{ fill?: RenderFill; text?: { lines: Array<{ runs: Array<{ image?: string }> }> } }> }
+        const tbl = n as {
+          bgFill?: RenderFill
+          cells: Array<{
+            fill?: RenderFill
+            text?: { lines: Array<{ runs: Array<{ image?: string }> }> }
+          }>
+        }
         addFillUrl(tbl.bgFill)
         for (const c of tbl.cells) {
           if (c.fill) addFillUrl(c.fill)

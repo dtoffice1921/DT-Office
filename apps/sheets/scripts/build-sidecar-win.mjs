@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Build xlsx-sidecar.exe for Windows packaging (`npm run dist:win`).
 // On Windows hosts, compiles natively (or for aarch64-pc-windows-msvc when
-// GENOFFICE_WIN_ARM64=1). On macOS/Linux hosts, cross-compiles for
+// DTOFFICE_WIN_ARM64=1). On macOS/Linux hosts, cross-compiles for
 // x86_64-pc-windows-gnu (matching apps/shell/electron-builder.cjs WIN_SIDECAR).
 
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -14,7 +14,7 @@ function fatal(msg) {
   process.exit(1)
 }
 
-const winArm64 = process.env.GENOFFICE_WIN_ARM64 === '1'
+const winArm64 = (process.env.DTOFFICE_WIN_ARM64 ?? process.env.GENOFFICE_WIN_ARM64) === '1'
 const sheetsDir = join(dirname(fileURLToPath(import.meta.url)), '..')
 const cargoArgs = [
   'build',
@@ -57,16 +57,25 @@ const env = { ...process.env }
 if (hasCmd('x86_64-w64-mingw32-gcc')) {
   env.CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = 'x86_64-w64-mingw32-gcc'
   // Link mingw/pthread statically so xlsx-sidecar.exe has no external MinGW DLL deps on Windows.
-  const extraFlags = '-C link-arg=-static-libgcc -C link-arg=-Wl,-Bstatic -C link-arg=-lwinpthread -C link-arg=-Wl,-Bdynamic'
-  env.CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS = env.CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS
-    ? `${env.CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS} ${extraFlags}`
-    : extraFlags
+  const extraFlags =
+    '-C link-arg=-static-libgcc -C link-arg=-Wl,-Bstatic -C link-arg=-lwinpthread -C link-arg=-Wl,-Bdynamic'
+  env.CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS =
+    env.CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS
+      ? `${env.CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS} ${extraFlags}`
+      : extraFlags
   console.log(`[sidecar-win] cargo build --release --target ${target}`)
-  execFileSync('cargo', [...cargoArgs, '--target', target], { cwd: sheetsDir, env, stdio: 'inherit' })
+  execFileSync('cargo', [...cargoArgs, '--target', target], {
+    cwd: sheetsDir,
+    env,
+    stdio: 'inherit',
+  })
   process.exit(0)
 }
 
-if (hasCmd('zig') && spawnSync('cargo', ['zigbuild', '--version'], { stdio: 'ignore' }).status === 0) {
+if (
+  hasCmd('zig') &&
+  spawnSync('cargo', ['zigbuild', '--version'], { stdio: 'ignore' }).status === 0
+) {
   console.log(`[sidecar-win] cargo zigbuild --release --target ${target}`)
   execFileSync('cargo', ['zigbuild', ...cargoArgs.slice(1), '--target', target], {
     cwd: sheetsDir,

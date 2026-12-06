@@ -26,8 +26,8 @@ import type {
   ShapeRenderNode,
   TableCellRender,
   TableRenderNode,
-} from '@genoffice/pptx-render'
-import { extrusionFrontFace } from '@genoffice/pptx-render'
+} from '@dtoffice/pptx-render'
+import { extrusionFrontFace } from '@dtoffice/pptx-render'
 import {
   anchoredTileCanvas,
   averageColor,

@@ -64,7 +64,7 @@ async function run(lang: string): Promise<Run> {
         resolve('apps/slides'),
         pptx,
       ],
-      env: { ...env, GENOFFICE_USER_DATA: join(dir, 'user-data'), GENOFFICE_LANG: lang },
+      env: { ...env, DTOFFICE_USER_DATA: join(dir, 'user-data'), DTOFFICE_LANG: lang },
     })
     try {
       const page = await app.firstWindow()

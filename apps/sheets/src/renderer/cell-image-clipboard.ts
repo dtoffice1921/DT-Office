@@ -3,16 +3,11 @@
  * session `cellImageAdds`). Univer's own clipboard only sees cell values and
  * styles, so in-cell pictures ride alongside it in a cross-tab clipboard slot.
  */
-import {
-  cellImageAddAt,
-  journalSize,
-  recordCellImageAdd,
-  removeCellImageAdd,
-} from './edit-journal'
+import { cellImageAddAt, journalSize, recordCellImageAdd, removeCellImageAdd } from './edit-journal'
 import type { LazyWorkbookState, UniverRuntime } from './univer-state'
 import { loadWorkbookMediaCached, rasterizeDataUrlToPng } from './workbook-media'
 
-const CELL_IMAGE_CLIPBOARD_KEY = 'genoffice:sheets:cell-image-clipboard'
+const CELL_IMAGE_CLIPBOARD_KEY = 'dtoffice:sheets:cell-image-clipboard'
 
 export interface CopiedCellImageItem {
   readonly rowOffset: number
@@ -177,10 +172,7 @@ export function applyPastedCellImages(
       const dc = dest.startColumn + item.colOffset
       if (block.sourceSheetId === destSheetId && sr === dr && sc === dc) continue
       removeCellImageAdd(state.editJournal, block.sourceSheetId, sr, sc)
-      workbook
-        ?.getSheetBySheetId(block.sourceSheetId)
-        ?.getRange(sr, sc)
-        .clearContent()
+      workbook?.getSheetBySheetId(block.sourceSheetId)?.getRange(sr, sc).clearContent()
     }
     writeCellImageClipboard({ ...block, cut: false })
   }

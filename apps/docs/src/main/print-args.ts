@@ -74,5 +74,5 @@ export function printPaperOption(
   }
 }
 
-export { printJobOptions } from '@genoffice/electron-utils/print-job'
-export type { PrintDuplex, PrintJobOptions } from '@genoffice/electron-utils/print-job'
+export { printJobOptions } from '@dtoffice/electron-utils/print-job'
+export type { PrintDuplex, PrintJobOptions } from '@dtoffice/electron-utils/print-job'

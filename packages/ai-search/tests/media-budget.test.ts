@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
 vi.mock('../src/gsk', () => ({
+  isGskDisabled: () => false,
   gskGenerateImage: vi.fn(),
   gskAnalyzeMedia: vi.fn(),
   hasGskAuth: vi.fn(() => true),

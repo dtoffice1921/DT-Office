@@ -1,4 +1,4 @@
-import type { AiPanelPrefs } from '@genoffice/ui'
+import type { AiPanelPrefs } from '@dtoffice/ui'
 import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron'
 
 import type {
@@ -6,8 +6,8 @@ import type {
   AiSettings,
   AiStreamChunk,
   GenSparkAccountStatus,
-} from '@genoffice/ai-provider'
-import type { ProjectApi } from '@genoffice/project-store'
+} from '@dtoffice/ai-provider'
+import type { ProjectApi } from '@dtoffice/project-store'
 import type {
   AttachmentAddResult,
   AttachmentImageResult,
@@ -78,7 +78,7 @@ import {
   MAX_SAVE_EDITS_TOTAL,
   SAVE_EDITS_CHUNK_JSON_MAX,
 } from '../shared/ipc-channels'
-import { installDropOpenBridge } from '@genoffice/electron-utils/drop-open'
+import { installDropOpenBridge } from '@dtoffice/electron-utils/drop-open'
 
 const desktopApi: DesktopApi = {
   getLanguage: () => ipcRenderer.invoke('app:get-language'),
@@ -567,7 +567,9 @@ const desktopApi: DesktopApi = {
       printers: result.printers
         .filter(
           (entry): entry is Record<string, unknown> & { name: string; displayName: string } =>
-            isRecord(entry) && typeof entry.name === 'string' && typeof entry.displayName === 'string',
+            isRecord(entry) &&
+            typeof entry.name === 'string' &&
+            typeof entry.displayName === 'string',
         )
         .map((entry) => ({
           name: entry.name,
@@ -1030,10 +1032,10 @@ const projectApi: ProjectApi = {
 }
 contextBridge.exposeInMainWorld('projectApi', projectApi)
 
-// Off by default. e2e drivers launch the BUILT app with GENOFFICE_DEBUG_HOOKS=1
+// Off by default. e2e drivers launch the BUILT app with DTOFFICE_DEBUG_HOOKS=1
 // so the renderer exposes window.__genofficeDebug (see App.tsx) — the dev-only
 // __univerAPI hook does not exist in production bundles.
-if (process.env.GENOFFICE_DEBUG_HOOKS === '1') {
+if ((process.env.DTOFFICE_DEBUG_HOOKS ?? process.env.GENOFFICE_DEBUG_HOOKS) === '1') {
   contextBridge.exposeInMainWorld('__genofficeDebugHooks', true)
 }
 

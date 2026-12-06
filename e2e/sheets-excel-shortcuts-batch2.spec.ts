@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
-process.env.GENOFFICE_DEBUG_HOOKS = '1'
+process.env.DTOFFICE_DEBUG_HOOKS = '1'
 
 /**
  * Excel selection / editing chords added on top of Univer: Ctrl+Shift+*

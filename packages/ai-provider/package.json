@@ -1,5 +1,5 @@
 {
-  "name": "@genoffice/ai-provider",
+  "name": "@dtoffice/ai-provider",
   "version": "0.1.0",
   "license": "Apache-2.0",
   "private": true,
@@ -18,7 +18,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@genoffice/agent-core": "*",
+    "@dtoffice/agent-core": "*",
     "@google/generative-ai": "^0.24.1"
   },
   "devDependencies": {

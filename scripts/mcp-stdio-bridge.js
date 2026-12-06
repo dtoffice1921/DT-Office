@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 
 /**
- * GenOffice MCP stdio bridge.
+ * DTOffice MCP stdio bridge.
  *
  * MCP clients that only speak stdio (Claude Desktop, Cursor) can't reach the
- * GenOffice localhost server directly. This script bridges stdin/stdout
+ * DTOffice localhost server directly. This script bridges stdin/stdout
  * JSON-RPC to the running app's legacy SSE transport (/sse + /messages).
  *
- * The GenOffice app must be running with the MCP server enabled
+ * The DTOffice app must be running with the MCP server enabled
  * (Settings > MCP Settings).
  *
  * Usage:
@@ -16,9 +16,9 @@
  * Example mcp.json entry:
  *   {
  *     "mcpServers": {
- *       "genoffice": {
+ *       "dtoffice": {
  *         "command": "node",
- *         "args": ["/path/to/genoffice/scripts/mcp-stdio-bridge.js"]
+ *         "args": ["/path/to/dtoffice/scripts/mcp-stdio-bridge.js"]
  *       }
  *     }
  *   }
@@ -34,10 +34,11 @@ const DEFAULT_PORT = 3093
 const DEFAULT_HOST = '127.0.0.1'
 
 function parseArgs(argv) {
-  let port = Number(process.env.GENOFFICE_MCP_PORT) || DEFAULT_PORT
-  let host = process.env.GENOFFICE_MCP_HOST || DEFAULT_HOST
-  let token = process.env.GENOFFICE_MCP_TOKEN || ''
-  let tokenFile = process.env.GENOFFICE_MCP_TOKEN_FILE || ''
+  let port = Number(process.env.DTOFFICE_MCP_PORT ?? process.env.GENOFFICE_MCP_PORT) || DEFAULT_PORT
+  let host = (process.env.DTOFFICE_MCP_HOST ?? process.env.GENOFFICE_MCP_HOST) || DEFAULT_HOST
+  let token = (process.env.DTOFFICE_MCP_TOKEN ?? process.env.GENOFFICE_MCP_TOKEN) || ''
+  let tokenFile =
+    (process.env.DTOFFICE_MCP_TOKEN_FILE ?? process.env.GENOFFICE_MCP_TOKEN_FILE) || ''
   for (let i = 2; i < argv.length; i++) {
     if (argv[i] === '--port' && argv[i + 1]) port = parseInt(argv[++i], 10)
     else if (argv[i] === '--host' && argv[i + 1]) host = argv[++i]
@@ -49,7 +50,8 @@ function parseArgs(argv) {
 
 function candidateTokenFiles() {
   const dirs = []
-  if (process.env.GENOFFICE_USER_DATA) dirs.push(process.env.GENOFFICE_USER_DATA)
+  const override = process.env.DTOFFICE_USER_DATA ?? process.env.GENOFFICE_USER_DATA
+  if (override) return [path.join(override, 'mcp-token')]
   const home = process.env.HOME || os.homedir()
   const base =
     process.platform === 'darwin'
@@ -58,13 +60,15 @@ function candidateTokenFiles() {
         ? process.env.APPDATA || path.join(home, 'AppData', 'Roaming')
         : process.env.XDG_CONFIG_HOME || path.join(home, '.config')
   for (const name of [
+    'DTOffice',
     'DT Office',
-    'DT Office-Dev',
-    'DT Office Dev',
     'GenOffice',
+    'AI Office',
+    'DTOffice-Dev',
     'GenOffice-Dev',
     'GenOffice Dev',
-    '@genoffice/shell',
+    'DT Office-Dev',
+    '@dtoffice/shell',
   ]) {
     dirs.push(path.join(base, name))
   }
@@ -337,10 +341,10 @@ async function main() {
   log(`bridging stdio to ${baseUrl}`)
   try {
     const health = await httpRequest('GET', '/health')
-    if (health.status === 200) log('GenOffice MCP server is reachable')
-    else log('warning: unexpected /health response; is GenOffice running?')
+    if (health.status === 200) log('DTOffice MCP server is reachable')
+    else log('warning: unexpected /health response; is DTOffice running?')
   } catch {
-    log('warning: cannot reach GenOffice. Start the app and enable Settings > MCP Settings.')
+    log('warning: cannot reach DTOffice. Start the app and enable Settings > MCP Settings.')
   }
 
   try {

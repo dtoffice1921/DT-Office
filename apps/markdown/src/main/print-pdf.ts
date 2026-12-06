@@ -1,11 +1,11 @@
 import { rm } from 'node:fs/promises'
 import { BrowserWindow } from 'electron'
-import { loadPrintHtml } from '@genoffice/electron-utils'
+import { loadPrintHtml } from '@dtoffice/electron-utils'
 import {
   buildStrictPrintCsp,
   hardenHiddenPrintWebContents,
   injectPrintCspMeta,
-} from '@genoffice/electron-utils/hidden-print-guard'
+} from '@dtoffice/electron-utils/hidden-print-guard'
 
 /** Shared pagination for PDF and PNG export; waits for fonts & decoded images before printing. */
 export async function printMarkdownPdf(html: string): Promise<Buffer> {

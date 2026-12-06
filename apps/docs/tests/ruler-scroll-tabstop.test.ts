@@ -2,7 +2,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Editor } from '@tiptap/core'
-import type { SectionSettings, TabStop } from '@genoffice/docx-engine'
+import type { SectionSettings, TabStop } from '@dtoffice/docx-engine'
 import {
   Ruler,
   isOutsideRuler,
@@ -138,9 +138,7 @@ describe('Ruler tab stop dropping and deletion', () => {
 
     // Release mouse outside ruler
     act(() => {
-      window.dispatchEvent(
-        new MouseEvent('mouseup', { bubbles: true, clientX: 292, clientY: 150 }),
-      )
+      window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 292, clientY: 150 }))
     })
 
     // Tab stop 0 should have been deleted, leaving only stop 1
@@ -175,9 +173,7 @@ describe('Ruler tab stop dropping and deletion', () => {
 
     // Mouse up inside ruler
     act(() => {
-      window.dispatchEvent(
-        new MouseEvent('mouseup', { bubbles: true, clientX: 400, clientY: 60 }),
-      )
+      window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 400, clientY: 60 }))
     })
 
     expect(onTabStopsChange).toHaveBeenCalledTimes(1)
@@ -212,9 +208,7 @@ describe('Ruler tab stop dropping and deletion', () => {
 
     // Mouse up after escape should not trigger any changes
     act(() => {
-      window.dispatchEvent(
-        new MouseEvent('mouseup', { bubbles: true, clientX: 500, clientY: 200 }),
-      )
+      window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 500, clientY: 200 }))
     })
 
     expect(onTabStopsChange).not.toHaveBeenCalled()

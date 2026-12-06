@@ -37,7 +37,7 @@ export interface McpRuntimeDeps {
   slidesControl?: SlidesControl
   /** drive a visible sheets grid (renderer workbook session); absent in headless runs */
   sheetsControl?: SheetsControl
-  /** the bundled genoffice CLI, backing the headless create/read tools; absent when unavailable */
+  /** the bundled dtoffice CLI, backing the headless create/read tools; absent when unavailable */
   cliRunner?: CliRunner
   /**
    * documents the user has open (list/read/close); absent in headless runs,
@@ -97,7 +97,9 @@ export function configureMcpRuntime(runtimeDeps: McpRuntimeDeps): void {
   const nextTokenPath = runtimeDeps.tokenFilePath ?? null
   if (nextTokenPath !== authTokenPath || !authToken) {
     authTokenPath = nextTokenPath
-    authToken = nextTokenPath ? loadOrCreateMcpToken(nextTokenPath) : randomBytes(32).toString('hex')
+    authToken = nextTokenPath
+      ? loadOrCreateMcpToken(nextTokenPath)
+      : randomBytes(32).toString('hex')
   }
 }
 
@@ -167,7 +169,7 @@ function buildTools(): McpToolDefinition[] {
         openInTab: (filePath) => {
           if (!deps) return
           const opened = deps.openPath(filePath)
-          if (!opened) throw new Error(`could not open ${filePath} in GenOffice`)
+          if (!opened) throw new Error(`could not open ${filePath} in DTOffice`)
         },
         docs: deps.docsControl,
         extraFormats,

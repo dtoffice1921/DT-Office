@@ -2,11 +2,9 @@
 # deb/rpm post-install. Replaces electron-builder's default template, so its
 # chrome-sandbox and AppArmor steps are repeated here (genoffice#2150).
 set -e
-if [ -d "/opt/DT Office" ]; then
-  app="/opt/DT Office"
-else
-  app="/opt/GenOffice"
-fi
+for app in "/opt/DTOffice" "/opt/DT Office" /opt/GenOffice; do
+  [ -d "$app" ] && break
+done
 # Chromium aborts when the SUID helper exists without 4755; Chrome's deb sets it unconditionally.
 [ -f "$app/chrome-sandbox" ] && { chown root:root "$app/chrome-sandbox" 2>/dev/null || true; chmod 4755 "$app/chrome-sandbox" 2>/dev/null || true; }
 # Ubuntu 24.04+ restricts unprivileged userns; --skip-kernel-load doubles as the abi/4.0 check.
@@ -42,9 +40,9 @@ if [ -d "$shell_new" ]; then
   mkdir -p "$templates_dir"
   for ext in docx xlsx pptx; do
     case "$ext" in
-      docx) name="GenOffice Document.docx" ;;
-      xlsx) name="GenOffice Spreadsheet.xlsx" ;;
-      pptx) name="GenOffice Presentation.pptx" ;;
+      docx) name="DTOffice Document.docx" ;;
+      xlsx) name="DTOffice Spreadsheet.xlsx" ;;
+      pptx) name="DTOffice Presentation.pptx" ;;
     esac
     # cp -f is the fallback for a busybox install(1) without -m. A template
     # that cannot be written must not fail the whole package install.
@@ -52,20 +50,23 @@ if [ -d "$shell_new" ]; then
       cp -f "$shell_new/blank.$ext" "$templates_dir/$name" || true
   done
 fi
-# Expose the genoffice command line shipped inside the app. Only an absent
-# name, a dead link or a link into our own install dir is taken over; anything
-# else at /usr/bin/genoffice belongs to another program (genoffice#893).
-launcher="$app/resources/cli/genoffice"
-link="/usr/bin/genoffice"
-[ -x "$launcher" ] || exit 0
-if [ -L "$link" ]; then
-  case "$(readlink "$link")" in
-    "/opt/DT Office"/*|/opt/GenOffice/*) ;;
-    *) [ -e "$link" ] && { echo "genoffice: $link is another program, left as is; run: ln -s $launcher $link" >&2; exit 0; } ;;
-  esac
-elif [ -e "$link" ]; then
-  echo "genoffice: $link is another program, left as is; run: ln -s $launcher $link" >&2
-  exit 0
-fi
-ln -sfn "$launcher" "$link"
+# Expose the document CLI and preserve the historical alias. Keep foreign commands.
+for command in dtoffice genoffice; do
+  launcher="$app/resources/cli/$command"
+  link="/usr/bin/$command"
+  [ -x "$launcher" ] || continue
+  if [ -L "$link" ]; then
+    case "$(readlink "$link")" in
+      "/opt/DTOffice"/*|"/opt/DT Office"/*|/opt/GenOffice/*) ;;
+      *) if [ -e "$link" ]; then
+           echo "$command: $link is another program, left as is" >&2
+           continue
+         fi ;;
+    esac
+  elif [ -e "$link" ]; then
+    echo "$command: $link is another program, left as is" >&2
+    continue
+  fi
+  ln -sfn "$launcher" "$link"
+done
 exit 0

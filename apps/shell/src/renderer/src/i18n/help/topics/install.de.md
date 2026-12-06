@@ -1,6 +1,6 @@
-# DT Office installieren
+# DTOffice installieren
 
-Jeder Build wird auf der [Releases-Seite](https://github.com/genspark-ai/genoffice/releases/latest) veröffentlicht. Alle stammen aus `main`; die Installer für macOS und Windows sind signiert.
+Jeder Build wird auf der [Releases-Seite](https://github.com/dtoffice1921/DT-Office/releases/latest) veröffentlicht. Alle stammen aus `main`; die Installer für macOS und Windows sind signiert.
 
 ## Die Datei für Ihren Rechner wählen
 
@@ -18,11 +18,11 @@ Jeder Build wird auf der [Releases-Seite](https://github.com/genspark-ai/genoffi
 
 ## Unter macOS
 
-Öffnen Sie die `.dmg` und ziehen Sie **DT Office** in Applications. Bei einem Intel-Build fragt der erste Start das Öffnen ab: Rechtsklick auf die App in Applications ▸ Öffnen. Das ist Gatekeeper bei einem scheinbar nicht signierten Datenträgerabbild und keine beschädigte Datei.
+Öffnen Sie die `.dmg` und ziehen Sie **DTOffice** in Applications. Bei einem Intel-Build fragt der erste Start das Öffnen ab: Rechtsklick auf die App in Applications ▸ Öffnen. Das ist Gatekeeper bei einem scheinbar nicht signierten Datenträgerabbild und keine beschädigte Datei.
 
 ## Unter Windows
 
-Führen Sie das Installationsprogramm `.exe` aus. Es legt DT Office im Startmenü ab und registriert `.docx`, `.xlsx`, `.pptx`, `.pdf` und Verwandte, sodass ein Doppelklick auf eine Datei sie öffnet.
+Führen Sie das Installationsprogramm `.exe` aus. Es legt DTOffice im Startmenü ab und registriert `.docx`, `.xlsx`, `.pptx`, `.pdf` und Verwandte, sodass ein Doppelklick auf eine Datei sie öffnet.
 
 ## Unter Linux
 
@@ -42,8 +42,8 @@ sudo zypper install ./genoffice-<version>.x86_64.rpm  # openSUSE
 **AppImage** — läuft ohne Installationsschritt direkt von dort:
 
 ```sh
-chmod +x DT Office-<version>.AppImage
-./DT Office-<version>.AppImage
+chmod +x DTOffice-<version>.AppImage
+./DTOffice-<version>.AppImage
 ```
 
 Er benötigt die FUSE-2-Laufzeit. Wenn Sie sie lieber nicht installieren, starten Sie ihn mit `--appimage-extract-and-run`; die Sandbox arbeitet dann aus dem entpackten Verzeichnis.
@@ -64,4 +64,4 @@ Alle drei verpacken die veröffentlichten Artefakte, statt die App neu zu bauen;
 
 ## Die Kommandozeile ist dabei
 
-Jede Installation bringt den Befehl `genoffice` mit, der mit denselben Engines spricht wie das Fenster: Die beiden können sich bei einer Datei also nicht widersprechen. Unter macOS und Windows liegt er im App-Bundle; `genoffice install-cli` legt ihn in Ihren `PATH`. Was er kann, steht in **Kommandozeile und Agenten**.
+Jede Installation bringt den Befehl `dtoffice` mit, der mit denselben Engines spricht wie das Fenster: Die beiden können sich bei einer Datei also nicht widersprechen. Unter macOS und Windows liegt er im App-Bundle; `dtoffice install-cli` legt ihn in Ihren `PATH`. Was er kann, steht in **Kommandozeile und Agenten**.

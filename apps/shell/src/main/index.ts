@@ -5,13 +5,16 @@ import { homedir } from 'node:os'
 const home = homedir()
 for (const p of [
   resolve(process.cwd(), '.env'),
+  join(home, 'DTOffice', 'DToffice-main', '.env'),
+  join(home, 'DTOffice', '.env'),
+  join(home, 'Library', 'Application Support', 'DTOffice', '.env'),
+  join(home, 'Library', 'Application Support', 'DTOffice-Dev', '.env'),
+  // Previous installations and checkouts may still keep their .env here.
   join(home, 'DT Office', 'DToffice-main', '.env'),
   join(home, 'DT Office', '.env'),
-  join(home, 'Library', 'Application Support', 'DT Office', '.env'),
-  join(home, 'Library', 'Application Support', 'DT Office-Dev', '.env'),
-  // Backward-compatible legacy GenOffice paths
   join(home, 'GenOffice', 'genoffice-main', '.env'),
   join(home, 'GenOffice', '.env'),
+  join(home, 'Library', 'Application Support', 'DT Office', '.env'),
   join(home, 'Library', 'Application Support', 'GenOffice', '.env'),
   join(home, 'Library', 'Application Support', 'GenOffice-Dev', '.env'),
   join(home, '.env'),
@@ -25,10 +28,8 @@ for (const p of [
 }
 import { execSync, spawn } from 'node:child_process'
 import {
-  cpSync,
   mkdirSync,
   readFileSync,
-  readdirSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -54,8 +55,11 @@ import {
   shell,
   webContents,
 } from 'electron'
-app.name = 'DT Office'
-app.setName('DT Office')
+import { LEGACY_STORAGE_NAME, PRODUCT_NAME, selectUserDataDir } from '@dtoffice/cli/gui'
+
+// Electron derives the synchronous safeStorage Keychain service and Linux keyring
+// application from its startup name. Bundle metadata and menus use PRODUCT_NAME.
+app.setName(process.platform === 'win32' ? PRODUCT_NAME : LEGACY_STORAGE_NAME)
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.genoffice.app')
 }
@@ -87,7 +91,7 @@ import menuHtmlIcon1x from './assets/menu-html.png?asset'
 import menuHtmlIcon2x from './assets/menu-html@2x.png?asset'
 import menuHomeIcon1x from './assets/menu-home.png?asset'
 import menuHomeIcon2x from './assets/menu-home@2x.png?asset'
-import { createI18n, isLang, normalizeLang, setUiLang, type Lang } from '@genoffice/i18n'
+import { createI18n, isLang, normalizeLang, setUiLang, type Lang } from '@dtoffice/i18n'
 import {
   DEFAULT_SAVE_DIR_KEY,
   DROP_OPEN_CHANNEL,
@@ -121,8 +125,8 @@ import {
   systemAuthorName,
   readLegacyImportPrompt,
   writeLegacyImportPrompt,
-} from '@genoffice/electron-utils'
-import { createMainProcessProxyDispatcher } from '@genoffice/electron-utils/main-proxy'
+} from '@dtoffice/electron-utils'
+import { createMainProcessProxyDispatcher } from '@dtoffice/electron-utils/main-proxy'
 import {
   readAppSettings,
   writeAppSetting,
@@ -151,12 +155,6 @@ import {
   markAnalyticsFirstLaunchSent,
 } from './analytics'
 import type { Analytics, AnalyticsKeys } from './analytics'
-import {
-  clearCloudProjectsStore,
-  cloudProjectExternalUrl,
-  readCloudProjectsStore,
-  syncCloudProjects,
-} from './cloud-projects'
 import { handleDroppedFiles } from './dropped-files'
 import {
   collectLaunchPaths,
@@ -175,13 +173,8 @@ import {
   migrateLegacyPlaintextSecrets,
   prepareKeyRecordForSave,
   registerSecretCipher,
-} from '@genoffice/ai-provider'
-import {
-  genofficeLogout,
-  loadGenofficeAuth,
-  setGskProxyUrl,
-  watchGskApiKey,
-} from '@genoffice/ai-search'
+} from '@dtoffice/ai-provider'
+import { disableGsk } from '@dtoffice/ai-search'
 
 import {
   buildDocsMenu,
@@ -217,7 +210,7 @@ import {
   uniquePathIn,
   authorizeMcpDocWrite,
 } from '../../../docs/src/main/docs-main'
-import { blankXlsxBuffer } from '@genoffice/xlsx-gateway/gateway/csv-import-xlsx'
+import { blankXlsxBuffer } from '@dtoffice/xlsx-gateway/gateway/csv-import-xlsx'
 import { blankPdfBuffer } from '../../../pdf/src/main/blank-pdf'
 import {
   applyMcpSettings,
@@ -325,7 +318,6 @@ import {
   setHtmlProvisionalTitleHook,
 } from '../../../html/src/main/html-main'
 import type {
-  AccountLoginEvent,
   AutoSaveDefault,
   AuthorNameSetting,
   FolderListing,
@@ -350,7 +342,7 @@ import {
   normalizeAiPanelPrefs,
   sameAiPanelPrefs,
   type AiPanelPrefs,
-} from '@genoffice/ui/ai-panel-prefs'
+} from '@dtoffice/ui/ai-panel-prefs'
 import type { TabKind } from '../shared/tabs-api'
 import { TABS_CHANNELS } from '../shared/tabs-api'
 import { showErrorDialog } from './error-dialog'
@@ -460,7 +452,7 @@ import { maintainMacInstallBestEffort } from './mac-install-maintenance'
 import { isUpdateChannel, type UpdateChannel } from '../shared/update-api'
 
 /**
- * GenOffice unified shell: ONE Electron app, ONE BrowserWindow, hosting the
+ * DTOffice unified shell: ONE Electron app, ONE BrowserWindow, hosting the
  * docs and sheets modules as WebContentsView tabs behind a WPS-style tab
  * strip. The shell owns the lifecycle — single-instance lock, file-
  * association routing by extension, and per-active-tab menu switching.
@@ -479,37 +471,12 @@ for (const stream of [process.stdout, process.stderr]) {
   })
 }
 
-// ANY unpacked run (`npm run shell`, `npm run dev`, `npx electron .`) must not
-// share the installed app's userData or single-instance lock — otherwise a dev
-// run silently quits and forwards its argv to the running installed GenOffice.
-// GENOFFICE_USER_DATA: test drivers point this at a scratch dir so an
-// automated instance can run alongside the dev instance (separate lock).
-if (!app.isPackaged) {
-  if (process.env.GENOFFICE_USER_DATA) {
-    app.setPath('userData', process.env.GENOFFICE_USER_DATA)
-  } else {
-    // The dev profile used to live in "GenOffice Dev"; the space breaks
-    // unquoted shell expansions, rsync targets and .desktop Exec= lines, and
-    // XDG config entries are single tokens (genoffice#1817). "GenOffice-Dev" keeps the
-    // family naming of the packaged profile ("GenOffice"). The old directory
-    // moves once — it sits on the same volume as appData, so the rename is
-    // atomic, and a concurrent dev instance keeps its open file handles.
-    const appData = app.getPath('appData')
-    const devDir = join(appData, 'GenOffice-Dev')
-    const oldDevDir = join(appData, 'GenOffice Dev')
-    let userData = devDir
-    if (existsSync(oldDevDir) && !existsSync(devDir)) {
-      try {
-        renameSync(oldDevDir, devDir)
-      } catch {
-        // another dev instance holds the directory: keep using the old one so
-        // the profile is not lost and the move is retried on the next launch
-        userData = oldDevDir
-      }
-    }
-    app.setPath('userData', userData)
-  }
-}
+// An explicit profile is also available to packaged smoke tests and headless runs.
+const profileOverride = process.env.DTOFFICE_USER_DATA ?? process.env.GENOFFICE_USER_DATA
+app.setPath(
+  'userData',
+  profileOverride || selectUserDataDir(app.getPath('appData'), app.isPackaged),
+)
 
 /**
  * `--headless-export <file> --to <format> --out <path> [--json]`: one document, no
@@ -521,22 +488,6 @@ const headlessArgv = parseHeadlessExportArgv(process.argv)
 if (headlessArgv.kind !== 'none') {
   setHeadlessMode(true)
   app.dock?.hide()
-}
-
-// Product renames ("GenOffice" / "AI Office" -> "DT Office") changed the default userData path; migrate legacy settings once without deleting the old folder
-if (app.isPackaged) {
-  const appDataDir = app.getPath('appData')
-  const newDir = app.getPath('userData')
-  const newEmpty = !existsSync(newDir) || readdirSync(newDir).length === 0
-  if (newEmpty) {
-    for (const legacyName of ['GenOffice', 'AI Office']) {
-      const oldDir = join(appDataDir, legacyName)
-      if (existsSync(oldDir)) {
-        cpSync(oldDir, newDir, { recursive: true })
-        break
-      }
-    }
-  }
 }
 
 // module build outputs: packaged builds carry them as extraResources
@@ -568,17 +519,17 @@ function cliAllowedRoots(): string {
 }
 
 let cliRunner: ReturnType<typeof createCliRunner> | null = null
-/** the bundled genoffice CLI on the app's own Node runtime (MCP headless tools, Ask AI create_document) */
+/** the bundled dtoffice CLI on the app's own Node runtime (MCP headless tools, Ask AI create_document) */
 function bundledCliRunner(): ReturnType<typeof createCliRunner> {
   cliRunner ??= createCliRunner({
     executable: process.execPath,
     entry: app.isPackaged
-      ? join(process.resourcesPath, 'cli', 'genoffice.cjs')
-      : join(APPS_ROOT, '..', 'packages', 'cli', 'dist', 'genoffice.cjs'),
-    // Dynamic env ensures GENOFFICE_ALLOWED_ROOTS stays current as user roots/open files change.
+      ? join(process.resourcesPath, 'cli', 'dtoffice.cjs')
+      : join(APPS_ROOT, '..', 'packages', 'cli', 'dist', 'dtoffice.cjs'),
+    // Dynamic env ensures DTOFFICE_ALLOWED_ROOTS stays current as user roots/open files change.
     env: () => ({
       ...(existsSync(SIDECAR_BIN) ? { XLSX_SIDECAR_PATH: SIDECAR_BIN } : {}),
-      GENOFFICE_ALLOWED_ROOTS: cliAllowedRoots(),
+      DTOFFICE_ALLOWED_ROOTS: cliAllowedRoots(),
     }),
   })
   return cliRunner
@@ -639,13 +590,12 @@ registerPrivilegedSchemes()
 
 // ---- UI language ----
 // Persisted in userData/app-settings.json so the editor modules can read the
-// same file when they pick up i18n later. GENOFFICE_LANG overrides for tests.
+// same file when they pick up i18n later. DTOFFICE_LANG overrides for tests.
 
 const APP_SETTINGS_PATH = () => join(app.getPath('userData'), 'app-settings.json')
 const OPEN_DOCUMENTS_PATH = () => join(app.getPath('userData'), OPEN_DOCUMENTS_FILE)
 /** only the instance holding the single-instance lock may write or remove the registry */
 let ownsOpenDocumentsRegistry = false
-let stopAuthWatch: (() => void) | null = null
 const publishOpenDocumentsIfOwner = (paths: readonly string[]) => {
   if (ownsOpenDocumentsRegistry) publishOpenDocuments(OPEN_DOCUMENTS_PATH(), paths)
 }
@@ -660,8 +610,9 @@ let uiLang: Lang | null = null
 
 function currentLang(): Lang {
   if (uiLang) return uiLang
-  if (process.env.GENOFFICE_LANG) {
-    uiLang = normalizeLang(process.env.GENOFFICE_LANG)
+  const langOverride = process.env.DTOFFICE_LANG ?? process.env.GENOFFICE_LANG
+  if (langOverride) {
+    uiLang = normalizeLang(langOverride)
     setUiLang(uiLang)
     return uiLang
   }
@@ -860,7 +811,6 @@ const GENTEAM_URL = 'https://genoffice.ai/join'
 
 // Genspark credit-usage page opened from the account menu's credits row.
 // Kept main-side so the renderer never supplies the URL.
-const CREDIT_USAGE_URL = 'https://www.genspark.ai/credit-usage'
 
 // Stargazer count for the settings About pane; fetched main-side (the
 // renderer CSP has no api.github.com) and cached per session — the exact
@@ -3939,9 +3889,7 @@ let fileIndexer: FileIndexer | null = null
 let searchReranker: SearchReranker | null = null
 
 function readFileSearchSettings(): FileSearchSettings {
-  const raw = readAppSettings(APP_SETTINGS_PATH()).fileSearch as
-    | Record<string, unknown>
-    | undefined
+  const raw = readAppSettings(APP_SETTINGS_PATH()).fileSearch as Record<string, unknown> | undefined
   if (!raw || typeof raw !== 'object') return normalizeFileSearchSettings(raw)
   const decrypted: Record<string, unknown> = { ...raw }
   if (raw.keys && typeof raw.keys === 'object' && !Array.isArray(raw.keys)) {
@@ -4184,7 +4132,7 @@ function createShellWindow(): void {
     ...(restored ? { x: restored.x, y: restored.y } : {}),
     minWidth: SHELL_WINDOW_MIN_WIDTH,
     minHeight: SHELL_WINDOW_MIN_HEIGHT,
-    title: 'DT Office',
+    title: 'DTOffice',
     // Paint the theme's surface before the renderer's first frame so the window
     // does not flash white in dark mode. nativeTheme.themeSource is already set
     // from the saved theme in app.whenReady, before this window is created.
@@ -4735,7 +4683,7 @@ function newDocTab(): void {
 
 /** MCP: open a blank docs tab and return its webContents id, for the visible-editor bridge */
 function openBlankDocsTabForMcp(): number {
-  if (!tabManager) throw new Error('GenOffice is not ready')
+  if (!tabManager) throw new Error('DTOffice is not ready')
   const tabId = tabManager.openDocsTab(undefined, { newBlank: true })
   const view = tabManager.docsTabs().find((t) => t.id === tabId)
   if (!view) throw new Error('the new document tab could not be opened')
@@ -4751,7 +4699,7 @@ function openBlankDocsTabForMcp(): number {
  * marking is skipped, the file name is the agent's business.
  */
 async function openBlankSheetsTabForMcp(): Promise<number> {
-  if (!tabManager) throw new Error('GenOffice is not ready')
+  if (!tabManager) throw new Error('DTOffice is not ready')
   const filePath = uniquePathIn(defaultSaveDir(), `${tm('untitledSheet')}.xlsx`)
   await atomicWriteFile(filePath, await blankXlsxBuffer())
   const tabId = tabManager.openSheetsTab(filePath)
@@ -4821,7 +4769,7 @@ function abandonBlankTabForMcp(
 
 /** MCP: open a blank slides tab and return its webContents id, for the visible-deck bridge */
 function openBlankSlidesTabForMcp(): number {
-  if (!tabManager) throw new Error('GenOffice is not ready')
+  if (!tabManager) throw new Error('DTOffice is not ready')
   const tabId = tabManager.openSlidesTab()
   const view = tabManager.slidesTabs().find((t) => t.id === tabId)
   if (!view) throw new Error('the new presentation tab could not be opened')
@@ -4916,50 +4864,6 @@ let homeIpcRegistered = false
 function registerHomeIpc(): void {
   if (homeIpcRegistered) return
   homeIpcRegistered = true
-  const LOCAL_ACCOUNT_KEY = 'localAccountSignedIn'
-  ipcMain.handle(HOME_CHANNELS.accountStatus, async () => {
-    const auth = loadGenofficeAuth()
-    const signedIn = Boolean(auth) || readAppSettings(APP_SETTINGS_PATH())[LOCAL_ACCOUNT_KEY] === true
-    if (!signedIn) {
-      return { loggedIn: false }
-    }
-    return {
-      loggedIn: true,
-      name: 'DT Office User',
-      email: auth?.keyId ? `${auth.keyId}@local` : 'local@dtoffice.local',
-    }
-  })
-
-  // login progress is streamed to the requesting renderer; the auth URL is
-  // kept main-side so the "open manually" rescue never opens a renderer-supplied URL
-  let pendingLoginUrl = 'https://gemini.google.com'
-  ipcMain.handle(HOME_CHANNELS.accountLogin, async (event) => {
-    analytics.track('login_click')
-    const sender = event.sender
-    pendingLoginUrl = 'https://gemini.google.com'
-    const send = (payload: AccountLoginEvent) => {
-      if (!sender.isDestroyed()) sender.send(HOME_CHANNELS.accountLoginEvent, payload)
-    }
-    void shell.openExternal(pendingLoginUrl)
-    writeAppSetting(APP_SETTINGS_PATH(), LOCAL_ACCOUNT_KEY, true)
-    send({ phase: 'launched', url: pendingLoginUrl })
-    setTimeout(() => {
-      send({ phase: 'success' })
-    }, 1500)
-    return true
-  })
-
-  ipcMain.handle(HOME_CHANNELS.accountLoginOpenUrl, () => {
-    void shell.openExternal(pendingLoginUrl || 'https://gemini.google.com')
-  })
-
-  ipcMain.handle(HOME_CHANNELS.accountLogout, async () => {
-    writeAppSetting(APP_SETTINGS_PATH(), LOCAL_ACCOUNT_KEY, false)
-    await genofficeLogout()
-    // the cloud projects cache belongs to the account that just signed out
-    clearCloudProjectsStore(cloudProjectsStorePath())
-  })
-
   ipcMain.handle(HOME_CHANNELS.getAppVersion, (): string => app.getVersion())
 
   ipcMain.handle(HOME_CHANNELS.recents, (_event, query: unknown): Promise<RecentPage> =>
@@ -5071,7 +4975,9 @@ function registerHomeIpc(): void {
       try {
         const p = join(app.getPath('userData'), 'ai-settings.json')
         if (!existsSync(p)) return null
-        return decryptAiSettingsSecrets(JSON.parse(readFileSync(p, 'utf8')) as Record<string, unknown>)
+        return decryptAiSettingsSecrets(
+          JSON.parse(readFileSync(p, 'utf8')) as Record<string, unknown>,
+        )
       } catch {
         return null
       }
@@ -5136,9 +5042,10 @@ function registerHomeIpc(): void {
       }
     }
     const rawFs = readAppSettings(APP_SETTINGS_PATH()).fileSearch as
-      | Record<string, unknown>
-      | undefined
-    const keyFail = rawFs?.keys ? decryptKeyRecordWithReport(rawFs.keys as Record<string, unknown>).failedKeys : []
+      Record<string, unknown> | undefined
+    const keyFail = rawFs?.keys
+      ? decryptKeyRecordWithReport(rawFs.keys as Record<string, unknown>).failedKeys
+      : []
     return { aiSlots, fileSearchKeys: keyFail }
   })
 
@@ -5148,7 +5055,9 @@ function registerHomeIpc(): void {
       const current = readFileSearchSettings()
       const rawApp = readAppSettings(APP_SETTINGS_PATH())
       const rawFs =
-        rawApp.fileSearch && typeof rawApp.fileSearch === 'object' && !Array.isArray(rawApp.fileSearch)
+        rawApp.fileSearch &&
+        typeof rawApp.fileSearch === 'object' &&
+        !Array.isArray(rawApp.fileSearch)
           ? (rawApp.fileSearch as Record<string, unknown>)
           : {}
       const p = (patch && typeof patch === 'object' ? patch : {}) as Partial<FileSearchSettings>
@@ -5832,12 +5741,6 @@ function registerHomeIpc(): void {
     })
   })
 
-  ipcMain.handle(HOME_CHANNELS.openCreditUsage, () => {
-    shell.openExternal(CREDIT_USAGE_URL).catch(() => {
-      // no browser handler available; nothing actionable for the user here
-    })
-  })
-
   ipcMain.handle(HOME_CHANNELS.openGitHubRepo, () => {
     shell.openExternal(GITHUB_REPO_URL).catch(() => {
       // no browser handler available; nothing actionable for the user here
@@ -5852,19 +5755,6 @@ function registerHomeIpc(): void {
 
   ipcMain.handle(HOME_CHANNELS.starPromptAction, () => {
     // Permanently disabled
-  })
-
-  const cloudProjectsStorePath = () => join(app.getPath('userData'), 'cloud-projects.json')
-
-  ipcMain.handle(HOME_CHANNELS.cloudProjectsCached, () =>
-    readCloudProjectsStore(cloudProjectsStorePath()),
-  )
-
-  ipcMain.handle(HOME_CHANNELS.cloudProjects, () => syncCloudProjects(cloudProjectsStorePath()))
-
-  ipcMain.handle(HOME_CHANNELS.openCloudProject, (_event, projectUrl: unknown) => {
-    const url = cloudProjectExternalUrl(projectUrl)
-    if (url) void shell.openExternal(url)
   })
 
   registerPdf2wIpc({
@@ -6247,7 +6137,7 @@ function buildHomeMenu(): void {
   // macOS only: the application menu is spelled out so it can carry a
   // Settings entry of our own (role:'appMenu' is a fixed template)
   const appMenu = appMenuTemplate(process.platform, labels, {
-    appLabel: app.name,
+    appLabel: PRODUCT_NAME,
     extra: [settingsMenuItem(labels)],
   })
   const template: MenuItemConstructorOptions[] = [
@@ -6307,7 +6197,7 @@ function buildPdfMenu(): void {
   // macOS only: the application menu is spelled out so it can carry a
   // Settings entry of our own (role:'appMenu' is a fixed template)
   const appMenu = appMenuTemplate(process.platform, labels, {
-    appLabel: app.name,
+    appLabel: PRODUCT_NAME,
     extra: [settingsMenuItem(labels)],
   })
   const template: MenuItemConstructorOptions[] = [
@@ -6398,7 +6288,7 @@ function buildMarkdownMenu(): void {
   // macOS only: the application menu is spelled out so it can carry a
   // Settings entry of our own (role:'appMenu' is a fixed template)
   const appMenu = appMenuTemplate(process.platform, labels, {
-    appLabel: app.name,
+    appLabel: PRODUCT_NAME,
     extra: [settingsMenuItem(labels)],
   })
   const template: MenuItemConstructorOptions[] = [
@@ -6505,7 +6395,7 @@ function buildHtmlMenu(): void {
   // macOS only: the application menu is spelled out so it can carry a
   // Settings entry of our own (role:'appMenu' is a fixed template)
   const appMenu = appMenuTemplate(process.platform, labels, {
-    appLabel: app.name,
+    appLabel: PRODUCT_NAME,
     extra: [settingsMenuItem(labels)],
   })
   const template: MenuItemConstructorOptions[] = [
@@ -7158,7 +7048,6 @@ async function installMainProcessProxy(): Promise<void> {
   if (!proxyUrl) return
   // spawned gsk CLI children (login/search/…) do their own fetch and never see
   // the dispatcher below — forward the proxy to them via env
-  setGskProxyUrl(proxyUrl)
   try {
     const { setGlobalDispatcher } = await import('undici')
     // loopback stays direct: a Custom provider on 127.0.0.1 must not ride
@@ -7262,8 +7151,8 @@ registerIntegrationsIpc({
     ? join(process.resourcesPath, 'cli')
     : join(APPS_ROOT, '..', 'packages', 'cli', 'bin'),
   skillPath: app.isPackaged
-    ? join(process.resourcesPath, 'cli', 'skills', 'genoffice', 'SKILL.md')
-    : join(APPS_ROOT, '..', 'skills', 'genoffice', 'SKILL.md'),
+    ? join(process.resourcesPath, 'cli', 'skills', 'dtoffice', 'SKILL.md')
+    : join(APPS_ROOT, '..', 'skills', 'dtoffice', 'SKILL.md'),
   cliPackageJson: app.isPackaged
     ? join(process.resourcesPath, 'cli', 'package.json')
     : join(APPS_ROOT, '..', 'packages', 'cli', 'package.json'),
@@ -7298,7 +7187,7 @@ const headlessExporters: HeadlessExporters = {
 /**
  * The whole `--headless-export` run: no shell window, no menus, no updater,
  * no single-instance lock (a GUI instance may well be running). Prints
- * exactly one line and exits with the genoffice convention (0/1/2/3).
+ * exactly one line and exits with the dtoffice convention (0/1/2/3).
  */
 async function runHeadlessExportEntry(
   parsed: Exclude<HeadlessArgvParse, { kind: 'none' }>,
@@ -7320,26 +7209,31 @@ async function runHeadlessExportEntry(
       resolve()
     })
   })
-  // app.quit() always exits 0; the genoffice envelope needs the real code, and
+  // app.quit() always exits 0; the dtoffice envelope needs the real code, and
   // every teardown this run owns has already happened.
   app.exit(headlessExitCode(outcome))
 }
 
 app.whenReady().then(async () => {
+  disableGsk()
   installSessionPermissionGuard(session.defaultSession, { isDev: !app.isPackaged })
   registerSecretCipher({
     isAvailable: () => safeStorage.isEncryptionAvailable(),
     encryptString: (plain) => safeStorage.encryptString(plain),
     decryptString: (buf) => safeStorage.decryptString(buf),
   })
-  if (!process.env.VITEST) {
+  if (!process.env.VITEST && !profileOverride) {
     const cfgRoots = defaultUserConfigRoots(home)
     migrateLegacyPlaintextSecrets({
-      aiSettingsPaths: [join(app.getPath('userData'), 'ai-settings.json'), ...cfgRoots.aiSettingsPaths],
+      aiSettingsPaths: [
+        join(app.getPath('userData'), 'ai-settings.json'),
+        ...cfgRoots.aiSettingsPaths,
+      ],
       appSettingsPaths: [APP_SETTINGS_PATH(), ...cfgRoots.appSettingsPaths],
       primaryAiSettingsPath: join(app.getPath('userData'), 'ai-settings.json'),
       legacyConfigPath: cfgRoots.legacyConfigPath,
       envPaths: [
+        join(app.getPath('userData'), '.env'),
         join(cfgRoots.appDataBase, 'DT Office', '.env'),
         join(cfgRoots.appDataBase, 'GenOffice', '.env'),
         join(cfgRoots.appDataBase, 'GenOffice-Dev', '.env'),
@@ -7351,6 +7245,7 @@ app.whenReady().then(async () => {
   registerAiIpc()
   registerAiNamingIpc(() => currentLang())
   registerHomeIpc()
+  app.setAboutPanelOptions({ applicationName: PRODUCT_NAME })
   if (process.platform === 'darwin' && app.dock) {
     for (const candidate of [
       join(process.resourcesPath, 'icon.png'),
@@ -7418,15 +7313,7 @@ app.whenReady().then(async () => {
     app.quit()
     return
   }
-  // another GenOffice-family app re-logging in rotates the shared key; the
-  // home page re-reads its account status. A logout that leaves only the
-  // gsk CLI fallback key is not a login
-  stopAuthWatch = watchGskApiKey(() => {
-    if (!loadGenofficeAuth()) return
-    for (const w of BrowserWindow.getAllWindows())
-      w.webContents.send(HOME_CHANNELS.accountLoginEvent, { phase: 'success' })
-  })
-  // a registry left by a crashed instance must not block genoffice writes
+  // a registry left by a crashed instance must not block dtoffice writes
   ownsOpenDocumentsRegistry = true
   publishOpenDocuments(OPEN_DOCUMENTS_PATH(), [])
   if (!app.isPackaged) {
@@ -7448,7 +7335,7 @@ app.whenReady().then(async () => {
   nativeTheme.themeSource = currentTheme()
   // off the startup path: a symlink / registry write / LaunchServices refresh nobody is waiting for
   setTimeout(() => {
-    installCliLinkBestEffort(APP_SETTINGS_PATH())
+    if (!profileOverride) installCliLinkBestEffort(APP_SETTINGS_PATH())
     void maintainMacInstallBestEffort(APP_SETTINGS_PATH())
   }, 3000)
   initAnalytics()
@@ -7514,7 +7401,7 @@ app.whenReady().then(async () => {
         discard: htmlDiscardPendingAssets,
       },
     }),
-    // the headless create_*/read_* tools delegate to the bundled genoffice CLI
+    // the headless create_*/read_* tools delegate to the bundled dtoffice CLI
     // (the same engines, no second implementation); it runs on the app's own
     // Node runtime via ELECTRON_RUN_AS_NODE
     cliRunner: bundledCliRunner(),
@@ -7648,7 +7535,6 @@ app.on('will-quit', () => {
   stopMcpSync()
   fileIndexer?.stop()
   fileIndexStore?.close()
-  stopAuthWatch?.()
   for (const watcher of folderWatchers.values()) watcher.close()
   controlServer?.close()
   // a second instance that lost the lock quits too; it must not delete the running editor's list

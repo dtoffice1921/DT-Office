@@ -1,6 +1,6 @@
 {
-  "name": "@genoffice/markdown",
-  "productName": "GenOffice Markdown",
+  "name": "@dtoffice/markdown",
+  "productName": "DTOffice Markdown",
   "version": "0.1.0",
   "license": "Apache-2.0",
   "private": true,
@@ -21,13 +21,13 @@
     "@codemirror/search": "^6.7.2",
     "@codemirror/state": "^6.7.4",
     "@codemirror/view": "^6.43.11",
-    "@genoffice/ai-provider": "*",
-    "@genoffice/ai-search": "*",
-    "@genoffice/docx-engine": "*",
-    "@genoffice/electron-utils": "*",
-    "@genoffice/i18n": "*",
-    "@genoffice/project-store": "*",
-    "@genoffice/ui": "*",
+    "@dtoffice/ai-provider": "*",
+    "@dtoffice/ai-search": "*",
+    "@dtoffice/docx-engine": "*",
+    "@dtoffice/electron-utils": "*",
+    "@dtoffice/i18n": "*",
+    "@dtoffice/project-store": "*",
+    "@dtoffice/ui": "*",
     "@lezer/highlight": "^1.2.3",
     "@tiptap/core": "3.31.0",
     "@tiptap/extension-bold": "3.31.0",
@@ -67,6 +67,6 @@
     "mermaid": "^11.17.2",
     "wavedrom": "^3.7.0",
     "pdfjs-dist": "^6.2.108",
-    "@genoffice/agent-core": "*"
+    "@dtoffice/agent-core": "*"
   }
 }

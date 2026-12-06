@@ -224,7 +224,7 @@ test('sheets: typing works when a spare view opens the next workbook', async () 
     onboardingSeen: true,
     videoDir: 'open-focus-sheets',
     // Keep prewarming enabled: the focus bug only shows when a spare is reused.
-    env: { GENOFFICE_DEBUG_HOOKS: '1', GENOFFICE_NO_SPARE_VIEW: '' },
+    env: { DTOFFICE_DEBUG_HOOKS: '1', DTOFFICE_NO_SPARE_VIEW: '' },
   })
   try {
     await openFromHome(launched.app, launched.page, firstXlsx)

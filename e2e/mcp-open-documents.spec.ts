@@ -105,7 +105,7 @@ test.describe('MCP open documents', () => {
     execFileSync(
       process.execPath,
       [
-        join(APP_ROOT, 'packages', 'cli', 'dist', 'genoffice.cjs'),
+        join(APP_ROOT, 'packages', 'cli', 'dist', 'dtoffice.cjs'),
         'create',
         '--type',
         'docx',

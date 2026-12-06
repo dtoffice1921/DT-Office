@@ -23,7 +23,7 @@ Claro / Escuro / Seguir o Sistema. O modo Seguir o Sistema acompanha a aparênci
 - **Posição da barra lateral de IA** (esquerda ou direita), **Tamanho do texto do painel de IA** e **Verificação ortográfica no chat de IA**.
 - **Abrir o painel de IA em novos documentos** — desativado, um novo documento começa com o painel recolhido, a um clique de distância.
 - **Salvar automaticamente todos os documentos** ativa a gravação automática por padrão em todos os editores; continua a poder desativá-la para uma janela.
-- **Local de salvamento** com o botão **Alterar** e **App padrão para documentos do Office** para reservar .docx / .xlsx / .pptx ao DT Office.
+- **Local de salvamento** com o botão **Alterar** e **App padrão para documentos do Office** para reservar .docx / .xlsx / .pptx ao DTOffice.
 
 ## Mídia e busca de IA
 
@@ -39,22 +39,20 @@ Não são interruptores — cada capacidade escolhe o fornecedor que a serve, e 
 
 ## Associações de aplicativos padrão
 
-As Configurações podem registrar o DT Office como o aplicativo que abre arquivos .docx / .xlsx / .pptx / .pdf e semelhantes (registro de aplicativo padrão no sistema; confirme quando for solicitado).
+As Configurações podem registrar o DTOffice como o aplicativo que abre arquivos .docx / .xlsx / .pptx / .pdf e semelhantes (registro de aplicativo padrão no sistema; confirme quando for solicitado).
 
 ## Avisos de software de terceiros e atualizações
 
 - Ajuda ▸ Avisos de software de terceiros: o inventário completo das licenças de código aberto que acompanha o aplicativo.
-- Ajuda ▸ Procurar atualizações…: inicia uma verificação manual; e se houver uma versão mais recente, o DT Office propõe a instalação.
+- Ajuda ▸ Procurar atualizações…: inicia uma verificação manual; e se houver uma versão mais recente, o DTOffice propõe a instalação.
 
-## Entrar na Gemini
+## Codex CLI
 
-- O acesso (nas Configurações ou na lista de projetos na nuvem) usa um fluxo de **código de dispositivo**: o DT Office mostra um código e abre o início de sessão no navegador; e a partir daí o processo prossegue sozinho.
-- O início de sessão serve apenas para: a lista de projetos na nuvem e os modelos hospedados da Gemini. Sem ele, todas as funcionalidades locais e os modelos personalizados continuam a funcionar.
-- Terminar sessão é um clique nas Configurações.
+- **Codex CLI**: Os novos perfis usam a sessão atual do Codex CLI. Instale o Codex CLI, execute `codex login` e escolha o modelo nas configurações.
 
 ## Integração MCP (para usuários avançados / clientes de IA)
 
-**Integrações** é o painel que liga o DT Office a um agente de programação, e tem o seu próprio artigo: Ligar um agente de programação. A versão curta — escolha um caminho (a linha de comandos, ou MCP), siga essa seção e depois inicie uma conversa nova e pergunte.
+**Integrações** é o painel que liga o DTOffice a um agente de programação, e tem o seu próprio artigo: Ligar um agente de programação. A versão curta — escolha um caminho (a linha de comandos, ou MCP), siga essa seção e depois inicie uma conversa nova e pergunte.
 
 ![Configurações ▸ Integrações: os três passos, depois as linhas de competências e as opções de MCP](img/settings-integrations.png)
 
@@ -62,8 +60,8 @@ Em **Servidor HTTP local**, o aplicativo também pode arrancar o servidor por si
 
 ## Folha de referência da linha de comandos
 
-| Comando            | O que faz                    |
-| ------------------ | ---------------------------- |
-| `genoffice <file>` | abrir um arquivo             |
-| `genoffice mcp`    | iniciar o servidor MCP local |
-| `genoffice --help` | todos os comandos e opções   |
+| Comando           | O que faz                    |
+| ----------------- | ---------------------------- |
+| `dtoffice <file>` | abrir um arquivo             |
+| `dtoffice mcp`    | iniciar o servidor MCP local |
+| `dtoffice --help` | todos os comandos e opções   |

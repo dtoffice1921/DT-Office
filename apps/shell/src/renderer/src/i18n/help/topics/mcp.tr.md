@@ -1,49 +1,49 @@
 # Bir kodlama aracısını bağlama
 
-DT Office, Model Context Protocol'ü konuşur; böylece bir kodlama aracısı belgelerinizi uygulamanın kullandığı motorlarla okuyabilir, yazabilir ve işleyebilir. Aracı bir dosya biçimini tahmin etmez: yazılı işlem şemalarını, yürütücünün doğrulama yaptığı tanımların aynısından alır.
+DTOffice, Model Context Protocol'ü konuşur; böylece bir kodlama aracısı belgelerinizi uygulamanın kullandığı motorlarla okuyabilir, yazabilir ve işleyebilir. Aracı bir dosya biçimini tahmin etmez: yazılı işlem şemalarını, yürütücünün doğrulama yaptığı tanımların aynısından alır.
 
 ## Uygulamadan kaydetme
 
 Bunu yapacağınız yer **Ayarlar ▸ Tümleştirmeler**'dir. Bölmenin iki yarısı vardır ve birini ya da ikisini birden kullanabilirsiniz.
 
-**Beceri.** Bu makinede bulunan her kodlama aracısı için bir satır — Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI, OpenCode, Windsurf — her biri **Yükle**, **Güncelle** ve **Kaldır** ile, ayrıca **Başka bir klasöre yükle…**, **Beceriyi indir (zip)** ve **Yolu kopyala**. Yardımcınız listede yoksa DT Office'i onun `SKILL.md` okuduğu bir klasöre yönlendirin ya da zip'i kaydedip yardımcının yüklemesine izin verin. Beceri ile MCP yan yana durabilir: yardımcı birini seçer ve ikisi de tamamen aynı şeyleri yapar.
+**Beceri.** Bu makinede bulunan her kodlama aracısı için bir satır — Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI, OpenCode, Windsurf — her biri **Yükle**, **Güncelle** ve **Kaldır** ile, ayrıca **Başka bir klasöre yükle…**, **Beceriyi indir (zip)** ve **Yolu kopyala**. Yardımcınız listede yoksa DTOffice'i onun `SKILL.md` okuduğu bir klasöre yönlendirin ya da zip'i kaydedip yardımcının yüklemesine izin verin. Beceri ile MCP yan yana durabilir: yardımcı birini seçer ve ikisi de tamamen aynı şeyleri yapar.
 
-**MCP.** İki yol sunulur: **Yardımcı tarafından başlatılan (önerilen)**, burada gösterilen yapılandırmayı istemcinize eklersiniz ve sunucuyu yardımcı kendisi başlatır; ve uygulamanın sizin için çalıştırdığı **Yerel HTTP sunucusu**. Her iki durumda da yardımcı sonunda DT Office ile konuşur ve siz hiçbir zaman komut yazmazsınız.
+**MCP.** İki yol sunulur: **Yardımcı tarafından başlatılan (önerilen)**, burada gösterilen yapılandırmayı istemcinize eklersiniz ve sunucuyu yardımcı kendisi başlatır; ve uygulamanın sizin için çalıştırdığı **Yerel HTTP sunucusu**. Her iki durumda da yardımcı sonunda DTOffice ile konuşur ve siz hiçbir zaman komut yazmazsınız.
 
 **Deneyin** Asistanınızda yeni bir sohbet açın ve düz sözcüklerle isteyin, örneğin:
 
 - “~/Downloads/report.md dosyasını Word belgesine dönüştür”
 - “3. çeyrek sonuçlarımız hakkında 6 slaytlık bir sunu hazırla”
-- “budget.xlsx dosyasını PDF’e dönüştür ve DT Office’te aç”
+- “budget.xlsx dosyasını PDF’e dönüştür ve DTOffice’te aç”
 
 ## Komut satırından kaydetme
 
 Aynı şey bir terminalden — bu gelişmiş yoldur ve aracı, bölmenin bulamayacağı bir yerde yaşıyorsa başvurulacak yoldur:
 
 ```sh
-genoffice mcp install all
+dtoffice mcp install all
 ```
 
 Bu makinedeki kodlama aracılarını bulur ve stdio sunucu girdisini her birinin kendi yapılandırmasına yazar; dosyanın geri kalanını bulduğu gibi bırakır.
 
 ```sh
-genoffice mcp list             # where each agent stands
-genoffice mcp install cursor    # just one
-genoffice mcp uninstall cursor  # take it back out
+dtoffice mcp list             # where each agent stands
+dtoffice mcp install cursor    # just one
+dtoffice mcp uninstall cursor  # take it back out
 ```
 
 Alışılmadık bir yere yüklediğiniz bir aracı `--dir <path>` alır; `--force` zaten var olan bir girdiyi yeniden yazar.
 
 Sunucunun aldığı her şey tek ekrandadır — kaydetme, kaldırma ve listeleme biçimleri, HTTP üzerinden sunma ve iki şema bayrağı:
 
-![genoffice mcp --help komutunun gerçek çıktısı: install, uninstall ve list biçimleri ile --http, --host, --token, --compact-schemas, --dir ve --force seçenekleri](img/mcp.png)
+![dtoffice mcp --help komutunun gerçek çıktısı: install, uninstall ve list biçimleri ile --http, --host, --token, --compact-schemas, --dir ve --force seçenekleri](img/mcp.png)
 
 ## Yardımcı olmadan çalıştırma
 
 Başka bir makinedeki istemci için bunun yerine HTTP üzerinden sunun:
 
 ```sh
-genoffice mcp --http 8765 --token <secret>
+dtoffice mcp --http 8765 --token <secret>
 ```
 
 `--host <addr>` dinlediği adresi değiştirir. Aynı belirteci istemciye de verin.
@@ -63,20 +63,20 @@ Her komut bir araçtır. İlginç olanlar:
 
 ## Şemalar ve daha küçük bir bütçe
 
-`apply` ve `create`, `ops`, `cells` ve `data` parametrelerini `genoffice guide <domain> --json` komutundan üretilen, işlem başına yazılı şemayla duyurur. Bu kesindir ama küçük değildir. Bağlam penceresi dar olan bir istemci bunun yerine düz diziler isteyebilir:
+`apply` ve `create`, `ops`, `cells` ve `data` parametrelerini `dtoffice guide <domain> --json` komutundan üretilen, işlem başına yazılı şemayla duyurur. Bu kesindir ama küçük değildir. Bağlam penceresi dar olan bir istemci bunun yerine düz diziler isteyebilir:
 
 ```sh
-genoffice mcp --compact-schemas
-GENOFFICE_MCP_COMPACT_SCHEMAS=1 genoffice mcp
+dtoffice mcp --compact-schemas
+DTOFFICE_MCP_COMPACT_SCHEMAS=1 dtoffice mcp
 ```
 
 ## Beceri neden var
 
-İşlem sözlüğünü bilmeyen bir aracı tahmin yürütür. Beceri, başvuru belgesini ve tasarım kılavuzlarını — `genoffice guide` komutunun yazdırdığı malzemenin aynısını — taşır; böylece yardımcı, spesifikasyonunu gerçekten okuduğu işlemler yazar. Üstteki bölmeden ya da bir terminalden `genoffice skill` ile yükleyin.
+İşlem sözlüğünü bilmeyen bir aracı tahmin yürütür. Beceri, başvuru belgesini ve tasarım kılavuzlarını — `dtoffice guide` komutunun yazdırdığı malzemenin aynısını — taşır; böylece yardımcı, spesifikasyonunu gerçekten okuduğu işlemler yazar. Üstteki bölmeden ya da bir terminalden `dtoffice skill` ile yükleyin.
 
 ## Uygulamada ulaşabildikleri
 
-Sunucu diskteki dosyalarla sınırlı değildir. DT Office çalışırken aracı pencere üzerinden de çalışabilir:
+Sunucu diskteki dosyalarla sınırlı değildir. DTOffice çalışırken aracı pencere üzerinden de çalışabilir:
 
 - **`open_in_genoffice`** bir dosyayı sekmede açar ve odaklar.
 - **`open_documents`** açık olan her belgeyi listeler — kimlik, tür, yol ve kaydedilmemiş değişiklik olup olmadığı — sonra birinin canlı içeriğini okur, yerinde kaydeder ya da siz atmasını istemedikçe önce kaydederek kapatır.

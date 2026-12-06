@@ -46,13 +46,13 @@ appimageTools.wrapType2 {
     mkdir -p $out/share/applications
     cat > $out/share/applications/genoffice.desktop <<EOF
     [Desktop Entry]
-    Name=GenOffice
+    Name=DTOffice
     Exec=genoffice %U
     Terminal=false
     Type=Application
     Icon=genoffice
     StartupWMClass=genoffice
-    Comment=Unified GenOffice shell: one app hosting the docs and sheets modules behind a home/launcher window
+    Comment=Unified DTOffice shell: one app hosting the docs and sheets modules behind a home/launcher window
     MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-excel.sheet.macroEnabled.12;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.ms-excel;text/csv;text/tab-separated-values;application/pdf;text/markdown;text/html;
     Categories=Office;
     EOF

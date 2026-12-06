@@ -12,13 +12,22 @@ import {
 import { randomUUID } from 'node:crypto'
 import { open, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
-import { BrowserWindow, WebContentsView, app, dialog, ipcMain, safeStorage, shell, webContents } from 'electron'
+import {
+  BrowserWindow,
+  WebContentsView,
+  app,
+  dialog,
+  ipcMain,
+  safeStorage,
+  shell,
+  webContents,
+} from 'electron'
 import type { WebContents } from 'electron'
 import {
   getResolvedAiSettingsFromFile,
   registerSecretCipher,
   saveSanitizedAiSettingsToFile,
-} from '@genoffice/ai-provider'
+} from '@dtoffice/ai-provider'
 import {
   buildPrintableHtml,
   configuredAuthorName,
@@ -32,22 +41,26 @@ import {
   installRendererProtocol,
   registerRendererScheme,
   rendererUrl,
-} from '@genoffice/electron-utils'
-import { createI18n, getUiLang } from '@genoffice/i18n'
-import { generateImageTool, documentMediaRoots } from '@genoffice/ai-search'
+} from '@dtoffice/electron-utils'
+import { createI18n, getUiLang } from '@dtoffice/i18n'
+import { generateImageTool, documentMediaRoots } from '@dtoffice/ai-search'
 import { AI_CHANNELS, PDF_CHANNELS, PDF_READ_CHUNK_BYTES } from '../shared/ipc'
-import { printJobOptions, printOutcome, resolveCupsDuplexJob } from '@genoffice/electron-utils/print-job'
-import { listSystemPrinters } from '@genoffice/electron-utils/print-printers'
+import {
+  printJobOptions,
+  printOutcome,
+  resolveCupsDuplexJob,
+} from '@dtoffice/electron-utils/print-job'
+import { listSystemPrinters } from '@dtoffice/electron-utils/print-printers'
 import {
   printFileViaCups,
   printPdfViaCups,
   printToPdfOptionsFor,
-} from '@genoffice/electron-utils/print-cups'
+} from '@dtoffice/electron-utils/print-cups'
 import {
   DRIVER_OPTION_NAMES,
   queryPrinterCapabilities,
   queryPrinterOptions,
-} from '@genoffice/electron-utils/printer-options'
+} from '@dtoffice/electron-utils/printer-options'
 
 /** 1-based file page positions for the lp `-P` page-list: integers within a
  * real document's reach, undefined = the whole document. Anything else is
@@ -651,7 +664,7 @@ interface RuntimePaths {
   preloadPath: string
   rendererUrl?: string
   rendererFile?: string
-  /** Shell router used to open generated PDFs in a new GenOffice tab. */
+  /** Shell router used to open generated PDFs in a new DTOffice tab. */
   openGeneratedPath?: (path: string) => boolean
   /** Host-owned cross-app document creator (the shell routes DOCX into Docs). */
   createDocument?: (request: CreateDocumentRequest) => Promise<CreateDocumentResult>
@@ -708,7 +721,7 @@ async function createStandaloneDocument(
   if (request.type === 'docx') {
     return {
       ok: false,
-      error: 'Creating DOCX files requires the GenOffice shell or Docs app.',
+      error: 'Creating DOCX files requires the DTOffice shell or Docs app.',
     }
   }
   const title = sanitizeGeneratedDocumentTitle(request.title)
@@ -2414,7 +2427,7 @@ export function createPdfView(openPath?: string | null): WebContentsView {
   return view
 }
 
-/** Standalone window mode: `npm run dev -w @genoffice/pdf`, pdf path passed via argv */
+/** Standalone window mode: `npm run dev -w @dtoffice/pdf`, pdf path passed via argv */
 export function startPdfStandalone(): void {
   registerRendererScheme()
   installNavigationGuard(app)

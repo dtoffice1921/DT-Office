@@ -4,7 +4,7 @@ import {
   cleanMoveRangeMarkers,
   resolvePropChangeXml,
 } from './revision-xml'
-import { REDACT_EL, REDACT_NS, REDACT_PREFIX } from '@genoffice/agent-core/redact-range'
+import { REDACT_EL, REDACT_NS, REDACT_PREFIX } from '@dtoffice/agent-core/redact-range'
 import {
   applyImageWrap,
   generateParagraphXml,
@@ -270,7 +270,11 @@ function relativePartTarget(fromPart: string, toPart: string): string {
   const fromDir = fromPart.split('/').slice(0, -1)
   const toParts = toPart.split('/')
   let common = 0
-  while (common < fromDir.length && common < toParts.length - 1 && fromDir[common] === toParts[common]) {
+  while (
+    common < fromDir.length &&
+    common < toParts.length - 1 &&
+    fromDir[common] === toParts[common]
+  ) {
     common += 1
   }
   const ups = Array<string>(fromDir.length - common).fill('..')
@@ -606,8 +610,7 @@ const COMMENTS_REL_TYPE =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments'
 const SETTINGS_REL_TYPE =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings'
-const STYLES_REL_TYPE =
-  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles'
+const STYLES_REL_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles'
 const STYLES_CONTENT_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml'
 const CHART_REL_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart'
@@ -1197,7 +1200,8 @@ export async function saveDocx(
       const target = relativePartTarget(partPath, mediaPath)
       relsXml = relsXml.replace(
         '</Relationships>',
-        () => `<Relationship Id="${rId}" Type="${IMAGE_REL_TYPE}" Target="${target}"/></Relationships>`,
+        () =>
+          `<Relationship Id="${rId}" Type="${IMAGE_REL_TYPE}" Target="${target}"/></Relationships>`,
       )
       relsChanged = true
       xml = pictureWatermarkParagraphXml(watermark, rId, marginBoxPt)
@@ -1230,7 +1234,8 @@ export async function saveDocx(
             const target = relativePartTarget(partPath, landMedia(picture))
             relsXml = relsXml.replace(
               '</Relationships>',
-              () => `<Relationship Id="${rId}" Type="${IMAGE_REL_TYPE}" Target="${target}"/></Relationships>`,
+              () =>
+                `<Relationship Id="${rId}" Type="${IMAGE_REL_TYPE}" Target="${target}"/></Relationships>`,
             )
             rIds.set(token, rId)
           }
@@ -2078,14 +2083,18 @@ export async function saveDocx(
   const documentHasMath = newDocumentXml.includes('<m:oMath')
   const hasSettingsOptions = Boolean(
     options.pageColor ||
-      options.protection !== undefined ||
-      options.writeProtection !== undefined ||
-      options.removePersonalInfo !== undefined ||
-      options.evenAndOddHeaders !== undefined ||
-      options.mirrorMargins !== undefined ||
-      options.trackRevisions !== undefined,
+    options.protection !== undefined ||
+    options.writeProtection !== undefined ||
+    options.removePersonalInfo !== undefined ||
+    options.evenAndOddHeaders !== undefined ||
+    options.mirrorMargins !== undefined ||
+    options.trackRevisions !== undefined,
   )
-  if (hasSettingsOptions || savedMathEdited || (documentHasMath && zip.file(settingsPath) !== null)) {
+  if (
+    hasSettingsOptions ||
+    savedMathEdited ||
+    (documentHasMath && zip.file(settingsPath) !== null)
+  ) {
     const file = zip.file(settingsPath)
     let xml: string
     let touched = false
@@ -2140,7 +2149,8 @@ export async function saveDocx(
     // an existing math document still declares Times New Roman in settings.xml.
     const hasLegacyTimesMathFont = /<m:mathFont\b[^>]*m:val="Times New Roman"/.test(xml)
     if (
-      (savedMathEdited && (!xml.includes('<m:mathPr') || !xml.includes('<m:mathFont') || hasLegacyTimesMathFont)) ||
+      (savedMathEdited &&
+        (!xml.includes('<m:mathPr') || !xml.includes('<m:mathFont') || hasLegacyTimesMathFont)) ||
       (documentHasMath && hasLegacyTimesMathFont)
     ) {
       xml = applyMathPr(xml)
@@ -2182,7 +2192,10 @@ export async function saveDocx(
     if (file) {
       contentTypesXml = await file.async('string')
       const addOverride = (partName: string, contentType: string) => {
-        const partRe = new RegExp(`\\bPartName=["']${partName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']`, 'i')
+        const partRe = new RegExp(
+          `\\bPartName=["']${partName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']`,
+          'i',
+        )
         if (!partRe.test(contentTypesXml!)) {
           contentTypesXml = contentTypesXml!.replace(
             '</Types>',
@@ -2191,7 +2204,10 @@ export async function saveDocx(
         }
       }
       for (const ext of usedExtensions) {
-        const extRe = new RegExp(`\\bExtension=["']${ext.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']`, 'i')
+        const extRe = new RegExp(
+          `\\bExtension=["']${ext.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']`,
+          'i',
+        )
         if (!extRe.test(contentTypesXml)) {
           const mime = ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : 'image/jpeg'
           contentTypesXml = contentTypesXml.replace(
@@ -2202,7 +2218,10 @@ export async function saveDocx(
       }
       for (const override of hfOverrides) {
         const partName = /PartName=["']([^"']+)["']/.exec(override)?.[1] ?? ''
-        const partRe = new RegExp(`\\bPartName=["']${partName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']`, 'i')
+        const partRe = new RegExp(
+          `\\bPartName=["']${partName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']`,
+          'i',
+        )
         if (!partRe.test(contentTypesXml)) {
           contentTypesXml = contentTypesXml.replace('</Types>', () => `${override}</Types>`)
         }
@@ -3615,7 +3634,7 @@ function maxBookmarkId(documentXml: string): number {
 /**
  * Seed for the docPr sequence counter, which new pictures pre-increment to mint
  * `DOCPR_ID_BASE + ++docPrSeq`. The media count says nothing about the ids the
- * original producer used: seeded from it alone, a document with no GenOffice
+ * original producer used: seeded from it alone, a document with no DTOffice
  * media always started at the base, so a save that inserted one picture next to
  * an existing <wp:docPr id="9002"> emitted a second id 9002, and Word flags the
  * duplicate drawing id for repair. Start above both floors instead.

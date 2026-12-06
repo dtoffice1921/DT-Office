@@ -9,7 +9,7 @@ import {
   resolvePrinterSelection,
   type PrintDuplex,
   type PrinterNoticeKind,
-} from '@genoffice/electron-utils/print-selection'
+} from '@dtoffice/electron-utils/print-selection'
 
 import type { PrinterCapabilities, PrinterInfo } from '../shared/desktop-api'
 import type { PageSetupJournalState } from './edit-journal'

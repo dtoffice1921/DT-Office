@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -72,7 +80,9 @@ describe('secret-store', () => {
         gemini: { apiKey: 'gem-key', model: 'gemini-3.5-flash-lite' },
         openai: { apiKey: '', model: 'gpt-5' },
       },
-      customEndpoints: [{ id: 'c1', name: 'C1', baseUrl: 'https://x.test', apiKey: 'cust-key', model: 'm' }],
+      customEndpoints: [
+        { id: 'c1', name: 'C1', baseUrl: 'https://x.test', apiKey: 'cust-key', model: 'm' },
+      ],
       media: {
         imageProvider: 'gemini',
         analysisProvider: 'gemini',
@@ -98,7 +108,7 @@ describe('secret-store', () => {
 
   it('migrates plaintext keys from ai-settings, app-settings, legacy config, and .env and removes plaintext', () => {
     const base = mkdtempSync(join(tmpdir(), 'secret-migrate-'))
-    const appDir = join(base, 'DT Office')
+    const appDir = join(base, 'DTOffice')
     mkdirSync(appDir, { recursive: true })
     const aiSettingsPath = join(appDir, 'ai-settings.json')
     const appSettingsPath = join(appDir, 'app-settings.json')
@@ -108,11 +118,16 @@ describe('secret-store', () => {
 
     writeFileSync(
       aiSettingsPath,
-      JSON.stringify({ provider: 'openai', providers: { openai: { apiKey: 'sk-openai-123', model: 'gpt-5' } } }),
+      JSON.stringify({
+        provider: 'openai',
+        providers: { openai: { apiKey: 'sk-openai-123', model: 'gpt-5' } },
+      }),
     )
     writeFileSync(
       appSettingsPath,
-      JSON.stringify({ fileSearch: { rerank: true, endpoint: 'openrouter', keys: { openrouter: 'or-key-123' } } }),
+      JSON.stringify({
+        fileSearch: { rerank: true, endpoint: 'openrouter', keys: { openrouter: 'or-key-123' } },
+      }),
     )
     writeFileSync(legacyConfigPath, JSON.stringify({ api_key: 'legacy-gem-key' }))
     writeFileSync(envPath, 'GEMINI_API_KEY=env-gem-key\nGEMINI_MODEL=gemini-3.5-flash\n')
@@ -185,7 +200,10 @@ describe('secret-store', () => {
     const aiSettingsPath = join(base, 'ai-settings.json')
     const legacyConfigPath = join(base, '.pdf2word_config.json')
     const envPath = join(base, '.env')
-    writeFileSync(aiSettingsPath, JSON.stringify({ provider: 'gemini', providers: { gemini: { apiKey: 'keep-ai' } } }))
+    writeFileSync(
+      aiSettingsPath,
+      JSON.stringify({ provider: 'gemini', providers: { gemini: { apiKey: 'keep-ai' } } }),
+    )
     writeFileSync(legacyConfigPath, JSON.stringify({ api_key: 'keep-legacy' }))
     writeFileSync(envPath, 'GEMINI_API_KEY=keep-env\n')
 
@@ -223,7 +241,9 @@ describe('secret-store', () => {
       isEncryptionAvailable: () => true,
       encryptString: (plain) => Buffer.from(plain, 'utf8'),
       decryptString: () => {
-        throw new Error('Error while decrypting the ciphertext provided to safeStorage.decryptString')
+        throw new Error(
+          'Error while decrypting the ciphertext provided to safeStorage.decryptString',
+        )
       },
     }
     const encryptedByOldSign = `${ENCRYPTED_SECRET_PREFIX}${Buffer.from('old-key').toString('base64')}`
@@ -439,9 +459,14 @@ describe('secret-store', () => {
       provider: 'gemini',
       providers: {
         gemini: { apiKey: oldKeyBlob, model: 'gemini-3.5-flash' },
-        openai: { apiKey: `${ENCRYPTED_SECRET_PREFIX}${Buffer.from('NEW:ok-openai').toString('base64')}`, model: 'gpt-5' },
+        openai: {
+          apiKey: `${ENCRYPTED_SECRET_PREFIX}${Buffer.from('NEW:ok-openai').toString('base64')}`,
+          model: 'gpt-5',
+        },
       },
-      customEndpoints: [{ id: 'ep-1', name: 'Local', baseUrl: 'https://x.test', apiKey: oldCustomBlob, model: 'm' }],
+      customEndpoints: [
+        { id: 'ep-1', name: 'Local', baseUrl: 'https://x.test', apiKey: oldCustomBlob, model: 'm' },
+      ],
       media: {
         imageProvider: 'gemini',
         providers: { gemini: { apiKey: oldMediaBlob, imageModel: 'imagen-3', analysisModel: '' } },
@@ -492,7 +517,10 @@ describe('secret-store', () => {
     expect(keyReport.next.openrouter).toBe('')
     expect(keyReport.next.openai).toBe('sk-fs')
 
-    const savedKeys = prepareKeyRecordForSave({ openrouter: '', openai: 'sk-fs', tavily: 'tv-new' }, onDiskKeys)
+    const savedKeys = prepareKeyRecordForSave(
+      { openrouter: '', openai: 'sk-fs', tavily: 'tv-new' },
+      onDiskKeys,
+    )
     expect(savedKeys.openrouter).toBe(oldKeyBlob)
     expect(decryptSecret(savedKeys.openai)).toBe('sk-fs')
     expect(decryptSecret(savedKeys.tavily)).toBe('tv-new')
@@ -560,7 +588,8 @@ describe('secret-store', () => {
         },
       })
       expect(replaced.ok).toBe(true)
-      const encryptedAfter = JSON.parse(readFileSync(filePath, 'utf8')).providers.gemini.apiKey as string
+      const encryptedAfter = JSON.parse(readFileSync(filePath, 'utf8')).providers.gemini
+        .apiKey as string
       expect(encryptedAfter.startsWith(ENCRYPTED_SECRET_PREFIX)).toBe(true)
       expect(encryptedAfter).not.toBe(unreadableBlob)
       expect(decryptSecret(encryptedAfter)).toBe('AIza-new-key')

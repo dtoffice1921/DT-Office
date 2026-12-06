@@ -10,8 +10,8 @@ import {
   type Block,
   type SourceInfo,
   type TocEntry,
-} from '@genoffice/docx-engine'
-import { Dropdown } from '@genoffice/ui'
+} from '@dtoffice/docx-engine'
+import { Dropdown } from '@dtoffice/ui'
 import { PromptModal } from './PromptModal'
 import { collectHeadings } from '../editor/headings'
 import { t, useI18n, type StringKey } from '../i18n/locale'
@@ -605,7 +605,9 @@ export function ReferencesTab({
             className={`rb-big${tocNeedsUpdate ? ' active' : ''}`}
             disabled={!hasDoc}
             data-tip={t('ribbonTocUpdateTip')}
-            onClick={() => (onUpdateToc ? onUpdateToc() : updateTocField(editor, blocks, headingPages))}
+            onClick={() =>
+              onUpdateToc ? onUpdateToc() : updateTocField(editor, blocks, headingPages)
+            }
           >
             <span className="rb-big-icon">
               <IconRefresh size={BIG} />

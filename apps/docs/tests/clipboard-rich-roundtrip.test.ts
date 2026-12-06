@@ -3,7 +3,7 @@ import JSZip from 'jszip'
 import { Editor } from '@tiptap/core'
 import { DOMParser as PmDOMParser, Slice } from '@tiptap/pm/model'
 import { TextSelection } from '@tiptap/pm/state'
-import { buildBlankDocx, parseDocx, saveDocx } from '@genoffice/docx-engine'
+import { buildBlankDocx, parseDocx, saveDocx } from '@dtoffice/docx-engine'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import {
   adaptPastedSliceForTarget,
@@ -263,9 +263,9 @@ describe('copy/paste lossless round-trip for images, embedded content, and table
     expect(savePlan.saveBlocks.some((b) => b.kind === 'image')).toBe(true)
     expect(savePlan.saveBlocks.some((b) => b.kind === 'chart')).toBe(true)
     expect(savePlan.saveBlocks.some((b) => b.kind === 'xml' && b.xml.includes('<w:tbl'))).toBe(true)
-    expect(savePlan.saveBlocks.some((b) => b.kind === 'xml' && b.xml.includes('<m:oMathPara'))).toBe(
-      true,
-    )
+    expect(
+      savePlan.saveBlocks.some((b) => b.kind === 'xml' && b.xml.includes('<m:oMathPara')),
+    ).toBe(true)
 
     source.destroy()
   })

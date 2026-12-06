@@ -7,7 +7,7 @@ import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } fr
 
 // the preload exposes window.__genofficeDebug only under this env var; the
 // spec reads cell data and cell geometry through Univer's Facade
-process.env.GENOFFICE_DEBUG_HOOKS = '1'
+process.env.DTOFFICE_DEBUG_HOOKS = '1'
 
 /**
  * Home › Superscript / Subscript (issue #2212). Two halves:

@@ -47,7 +47,7 @@ test.describe('sheets: opening a .tsv', () => {
       onboardingSeen: true,
       videoDir: 'sheets-open-tsv',
       openFile: source,
-      env: { GENOFFICE_DEBUG_HOOKS: '1' },
+      env: { DTOFFICE_DEBUG_HOOKS: '1' },
     })
     try {
       const sheets = await waitForPageWithUrl(launched.app, '://sheets/')

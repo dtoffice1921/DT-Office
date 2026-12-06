@@ -1,4 +1,4 @@
-import type { ParsedDoc, TableModel } from '@genoffice/docx-engine'
+import type { ParsedDoc, TableModel } from '@dtoffice/docx-engine'
 import { BUNDLED_FONTS, cssFontFamily, isBundledFont } from './line-metrics'
 
 const GENERIC = new Set(['serif', 'sans-serif', 'monospace'])
@@ -66,11 +66,13 @@ export function collectUsedDocFonts(parsed: ParsedDoc): string[] {
     }
   }
   const addHfParas = (
-    paras?: readonly {
-      styleId?: string
-      emptyRunFont?: string
-      runs?: readonly { font?: string; fontAscii?: string }[]
-    }[] | null,
+    paras?:
+      | readonly {
+          styleId?: string
+          emptyRunFont?: string
+          runs?: readonly { font?: string; fontAscii?: string }[]
+        }[]
+      | null,
   ) => {
     if (!paras) return
     for (const p of paras) {

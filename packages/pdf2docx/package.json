@@ -1,5 +1,5 @@
 {
-  "name": "@genoffice/pdf2docx",
+  "name": "@dtoffice/pdf2docx",
   "version": "0.1.0",
   "license": "Apache-2.0",
   "private": true,
@@ -15,8 +15,8 @@
   },
   "dependencies": {
     "@embedpdf/pdfium": "^2.15.1",
-    "@genoffice/docx-engine": "*",
-    "@genoffice/pptx-engine": "*",
+    "@dtoffice/docx-engine": "*",
+    "@dtoffice/pptx-engine": "*",
     "bidi-js": "^1.0.3",
     "jszip": "^3.10.1"
   },

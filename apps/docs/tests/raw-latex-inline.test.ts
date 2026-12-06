@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { latexToOmml } from '@genoffice/docx-engine'
+import { latexToOmml } from '@dtoffice/docx-engine'
 import {
   rawLatexToInlineMathNode,
   sanitizeLatexForDisplay,
@@ -15,9 +15,7 @@ describe('raw LaTeX inline display and PUA/box sanitization', () => {
   })
 
   it('splits bare \\displaystyle expressions and keeps trailing period outside math', () => {
-    const pieces = splitRawLatexRuns(
-      '\\displaystyle n_{H_{2}} = \\frac{4}{2} = 2□mol.',
-    )
+    const pieces = splitRawLatexRuns('\\displaystyle n_{H_{2}} = \\frac{4}{2} = 2□mol.')
     expect(pieces).toEqual([
       {
         type: 'math',

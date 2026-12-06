@@ -4,7 +4,7 @@
  * Every change journals (file visuals as drawing edits, session visuals in
  * place) and lands on the Univer undo stack as one step.
  */
-import { ADDABLE_SHAPE_TYPES } from '@genoffice/xlsx-gateway/shared/shape-types'
+import { ADDABLE_SHAPE_TYPES } from '@dtoffice/xlsx-gateway/shared/shape-types'
 import { BehaviorSubject } from 'rxjs'
 import type { WorkbookVisualObject } from '../shared/desktop-api'
 import {
@@ -75,7 +75,7 @@ export interface VisualFrameInfo {
   readonly height: number
 }
 
-const VISUAL_CLIPBOARD_STORAGE_KEY = 'genoffice:sheets:visual-clipboard'
+const VISUAL_CLIPBOARD_STORAGE_KEY = 'dtoffice:sheets:visual-clipboard'
 let clipboard: WorkbookVisualObject | null = null
 
 function readStoredVisualClipboard(): WorkbookVisualObject | null {

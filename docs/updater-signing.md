@@ -1,6 +1,6 @@
 # Signing Auto-Updates (Ed25519 Detached Signatures & Platform Code Signing)
 
-DT Office verifies downloaded update artifacts on both **macOS (`.zip` fallback)** and **Windows (NSIS `.exe`)** using **detached Ed25519 signatures (`.sig`)** checked against the hardcoded SPKI public key list **`UPDATE_PUBLIC_KEYS`** in [`apps/shell/src/shared/update-signing.ts`](../apps/shell/src/shared/update-signing.ts) (re-exported by [`apps/shell/src/main/mac-zip-updater.ts`](../apps/shell/src/main/mac-zip-updater.ts)).
+DTOffice verifies downloaded update artifacts on both **macOS (`.zip` fallback)** and **Windows (NSIS `.exe`)** using **detached Ed25519 signatures (`.sig`)** checked against the hardcoded SPKI public key list **`UPDATE_PUBLIC_KEYS`** in [`apps/shell/src/shared/update-signing.ts`](../apps/shell/src/shared/update-signing.ts) (re-exported by [`apps/shell/src/main/mac-zip-updater.ts`](../apps/shell/src/main/mac-zip-updater.ts)).
 
 Until a valid public key is embedded in `UPDATE_PUBLIC_KEYS`, update verification fails closed and refuses installation.
 
@@ -28,11 +28,11 @@ Export either `UPDATE_SIGNING_KEY_PATH` (file path) or `UPDATE_SIGNING_KEY` (PEM
 
 ```bash
 export UPDATE_SIGNING_KEY_PATH=~/.secrets/dt-office-update-ed25519.pem
-npm run release -w @genoffice/shell        # macOS
-npm run release:win -w @genoffice/shell    # Windows
+npm run release -w @dtoffice/shell        # macOS
+npm run release:win -w @dtoffice/shell    # Windows
 ```
 
-`run-release-builder.mjs` + `release-signing-guard.mjs` block publishing `--mac` or `--win` releases when `UPDATE_SIGNING_KEY_PATH`/`UPDATE_SIGNING_KEY` is missing, when `UPDATE_PUBLIC_KEYS` is empty, or when the private signing key's derived public key does not match `UPDATE_PUBLIC_KEYS`. Release builds also set `GENOFFICE_REQUIRE_NATIVE=1` so a missing `cargo` / Rust `xlsx-sidecar` binary fails the release rather than silently shipping without it.
+`run-release-builder.mjs` + `release-signing-guard.mjs` block publishing `--mac` or `--win` releases when `UPDATE_SIGNING_KEY_PATH`/`UPDATE_SIGNING_KEY` is missing, when `UPDATE_PUBLIC_KEYS` is empty, or when the private signing key's derived public key does not match `UPDATE_PUBLIC_KEYS`. Release builds also set `DTOFFICE_REQUIRE_NATIVE=1` so a missing `cargo` / Rust `xlsx-sidecar` binary fails the release rather than silently shipping without it.
 
 In `afterAllArtifactBuild` ([`apps/shell/build/notarize-dmg.js`](../apps/shell/build/notarize-dmg.js)), after packaging and any platform code-signing completes, every `.zip` and `.exe` artifact is signed with `scripts/sign-update.mjs` (`--version`, `--platform`) and immediately re-verified using the app's own `verifySignedUpdateArtifact` + exact filename check before `electron-builder` uploads both `<artifact>` and `<artifact>.sig` to GitHub Releases.
 
@@ -45,7 +45,7 @@ Each `.sig` file is UTF-8 JSON (max `4 KiB`) containing:
   "v": 1,
   "platform": "win32",
   "version": "1.0.8",
-  "file": "DT Office Setup 1.0.8.exe",
+  "file": "DTOffice Setup 1.0.8.exe",
   "size": 123456789,
   "sha512": "<base64 SHA-512>",
   "signature": "<base64 Ed25519>"
@@ -64,7 +64,7 @@ The verifier validates strict schema/types (rejecting unknown `v`, missing or ex
 
 ```bash
 node scripts/sign-update.mjs \
-  --file "apps/shell/release/DT Office Setup 1.0.8.exe" \
+  --file "apps/shell/release/DTOffice Setup 1.0.8.exe" \
   --version 1.0.8 \
   --platform win32 \
   --key ~/.secrets/dt-office-update-ed25519.pem
@@ -116,14 +116,17 @@ Because `UPDATE_PUBLIC_KEYS` embeds multiple trusted SPKI PEM keys (recommended 
 ## 6. Migration Path: Apple Developer ID & Chứng chỉ Code Signing Windows
 
 ### macOS: Apple Developer ID + Notarization
+
 1. Configure a Developer ID Application certificate (`CSC_LINK` / `CSC_KEY_PASSWORD` or local keychain).
 2. Provide `APPLE_KEYCHAIN_PROFILE` or (`APPLE_ID` + `APPLE_APP_SPECIFIC_PASSWORD` + `APPLE_TEAM_ID`) so `notarize-dmg.js` notarizes and staples `.app` / `.dmg`.
 3. Keep the Team ID consistent so Squirrel.Mac validates updates natively, then phase out the fallback bypass once all users are on Developer ID builds.
 
 ### Chứng chỉ code signing Windows: lộ trình
+
 Hiện tại bản Windows chưa dùng `scripts/win-sign.cjs` và **không** cấu hình `publisherName` trong `electron-builder.cjs`. Lộ trình khi có chứng chỉ code signing thật:
+
 1. Mua chứng chỉ Authenticode OV/EV hoặc thiết lập **Microsoft Trusted Signing** (`azureSignOptions`) / DigiCert KeyLocker (`CSC_LINK` hoặc `signtoolOptions`).
-2. Ký **toàn bộ** PE binaries trước/trong đóng gói: cả helper binaries trong `extraResources` (`xlsx-sidecar.exe`, `win-ocr.exe` — Smart App Control / WDAC có thể chặn tiến trình con chưa ký) lẫn `DT Office.exe`, NSIS uninstaller và bộ cài NSIS Setup `.exe`.
+2. Ký **toàn bộ** PE binaries trước/trong đóng gói: cả helper binaries trong `extraResources` (`xlsx-sidecar.exe`, `win-ocr.exe` — Smart App Control / WDAC có thể chặn tiến trình con chưa ký) lẫn `DTOffice.exe`, NSIS uninstaller và bộ cài NSIS Setup `.exe`.
 3. **Chỉ sau khi có chứng chỉ Authenticode thật**, cấu hình `win.publisherName` khớp chính xác `CN` trên chứng chỉ để `electron-builder` ghi `publisherName` vào `app-update.yml` và kích hoạt xác thực Authenticode gốc của `NsisUpdater` song song với lớp Ed25519 trong `updater.ts`.
 
 ---
@@ -139,8 +142,8 @@ To measure installer size differences locally before switching defaults:
 npm run dist:mac && npm run dist:win
 
 # Maximum archive compression + LZFSE DMG (macOS 10.11+)
-GENOFFICE_BUILD_COMPRESSION=maximum GENOFFICE_DMG_FORMAT=ULFO npm run dist:mac
-GENOFFICE_BUILD_COMPRESSION=maximum npm run dist:win
+DTOFFICE_BUILD_COMPRESSION=maximum DTOFFICE_DMG_FORMAT=ULFO npm run dist:mac
+DTOFFICE_BUILD_COMPRESSION=maximum npm run dist:win
 ```
 
 ---
@@ -154,7 +157,8 @@ npm run check:build
 ```
 
 This runs:
-1. `npm run build:all` across all 8 buildable workspaces (`docs`, `sheets`, `slides`, `pdf`, `markdown`, `html`, `@genoffice/cli`, and `shell`), failing immediately if `@genoffice/cli` pulls in `electron` (`findElectronRequires`) or any renderer bundle fails `electron-vite`.
+
+1. `npm run build:all` across all 8 buildable workspaces (`docs`, `sheets`, `slides`, `pdf`, `markdown`, `html`, `@dtoffice/cli`, and `shell`), failing immediately if `@dtoffice/cli` pulls in `electron` (`findElectronRequires`) or any renderer bundle fails `electron-vite`.
 2. `node scripts/check-renderer-bundles.mjs` scanning every `out/renderer/` bundle to ensure zero `secret-store`, `node:fs`, `node:path`, `keytar`, `enc:v1:`, or `safeStorage` leakage into browser code.
 
 You can run CLI-only build verification with `npm run check:build:cli` and isolated CLI runtime checks with `node scripts/smoke-cli-dist.mjs`.
@@ -165,8 +169,8 @@ You can run CLI-only build verification with `npm run check:build:cli` and isola
 
 ### Quy trình thử tay `safeStorage` trên macOS ký ad-hoc
 
-1. **Cài bản A:** Mở bản đóng gói `DT Office.app` (bản A, ký ad-hoc). Nếu macOS Gatekeeper chặn lần đầu, chạy chuột phải → **Open** (hoặc gỡ quarantine trên máy thử cá nhân) và khởi chạy bình thường.
-2. **Lưu khóa:** Vào **Cài đặt → Mô hình AI / Tìm kiếm tài liệu**, nhập một API key thử (ví dụ Gemini hoặc OpenRouter) và bấm **Lưu**. Xác nhận file `~/Library/Application Support/DT Office/ai-settings.json` và/hoặc `app-settings.json` có chuỗi bắt đầu bằng `enc:v1:...` (không chứa plaintext) với quyền file `0600`.
+1. **Cài bản A:** Mở bản đóng gói `DTOffice.app` (bản A, ký ad-hoc). Nếu macOS Gatekeeper chặn lần đầu, chạy chuột phải → **Open** (hoặc gỡ quarantine trên máy thử cá nhân) và khởi chạy bình thường.
+2. **Lưu khóa:** Vào **Cài đặt → Mô hình AI / Tìm kiếm tài liệu**, nhập một API key thử (ví dụ Gemini hoặc OpenRouter) và bấm **Lưu**. Xác nhận file `~/Library/Application Support/DTOffice/ai-settings.json` và/hoặc `app-settings.json` có chuỗi bắt đầu bằng `enc:v1:...` (không chứa plaintext) với quyền file `0600`.
 3. **Cập nhật lên bản B:** Thực hiện cập nhật sang bản B mới hơn (bản ad-hoc mới hoặc thay bundle `.app` ký bằng ad-hoc identity khác) rồi khởi chạy bản B.
 4. **Kiểm tra giải mã / hỏi Keychain:**
    - Quan sát xem Keychain Access có hiện hộp thoại hỏi quyền truy cập mục `DT Office Safe Storage` cho bản B hay không (tùy cấu hình ad-hoc/ACL trên macOS).
@@ -179,7 +183,7 @@ You can run CLI-only build verification with `npm run check:build:cli` and isola
 
 ### Hành vi khi giải mã thất bại
 
-- **Khi chưa đăng ký cipher (`SECRET_CIPHER_UNREGISTERED` — CLI chạy độc lập / trước `app.whenReady()`):** `tryDecryptSecret` trả `value: ''` kèm mã lỗi `SECRET_CIPHER_UNREGISTERED`. CLI in rõ thông báo: `"khóa API được mã hóa bởi DT Office; hãy đặt biến môi trường GEMINI_API_KEY hoặc chạy qua DT Office"`. Không tự ý ghi đè plaintext hay xóa chuỗi `enc:v1:...`.
+- **Khi chưa đăng ký cipher (`SECRET_CIPHER_UNREGISTERED` — CLI chạy độc lập / trước `app.whenReady()`):** `tryDecryptSecret` trả `value: ''` kèm mã lỗi `SECRET_CIPHER_UNREGISTERED`. CLI in rõ thông báo: `"khóa API được mã hóa bởi DTOffice; hãy đặt biến môi trường GEMINI_API_KEY hoặc chạy qua DTOffice"`. Không tự ý ghi đè plaintext hay xóa chuỗi `enc:v1:...`.
 - **Khi cipher không khả dụng (`SECRET_CIPHER_UNAVAILABLE`) hoặc Keychain từ chối / blob hỏng (`SECRET_DECRYPT_FAILED` / `SECRET_INVALID_RESULT`):**
   - Tiến trình main trả về khóa rỗng cho slot đó và báo slot tương ứng qua `home:unreadable-secrets` để UI hiển thị cảnh báo **"Khóa không đọc được, hãy nhập lại."**.
   - Mọi thao tác lưu cấu hình khác (`ai:set-settings` tại `docs`/`sheets`/`slides`, `home:set-file-search-settings` tại `shell`) đi qua `prepareAiSettingsForSave` / `prepareKeyRecordForSave`, bảo toàn nguyên vẹn giá trị `enc:v1:...` trên đĩa cho tới khi người dùng nhập khóa mới thay thế.

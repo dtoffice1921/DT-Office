@@ -5,8 +5,8 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defaultAiSettings, resolveCustomEndpoints } from '@genoffice/ai-provider'
-import type { AiSettings, CodexModelCatalog } from '@genoffice/ai-provider'
+import { defaultAiSettings, resolveCustomEndpoints } from '@dtoffice/ai-provider'
+import type { AiSettings, CodexModelCatalog } from '@dtoffice/ai-provider'
 import type { HomeApi } from '../src/shared/home-api'
 import { LocaleProvider } from '../src/renderer/src/locale'
 import { SettingsModal } from '../src/renderer/src/SettingsModal'
@@ -85,11 +85,12 @@ function installApi(settings: AiSettings): void {
     githubStars: async () => null,
     getAiProviders: () => [
       {
-        id: 'genspark',
-        label: 'Genspark',
+        id: 'codex',
+        label: 'Codex CLI',
         models: [],
         defaultModel: '',
-        keyPlaceholder: 'k',
+        keyPlaceholder: '',
+        needsCliPath: true,
         defaultBaseUrl: '',
       },
       {
@@ -399,8 +400,8 @@ describe('the fold', () => {
     await answer(0, ['alpha', 'beta'])
     expect(modelBox()).toBeNull()
 
-    await pickProvider('Genspark')
-    expect(modelBox()).not.toBeNull() // genspark still has no model list
+    await pickProvider('Codex CLI')
+    expect(modelBox()).not.toBeNull() // Codex has no discovered model list in this fixture
   })
 })
 
@@ -538,7 +539,7 @@ describe('request discipline', () => {
     await tick()
     expect(calls).toHaveLength(1) // out, and holding
 
-    await pickProvider('Genspark')
+    await pickProvider('Codex CLI')
     await answer(0, ['alpha', 'beta']) // the endpoint answers too late to matter
 
     await pickProvider('Custom')

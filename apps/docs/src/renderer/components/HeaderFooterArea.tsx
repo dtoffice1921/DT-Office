@@ -6,7 +6,7 @@ import {
   type HfImage,
   type HfParagraph,
   type Run,
-} from '@genoffice/docx-engine'
+} from '@dtoffice/docx-engine'
 import { useI18n } from '../i18n/locale'
 import { spellcheckEnabled } from '../spellcheck-pref'
 import {
@@ -268,7 +268,9 @@ export function HeaderFooterArea({
               <img
                 key={i}
                 src={img.dataUrl}
-                crossOrigin={img.dataUrl.startsWith('genoffice-docx-media://') ? 'anonymous' : undefined}
+                crossOrigin={
+                  img.dataUrl.startsWith('genoffice-docx-media://') ? 'anonymous' : undefined
+                }
                 alt=""
                 draggable={false}
                 style={{

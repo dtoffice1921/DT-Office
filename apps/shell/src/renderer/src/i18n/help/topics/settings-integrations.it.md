@@ -23,7 +23,7 @@ Chiaro / Scuro / Segui il sistema. L'opzione Segui il sistema segue l'aspetto de
 - **Posizione della barra laterale IA** (sinistra o destra), **Dimensione del testo del pannello IA** e **Controllo ortografico nella chat IA**.
 - **Apri il pannello IA nei nuovi documenti** — disattivato, un nuovo documento si apre con il pannello richiuso, a un clic di distanza.
 - **Salva automaticamente tutti i documenti** attiva il salvataggio automatico per impostazione predefinita in ogni editor; puoi comunque disattivarlo per una singola finestra.
-- **Posizione di salvataggio** con il pulsante **Cambia** e **App predefinita per i documenti Office** per far gestire a DT Office .docx / .xlsx / .pptx.
+- **Posizione di salvataggio** con il pulsante **Cambia** e **App predefinita per i documenti Office** per far gestire a DTOffice .docx / .xlsx / .pptx.
 
 ## Media e ricerca IA
 
@@ -39,22 +39,20 @@ Non sono interruttori: ogni capacità sceglie il fornitore che la serve e la chi
 
 ## Associazioni come app predefinita
 
-Le impostazioni possono registrare DT Office come gestore dei file .docx / .xlsx / .pptx / .pdf e simili (registrazione dell'app predefinita a livello di sistema; conferma quando richiesto).
+Le impostazioni possono registrare DTOffice come gestore dei file .docx / .xlsx / .pptx / .pdf e simili (registrazione dell'app predefinita a livello di sistema; conferma quando richiesto).
 
 ## Note sul software di terze parti e aggiornamenti
 
 - Aiuto ▸ Note sul software di terze parti: l'elenco completo delle licenze open source incluso nell'app.
 - Aiuto ▸ Controlla aggiornamenti…: avvia un controllo manuale; se c'è una versione più recente ti propone di installarla.
 
-## Accesso a Gemini
+## Codex CLI
 
-- Il punto d'ingresso per l'accesso (nelle impostazioni o nell'elenco dei progetti cloud) usa un flusso con **codice dispositivo**: DT Office mostra un codice e apre la pagina di accesso nel browser; una volta completato, l'operazione prosegue automaticamente.
-- L'accesso serve soltanto per: l'elenco dei progetti cloud e i modelli ospitati da Gemini. Senza di esso ogni funzione locale e i modelli personalizzati continuano a funzionare.
-- La disconnessione si fa con un clic nelle impostazioni.
+- **Codex CLI**: I nuovi profili usano la sessione Codex CLI corrente. Installa Codex CLI, esegui `codex login` e scegli il modello nelle impostazioni.
 
 ## Integrazione MCP (per utenti avanzati / client IA)
 
-**Integrazioni** è il riquadro che collega DT Office a un agente di programmazione, e ha un articolo tutto suo: Collegare un agente di programmazione. In breve — scegli una strada (la riga di comando, oppure MCP), segui quella sezione, poi apri una nuova conversazione e fai la domanda.
+**Integrazioni** è il riquadro che collega DTOffice a un agente di programmazione, e ha un articolo tutto suo: Collegare un agente di programmazione. In breve — scegli una strada (la riga di comando, oppure MCP), segui quella sezione, poi apri una nuova conversazione e fai la domanda.
 
 ![Impostazioni ▸ Integrazioni: i tre passaggi, poi le righe delle skill e le opzioni MCP](img/settings-integrations.png)
 
@@ -62,8 +60,8 @@ Sotto **Server HTTP locale** l'app può anche eseguire il server per conto propr
 
 ## Riepilogo rapido dei comandi
 
-| Comando            | Cosa fa                      |
-| ------------------ | ---------------------------- |
-| `genoffice <file>` | apre un file                 |
-| `genoffice mcp`    | avvia il server MCP locale   |
-| `genoffice --help` | tutti i comandi e le opzioni |
+| Comando           | Cosa fa                      |
+| ----------------- | ---------------------------- |
+| `dtoffice <file>` | apre un file                 |
+| `dtoffice mcp`    | avvia il server MCP locale   |
+| `dtoffice --help` | tutti i comandi e le opzioni |

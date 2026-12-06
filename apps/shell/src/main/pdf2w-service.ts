@@ -9,8 +9,8 @@ import {
 import { basename, join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { BrowserWindow, app, clipboard, dialog, ipcMain } from 'electron'
-import { atomicWriteFile } from '@genoffice/electron-utils'
-import { DEFAULT_GEMINI_MODEL, decryptSecret, getGeminiApiKey } from '@genoffice/ai-provider'
+import { atomicWriteFile } from '@dtoffice/electron-utils'
+import { DEFAULT_GEMINI_MODEL, decryptSecret, getGeminiApiKey } from '@dtoffice/ai-provider'
 import { convertPdfFileToDocxLocal, ensurePdfium } from './pdf2docx-local'
 import { chainPdfium } from '../../../pdf/src/main/wasm-path'
 import {
@@ -277,8 +277,14 @@ export async function listChatSessions(limit = 30): Promise<Pdf2wChatSession[]> 
 
   try {
     const [indexExists, sessionsExists] = await Promise.all([
-      fsPromises.stat(codexIndex).then(() => true).catch(() => false),
-      fsPromises.stat(codexSessionsDir).then(() => true).catch(() => false),
+      fsPromises
+        .stat(codexIndex)
+        .then(() => true)
+        .catch(() => false),
+      fsPromises
+        .stat(codexSessionsDir)
+        .then(() => true)
+        .catch(() => false),
     ])
 
     if (indexExists && sessionsExists) {
@@ -455,7 +461,10 @@ export async function extractSessionToMarkdown(session: Pdf2wChatSession): Promi
   return mdLines.join('\n').trim()
 }
 
-export async function listRecentPdfs(extraDirs: string[] = [], limit = 20): Promise<Pdf2wRecentPdf[]> {
+export async function listRecentPdfs(
+  extraDirs: string[] = [],
+  limit = 20,
+): Promise<Pdf2wRecentPdf[]> {
   const home = homedir()
   const searchDirs = [
     ...extraDirs,
@@ -494,7 +503,9 @@ export async function listRecentPdfs(extraDirs: string[] = [], limit = 20): Prom
           }
         } else if (entry.isDirectory() && !entry.name.startsWith('.')) {
           try {
-            const subEntries = await fsPromises.readdir(full, { withFileTypes: true }).catch(() => [])
+            const subEntries = await fsPromises
+              .readdir(full, { withFileTypes: true })
+              .catch(() => [])
             for (const sub of subEntries) {
               if (sub.isFile() && sub.name.toLowerCase().endsWith('.pdf')) {
                 const subFull = join(full, sub.name)
@@ -679,9 +690,7 @@ async function callGeminiVisionForPage(
   const b64Image = Buffer.from(pngBytes).toString('base64')
   const isRetiredModel = (m?: string) =>
     !m || m.includes('1.5') || m.includes('2.0') || m.includes('2.5')
-  const validPreferred = isRetiredModel(preferredModel)
-    ? 'gemini-3.5-flash-lite'
-    : preferredModel!
+  const validPreferred = isRetiredModel(preferredModel) ? 'gemini-3.5-flash-lite' : preferredModel!
 
   const candidateModels = Array.from(
     new Set(
@@ -962,85 +971,80 @@ export async function analyzePdfForExam(
           pagePngBytes = renderedPage.pngBytes
         }
 
-          if (!pageRgba || !pagePngBytes) continue
-          if (signal?.aborted) {
-            return { ok: false as const, cancelled: true, error: PDF2W_ABORT_MESSAGE }
-          }
+        if (!pageRgba || !pagePngBytes) continue
+        if (signal?.aborted) {
+          return { ok: false as const, cancelled: true, error: PDF2W_ABORT_MESSAGE }
+        }
 
-          onProgress({
-            pageIndex: idx + 1,
-            totalPages,
-            message: `Đang phân tích AI trang ${idx + 1}/${totalPages} (300 DPI — Google Gemini)...`,
-          })
+        onProgress({
+          pageIndex: idx + 1,
+          totalPages,
+          message: `Đang phân tích AI trang ${idx + 1}/${totalPages} (300 DPI — Google Gemini)...`,
+        })
 
-          const { page: extractedPage, modelUsed } = await callGeminiVisionForPage(
-            pagePngBytes,
-            apiKey,
-            preferredModel,
-            signal,
-          )
-          // Release full-page PNG buffer immediately after Gemini Vision call completes
-          pagePngBytes = null
-          usedModelName = modelUsed
+        const { page: extractedPage, modelUsed } = await callGeminiVisionForPage(
+          pagePngBytes,
+          apiKey,
+          preferredModel,
+          signal,
+        )
+        // Release full-page PNG buffer immediately after Gemini Vision call completes
+        pagePngBytes = null
+        usedModelName = modelUsed
 
-          if (signal?.aborted) {
-            return { ok: false as const, cancelled: true, error: PDF2W_ABORT_MESSAGE }
-          }
+        if (signal?.aborted) {
+          return { ok: false as const, cancelled: true, error: PDF2W_ABORT_MESSAGE }
+        }
 
-          const needsDiagramCrop = extractedPage.questions.some(
-            (q) => q.has_image && Array.isArray(q.image_bbox) && q.image_bbox.length === 4,
-          )
-          if (!needsDiagramCrop) {
-            // No diagrams to crop on this page — release RGBA buffer immediately
-            pageRgba = null
-          } else {
-            // Crop diagrams if any question has has_image + image_bbox
-            for (const q of extractedPage.questions) {
-              if (q.has_image && Array.isArray(q.image_bbox) && q.image_bbox.length === 4) {
-                const cropped = cropDiagramFromPageRgba(
-                  pageRgba,
-                  pageWidth,
-                  pageHeight,
-                  q.image_bbox,
-                )
-                if (cropped) {
-                  q.cropped_image_base64 = Buffer.from(cropped.pngBytes).toString('base64')
-                  q.cropped_image_width = cropped.width
-                  q.cropped_image_height = cropped.height
-                }
+        const needsDiagramCrop = extractedPage.questions.some(
+          (q) => q.has_image && Array.isArray(q.image_bbox) && q.image_bbox.length === 4,
+        )
+        if (!needsDiagramCrop) {
+          // No diagrams to crop on this page — release RGBA buffer immediately
+          pageRgba = null
+        } else {
+          // Crop diagrams if any question has has_image + image_bbox
+          for (const q of extractedPage.questions) {
+            if (q.has_image && Array.isArray(q.image_bbox) && q.image_bbox.length === 4) {
+              const cropped = cropDiagramFromPageRgba(pageRgba, pageWidth, pageHeight, q.image_bbox)
+              if (cropped) {
+                q.cropped_image_base64 = Buffer.from(cropped.pngBytes).toString('base64')
+                q.cropped_image_width = cropped.width
+                q.cropped_image_height = cropped.height
               }
             }
-            // Release RGBA buffer immediately after finishing diagram crops for this page
-            pageRgba = null
           }
-
-          pagesData.push(extractedPage)
-        } finally {
-          // block-scoped loop buffers are eligible for GC on scope exit
+          // Release RGBA buffer immediately after finishing diagram crops for this page
+          pageRgba = null
         }
-      }
 
-      if (pagesData.length === 0) {
-        return { ok: false as const, error: 'Tệp PDF không có trang nào hoặc không thể đọc được.' }
+        pagesData.push(extractedPage)
+      } finally {
+        // block-scoped loop buffers are eligible for GC on scope exit
       }
+    }
 
-      // If document is not an exam with multiple-choice questions (0 questions recognized),
-      // seamlessly fallback to local OCR conversion to recover full text and layout.
-      const hasQuestions = pagesData.some((p) => p.questions && p.questions.length > 0)
-      if (!hasQuestions) {
-        onProgress({
-          pageIndex: 1,
-          totalPages,
-          message: 'Tài liệu không phải đề thi trắc nghiệm. Đang chuyển đổi bằng bộ Cục bộ & OCR...',
-        })
-        return await convertPdfLocally(pdfPath, onProgress, signal)
-      }
+    if (pagesData.length === 0) {
+      return { ok: false as const, error: 'Tệp PDF không có trang nào hoặc không thể đọc được.' }
+    }
 
-      return {
-        ok: true as const,
-        pages: pagesData,
-        modelUsed: usedModelName,
-      }
+    // If document is not an exam with multiple-choice questions (0 questions recognized),
+    // seamlessly fallback to local OCR conversion to recover full text and layout.
+    const hasQuestions = pagesData.some((p) => p.questions && p.questions.length > 0)
+    if (!hasQuestions) {
+      onProgress({
+        pageIndex: 1,
+        totalPages,
+        message: 'Tài liệu không phải đề thi trắc nghiệm. Đang chuyển đổi bằng bộ Cục bộ & OCR...',
+      })
+      return await convertPdfLocally(pdfPath, onProgress, signal)
+    }
+
+    return {
+      ok: true as const,
+      pages: pagesData,
+      modelUsed: usedModelName,
+    }
   } catch (err) {
     if (isAbortError(err, signal)) {
       return { ok: false, cancelled: true, error: PDF2W_ABORT_MESSAGE }
@@ -1153,7 +1157,10 @@ export function registerPdf2wIpc(deps: {
 
   ipcMain.handle(
     HOME_CHANNELS.pdf2wGetChatMarkdown,
-    async (_event, session: unknown): Promise<{ ok: boolean; markdown?: string; error?: string }> => {
+    async (
+      _event,
+      session: unknown,
+    ): Promise<{ ok: boolean; markdown?: string; error?: string }> => {
       try {
         if (!session || typeof session !== 'object') {
           return { ok: false, error: 'Phiên trò chuyện không hợp lệ.' }
@@ -1318,10 +1325,7 @@ export function registerPdf2wIpc(deps: {
 
   ipcMain.handle(
     HOME_CHANNELS.pdf2wSaveDocx,
-    async (
-      _event,
-      raw: unknown,
-    ): Promise<{ ok: boolean; path?: string; error?: string }> => {
+    async (_event, raw: unknown): Promise<{ ok: boolean; path?: string; error?: string }> => {
       try {
         const input = (raw ?? {}) as {
           bytes?: Uint8Array

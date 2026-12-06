@@ -4,7 +4,7 @@ import { rename, rm } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 
 import JSZip from 'jszip'
-import { assertZipInflatesWithinLimits } from '@genoffice/zip-gate'
+import { assertZipInflatesWithinLimits } from '@dtoffice/zip-gate'
 
 import type {
   CellState,
@@ -1942,8 +1942,7 @@ export async function planCellEditsToXlsx(
   const hasDtFormula =
     edits.some(
       (edit) =>
-        typeof edit.cell.formula === 'string' &&
-        /^\s*=?\s*dt(?=$|[\s(])/i.test(edit.cell.formula),
+        typeof edit.cell.formula === 'string' && /^\s*=?\s*dt(?=$|[\s(])/i.test(edit.cell.formula),
     ) ||
     [...worksheetXmls.values()].some((xml) =>
       /<f(?:\s[^>]*)?>\s*(?:_xlfn\.)?DT(?=$|[\s(<])/i.test(xml),
@@ -3476,13 +3475,13 @@ function escapeXmlAttrValue(input: string): string {
 }
 
 function rewriteRelationshipTargetAttr(tag: string, newTarget: string): string {
-  return tag.replace(
-    /\bTarget=(["'])([^"']*)\1/,
-    () => `Target="${escapeXmlAttrValue(newTarget)}"`,
-  )
+  return tag.replace(/\bTarget=(["'])([^"']*)\1/, () => `Target="${escapeXmlAttrValue(newTarget)}"`)
 }
 
-async function readContentTypeOverride(pkg: PackageEditor, partPath: string): Promise<string | null> {
+async function readContentTypeOverride(
+  pkg: PackageEditor,
+  partPath: string,
+): Promise<string | null> {
   const xml = await pkg.readText('[Content_Types].xml')
   const partName = `/${partPath}`
   for (const match of xml.matchAll(/<Override\b([^>]*?)\/?>/g)) {
@@ -3535,10 +3534,7 @@ async function cloneChartAndXmlChildren(
         continue
       }
       if (!/\.xml$/i.test(resolvedChild) || !(await pkg.has(resolvedChild))) unsupported()
-      const childPrefix = numberedPartPrefix(
-        resolvedChild,
-        resolvedChild.replace(/\.xml$/i, ''),
-      )
+      const childPrefix = numberedPartPrefix(resolvedChild, resolvedChild.replace(/\.xml$/i, ''))
       const newChildPath = await allocatePartPath(pkg, childPrefix, '.xml')
       pkg.add(newChildPath, await pkg.readText(resolvedChild))
       const childCt = await readContentTypeOverride(pkg, resolvedChild)
@@ -3622,9 +3618,7 @@ async function prepareClonedSheetRelsWithParts(
   }
   let droppedPrinterSettings = false
   let result = relsXml
-  for (const match of relsXml.matchAll(
-    /<Relationship\b([^>]*?)(?:\/>|>\s*<\/Relationship>)\s*/g,
-  )) {
+  for (const match of relsXml.matchAll(/<Relationship\b([^>]*?)(?:\/>|>\s*<\/Relationship>)\s*/g)) {
     const full = match[0]
     const attrs = match[1] ?? ''
     const type = readXmlAttribute(attrs, 'Type') ?? ''

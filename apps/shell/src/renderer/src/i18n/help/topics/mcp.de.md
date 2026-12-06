@@ -1,49 +1,49 @@
 # Einen Coding-Agenten anbinden
 
-DT Office spricht das Model Context Protocol: Ein Coding-Agent kann Ihre Dokumente also über dieselben Engines lesen, schreiben und rendern wie die App. Der Agent rät nicht an einem Dateiformat — er erhält die typisierten op-Schemas aus genau den Definitionen, gegen die der Executor prüft.
+DTOffice spricht das Model Context Protocol: Ein Coding-Agent kann Ihre Dokumente also über dieselben Engines lesen, schreiben und rendern wie die App. Der Agent rät nicht an einem Dateiformat — er erhält die typisierten op-Schemas aus genau den Definitionen, gegen die der Executor prüft.
 
 ## In der App einrichten
 
 **Einstellungen ▸ Integrationen** ist der Ort dafür. Der Bereich hat zwei Hälften, und Sie können eine davon oder beide nutzen.
 
-**Der Skill.** Eine Zeile pro Coding-Agent, der auf diesem Rechner gefunden wurde — Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI, OpenCode, Windsurf —, jede mit **Installieren**, **Aktualisieren** und **Deinstallieren**, dazu **In anderen Ordner installieren …**, **Skill herunterladen (zip)** und **Pfad kopieren**. Steht Ihr Assistent nicht in der Liste, zeigen Sie DT Office auf einen Ordner, aus dem er `SKILL.md` liest, oder speichern Sie das Zip und lassen Sie den Assistenten es installieren. Skill und MCP können nebeneinander liegen: Der Assistent nimmt eines davon, und beide tun genau dieselben Dinge.
+**Der Skill.** Eine Zeile pro Coding-Agent, der auf diesem Rechner gefunden wurde — Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI, OpenCode, Windsurf —, jede mit **Installieren**, **Aktualisieren** und **Deinstallieren**, dazu **In anderen Ordner installieren …**, **Skill herunterladen (zip)** und **Pfad kopieren**. Steht Ihr Assistent nicht in der Liste, zeigen Sie DTOffice auf einen Ordner, aus dem er `SKILL.md` liest, oder speichern Sie das Zip und lassen Sie den Assistenten es installieren. Skill und MCP können nebeneinander liegen: Der Assistent nimmt eines davon, und beide tun genau dieselben Dinge.
 
-**MCP.** Zwei Wege stehen bereit: **Vom Assistenten gestartet (empfohlen)** — dort tragen Sie die angezeigte Konfiguration in Ihren Client ein, und der Assistent startet den Server selbst —, und **Lokaler HTTP-Server**, den die App für Sie betreibt. So oder so redet der Assistent am Ende mit DT Office, und Sie tippen nie einen Befehl.
+**MCP.** Zwei Wege stehen bereit: **Vom Assistenten gestartet (empfohlen)** — dort tragen Sie die angezeigte Konfiguration in Ihren Client ein, und der Assistent startet den Server selbst —, und **Lokaler HTTP-Server**, den die App für Sie betreibt. So oder so redet der Assistent am Ende mit DTOffice, und Sie tippen nie einen Befehl.
 
 **Ausprobieren** Öffnen Sie einen neuen Chat in Ihrem Assistenten und fragen Sie in normalen Worten, zum Beispiel:
 
 - “Mach aus ~/Downloads/report.md ein Word-Dokument”
 - “Erstelle eine Präsentation mit 6 Folien zu unseren Q3-Ergebnissen”
-- “Wandle budget.xlsx in PDF um und öffne es in DT Office”
+- “Wandle budget.xlsx in PDF um und öffne es in DTOffice”
 
 ## Über die Kommandozeile einrichten
 
 Dasselbe aus einem Terminal — das ist der fortgeschrittene Weg, und der richtige, wenn der Agent dort liegt, wo der Bereich ihn nicht findet:
 
 ```sh
-genoffice mcp install all
+dtoffice mcp install all
 ```
 
 Er findet die Coding-Agenten auf diesem Rechner und schreibt den Eintrag für den stdio-Server in die Konfiguration jedes einzelnen; den Rest der Datei lässt er, wie er ihn vorgefunden hat.
 
 ```sh
-genoffice mcp list             # where each agent stands
-genoffice mcp install cursor    # just one
-genoffice mcp uninstall cursor  # take it back out
+dtoffice mcp list             # where each agent stands
+dtoffice mcp install cursor    # just one
+dtoffice mcp uninstall cursor  # take it back out
 ```
 
 Einen Agent, den Sie an einem ungewöhnlichen Ort installiert haben, erreicht man mit `--dir <path>`; `--force` überschreibt einen Eintrag, der schon vorhanden ist.
 
 Alles, was der Server annimmt, steht auf einem Bildschirm — die Formen zum Registrieren, Entfernen und Auflisten, das Bereitstellen über HTTP und die beiden Schema-Schalter:
 
-![Die echte Ausgabe von genoffice mcp --help: die Formen install, uninstall und list mit den Optionen --http, --host, --token, --compact-schemas, --dir und --force](img/mcp.png)
+![Die echte Ausgabe von dtoffice mcp --help: die Formen install, uninstall und list mit den Optionen --http, --host, --token, --compact-schemas, --dir und --force](img/mcp.png)
 
 ## Ohne Assistenten ausführen
 
 Für einen Client auf einem anderen Rechner: Stattdessen über HTTP bereitstellen:
 
 ```sh
-genoffice mcp --http 8765 --token <secret>
+dtoffice mcp --http 8765 --token <secret>
 ```
 
 `--host <addr>` legt fest, wo er lauscht. Geben Sie demselben Client dasselbe Token.
@@ -63,20 +63,20 @@ Jeder Befehl ist ein Werkzeug. Die interessanten:
 
 ## Schemas und ein kleineres Budget
 
-`apply` und `create` geben ihre Parameter `ops`, `cells` und `data` mit dem typisierten Schema pro op bekannt, erzeugt aus `genoffice guide <domain> --json`. Das ist präzise und nicht klein. Ein Client mit knappem Kontextfenster kann stattdessen einfache Arrays anfordern:
+`apply` und `create` geben ihre Parameter `ops`, `cells` und `data` mit dem typisierten Schema pro op bekannt, erzeugt aus `dtoffice guide <domain> --json`. Das ist präzise und nicht klein. Ein Client mit knappem Kontextfenster kann stattdessen einfache Arrays anfordern:
 
 ```sh
-genoffice mcp --compact-schemas
-GENOFFICE_MCP_COMPACT_SCHEMAS=1 genoffice mcp
+dtoffice mcp --compact-schemas
+DTOFFICE_MCP_COMPACT_SCHEMAS=1 dtoffice mcp
 ```
 
 ## Wozu der Skill gut ist
 
-Ein Agent, der das op-Vokabular nicht kennt, wird raten. Der Skill bringt die Referenz und die Design-Leitfäden mit — dasselbe Material, das `genoffice guide` ausgibt —, damit der Assistent Ops schreibt, deren Spezifikation er wirklich gelesen hat. Installieren Sie ihn aus dem Bereich oben oder mit `genoffice skill` aus einem Terminal.
+Ein Agent, der das op-Vokabular nicht kennt, wird raten. Der Skill bringt die Referenz und die Design-Leitfäden mit — dasselbe Material, das `dtoffice guide` ausgibt —, damit der Assistent Ops schreibt, deren Spezifikation er wirklich gelesen hat. Installieren Sie ihn aus dem Bereich oben oder mit `dtoffice skill` aus einem Terminal.
 
 ## Was er in der App erreichen kann
 
-Der Server ist nicht auf Dateien auf der Festplatte beschränkt. Solange DT Office läuft, kann der Agent auch durch das Fenster arbeiten:
+Der Server ist nicht auf Dateien auf der Festplatte beschränkt. Solange DTOffice läuft, kann der Agent auch durch das Fenster arbeiten:
 
 - **`open_in_genoffice`** öffnet eine Datei in einem Tab und holt ihn in den Vordergrund.
 - **`open_documents`** listet jedes Dokument auf, das Sie geöffnet haben — id, Typ, Pfad und ob es ungespeicherte Änderungen gibt —, und liest dann den aktuellen Inhalt eines Dokuments, speichert es an Ort und Stelle, oder schließt es, wobei vorher gesichert wird, sofern Sie es nicht dem Verwerfen überlassen.

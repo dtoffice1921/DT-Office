@@ -19,17 +19,17 @@ const TIPTAP_DEDUPE = [
 ]
 
 export default defineConfig({
-  // @genoffice/i18n and @genoffice/electron-utils ship as TS source — must be bundled
+  // @dtoffice/i18n and @dtoffice/electron-utils ship as TS source — must be bundled
   main: {
     plugins: [
       externalizeDepsPlugin({
-        exclude: ['@genoffice/agent-core', '@genoffice/i18n', '@genoffice/electron-utils'],
+        exclude: ['@dtoffice/agent-core', '@dtoffice/i18n', '@dtoffice/electron-utils'],
       }),
     ],
   },
   preload: {
     // same bundling requirement as main (see comment above)
-    plugins: [externalizeDepsPlugin({ exclude: ['@genoffice/i18n', '@genoffice/electron-utils'] })],
+    plugins: [externalizeDepsPlugin({ exclude: ['@dtoffice/i18n', '@dtoffice/electron-utils'] })],
   },
   renderer: {
     plugins: [react()],

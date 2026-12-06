@@ -15,6 +15,7 @@ vi.mock('node:dns/promises', async (importOriginal) => {
 })
 
 vi.mock('../src/gsk', () => ({
+  isGskDisabled: () => false,
   gskGenerateImage: vi.fn(),
   gskAnalyzeMedia: vi.fn(),
   hasGskAuth: vi.fn(() => true),

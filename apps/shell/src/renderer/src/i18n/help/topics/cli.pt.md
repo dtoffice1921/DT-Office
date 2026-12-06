@@ -1,19 +1,19 @@
 # Linha de comandos e agentes
 
-Todas as instalações incluem um comando `genoffice` que conduz os mesmos motores que a janela usa — os mesmos analisadores, o mesmo escritor, o mesmo renderizador. Um arquivo que o aplicativo salva e um arquivo que o comando escreve são o mesmo arquivo, e uma verificação que o painel de IA do aplicativo ultrapassa é uma verificação que o comando também ultrapassa.
+Todas as instalações incluem um comando `dtoffice` que conduz os mesmos motores que a janela usa — os mesmos analisadores, o mesmo escritor, o mesmo renderizador. Um arquivo que o aplicativo salva e um arquivo que o comando escreve são o mesmo arquivo, e uma verificação que o painel de IA do aplicativo ultrapassa é uma verificação que o comando também ultrapassa.
 
 ```sh
-genoffice --help          # every command
-genoffice guide slides    # the op reference, for writing your own
+dtoffice --help          # every command
+dtoffice guide slides    # the op reference, for writing your own
 ```
 
 É essa a superfície completa em uma única tela — cada comando com uma linha a dizer o que faz, depois as opções globais e os códigos de saída:
 
-![A saída real de genoffice --help: a faixa de versão, cada comando com uma descrição de uma linha, e as opções globais e os códigos de saída](img/cli.png)
+![A saída real de dtoffice --help: a faixa de versão, cada comando com uma descrição de uma linha, e as opções globais e os códigos de saída](img/cli.png)
 
 ## Obter o comando
 
-macOS e Windows o trazem dentro do pacote do app. Para chamá-lo pelo nome, rode uma vez `genoffice install-cli`: ele liga o binário do pacote em um diretório do seu PATH — no macOS `/usr/local/bin` quando não for um prefixo do Homebrew (os diretórios do Homebrew nunca são tocados), senão o seu bin de usuário — ou no seu `PATH` de usuário no Windows.
+macOS e Windows o trazem dentro do pacote do app. Para chamá-lo pelo nome, rode uma vez `dtoffice install-cli`: ele liga o binário do pacote em um diretório do seu PATH — no macOS `/usr/local/bin` quando não for um prefixo do Homebrew (os diretórios do Homebrew nunca são tocados), senão o seu bin de usuário — ou no seu `PATH` de usuário no Windows.
 
 ## Os comandos que vale a pena conhecer
 
@@ -31,26 +31,26 @@ macOS e Windows o trazem dentro do pacote do app. Para chamá-lo pelo nome, rode
 | `merge`           | Preenche os marcadores `{{key}}` em um modelo `.docx`, `.pptx` ou `.xlsx`.                                                                                                                                                                                                                       |
 | `capabilities`    | Indica que funcionalidades na nuvem estão configuradas nesta máquina.                                                                                                                                                                                                                            |
 | `guide`           | A referência de operações e os guias de design, gerados a partir das mesmas definições contra as quais o executor valida — por isso não pode divergir do que `apply` aceita. `--json` devolve-a com o esquema de cada operação.                                                                  |
-| `install-cli`     | Coloca o `genoffice` no `PATH`.                                                                                                                                                                                                                                                                  |
-| `skill`           | Lista os agentes de programação encontrados nesta máquina e instala ou atualiza neles a competência do DT Office.                                                                                                                                                                                |
+| `install-cli`     | Coloca o `dtoffice` no `PATH`.                                                                                                                                                                                                                                                                   |
+| `skill`           | Lista os agentes de programação encontrados nesta máquina e instala ou atualiza neles a competência do DTOffice.                                                                                                                                                                                 |
 | `mcp`             | Serve cada comando como uma ferramenta do Model Context Protocol. Consulte **Ligar um agente de programação**.                                                                                                                                                                                   |
 
 ## Edição: documentos, planilhas, apresentações
 
-`genoffice docs`, `genoffice sheet` e `genoffice slides` leem e editam pelo mesmo caminho de escrita que o aplicativo usa, e compartilham um vocabulário: uma **operação** (op) é uma única edição, e uma **especificação** (spec) é uma lista de operações aplicadas por ordem.
+`dtoffice docs`, `dtoffice sheet` e `dtoffice slides` leem e editam pelo mesmo caminho de escrita que o aplicativo usa, e compartilham um vocabulário: uma **operação** (op) é uma única edição, e uma **especificação** (spec) é uma lista de operações aplicadas por ordem.
 
 ```sh
-genoffice sheet read report.xlsx
-genoffice slides apply deck.pptx --ops ops.json --dry-run
-genoffice docs apply brief.docx --ops ops.json
+dtoffice sheet read report.xlsx
+dtoffice slides apply deck.pptx --ops ops.json --dry-run
+dtoffice docs apply brief.docx --ops ops.json
 ```
 
 `--dry-run` relata o que um lote faria e não escreve nada, que é a forma barata de verificar uma especificação antes de a aplicar. O painel de IA do aplicativo funciona exatamente com estas operações, por isso tudo o que lhe pedir também pode ser escrito em script.
 
 ## Model Context Protocol
 
-`genoffice mcp` serve cada comando como uma ferramenta MCP, e `genoffice mcp install <agent|all>` registra-a na configuração do próprio agente de programação. Consulte **Ligar um agente de programação** para esse lado.
+`dtoffice mcp` serve cada comando como uma ferramenta MCP, e `dtoffice mcp install <agent|all>` registra-a na configuração do próprio agente de programação. Consulte **Ligar um agente de programação** para esse lado.
 
 ## O que o comando não faz
 
-Ele lê e escreve o arquivo. Não é o aplicativo: não há janela, e a janela de atualização do aplicativo não se aplica. Tudo o que precisa da janela — o painel de IA, a verificação de qualidade de uma apresentação renderizada — tem de esperar que abra o arquivo. `genoffice render` dá-lhe os pixels sem ela, e `genoffice slides` audita a disposição de uma apresentação por si só.
+Ele lê e escreve o arquivo. Não é o aplicativo: não há janela, e a janela de atualização do aplicativo não se aplica. Tudo o que precisa da janela — o painel de IA, a verificação de qualidade de uma apresentação renderizada — tem de esperar que abra o arquivo. `dtoffice render` dá-lhe os pixels sem ela, e `dtoffice slides` audita a disposição de uma apresentação por si só.

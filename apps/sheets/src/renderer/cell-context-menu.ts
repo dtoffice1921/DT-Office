@@ -16,7 +16,7 @@ import {
   getDisplayValueFromCell,
 } from '@univerjs/core'
 import type { IAccessor, ICommand, IDisposable, ILocales } from '@univerjs/core'
-import type { Lang } from '@genoffice/i18n'
+import type { Lang } from '@dtoffice/i18n'
 import { SheetsSelectionsService, getSheetCommandTarget } from '@univerjs/sheets'
 import {
   ClearSheetsFilterCriteriaCommand,
@@ -42,13 +42,13 @@ import type { UniverRuntime } from './univer-state'
 import { visualPasteDisabled$ } from './visual-arrange-actions'
 import type { Observable } from 'rxjs'
 
-export const SHELL_COMMAND_ID = 'genoffice.ctx.shell-command'
+export const SHELL_COMMAND_ID = 'dtoffice.ctx.shell-command'
 export const PASTE_SPECIAL_OPEN_COMMAND_ID = 'sheets.paste-special.open'
-export const FILTER_BY_COMMAND_ID = 'genoffice.ctx.filter-by'
-export const PICK_FROM_LIST_COMMAND_ID = 'genoffice.ctx.pick-from-list'
-export const FILTER_MENU_ID = 'genoffice.ctx.filter'
-export const NUMBER_FORMAT_MENU_ID = 'genoffice.ctx.number-format'
-export const CLEAR_FILTER_MENU_ID = 'genoffice.ctx.clear-filter'
+export const FILTER_BY_COMMAND_ID = 'dtoffice.ctx.filter-by'
+export const PICK_FROM_LIST_COMMAND_ID = 'dtoffice.ctx.pick-from-list'
+export const FILTER_MENU_ID = 'dtoffice.ctx.filter'
+export const NUMBER_FORMAT_MENU_ID = 'dtoffice.ctx.number-format'
+export const CLEAR_FILTER_MENU_ID = 'dtoffice.ctx.clear-filter'
 
 export type FilterBy = 'value' | 'fill' | 'font'
 
@@ -108,7 +108,7 @@ export function cellContextMenuLayout(): readonly ContextMenuNode[] {
     },
     {
       ...shell(
-        'genoffice.ctx.paste-visual',
+        'dtoffice.ctx.paste-visual',
         'appCtxPasteVisual',
         'visual:paste',
         ContextMenuGroup.FORMAT,
@@ -136,28 +136,28 @@ export function cellContextMenuLayout(): readonly ContextMenuNode[] {
     },
     // Threaded comments sit beside Univer's note entries (OTHERS, order 0).
     shell(
-      'genoffice.ctx.new-comment',
+      'dtoffice.ctx.new-comment',
       'appCtxNewComment',
       'comment-new',
       ContextMenuGroup.OTHERS,
       0.1,
     ),
     shell(
-      'genoffice.ctx.reply-comment',
+      'dtoffice.ctx.reply-comment',
       'appCtxReplyComment',
       'comment-reply',
       ContextMenuGroup.OTHERS,
       0.2,
     ),
     shell(
-      'genoffice.ctx.delete-comment',
+      'dtoffice.ctx.delete-comment',
       'appCtxDeleteComment',
       'comment-delete',
       ContextMenuGroup.OTHERS,
       0.3,
     ),
     shell(
-      'genoffice.ctx.resolve-comment',
+      'dtoffice.ctx.resolve-comment',
       'appCtxResolveComment',
       'comment-resolve',
       ContextMenuGroup.OTHERS,
@@ -190,7 +190,7 @@ export function cellContextMenuLayout(): readonly ContextMenuNode[] {
       ],
     },
     shell(
-      'genoffice.ctx.format-cells',
+      'dtoffice.ctx.format-cells',
       'appCtxFormatCells',
       'format-cells',
       ContextMenuGroup.OTHERS,
@@ -205,15 +205,15 @@ export function cellContextMenuLayout(): readonly ContextMenuNode[] {
       commandId: PICK_FROM_LIST_COMMAND_ID,
     },
     shell(
-      'genoffice.ctx.define-name',
+      'dtoffice.ctx.define-name',
       'appCtxDefineName',
       'name-manager-open',
       ContextMenuGroup.OTHERS,
       4,
     ),
-    shell('genoffice.ctx.link', 'appCtxLink', 'link-open', ContextMenuGroup.OTHERS, 5),
+    shell('dtoffice.ctx.link', 'appCtxLink', 'link-open', ContextMenuGroup.OTHERS, 5),
     shell(
-      'genoffice.ctx.insert-function',
+      'dtoffice.ctx.insert-function',
       'appCtxInsertFunction',
       'insert-function-open',
       ContextMenuGroup.OTHERS,
@@ -226,7 +226,7 @@ export function cellContextMenuLayout(): readonly ContextMenuNode[] {
 export function headerContextMenuLayout(): readonly ContextMenuNode[] {
   return [
     shell(
-      'genoffice.ctx.format-cells',
+      'dtoffice.ctx.format-cells',
       'appCtxFormatCells',
       'format-cells',
       ContextMenuGroup.LAYOUT,

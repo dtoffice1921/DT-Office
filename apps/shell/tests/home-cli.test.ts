@@ -133,7 +133,7 @@ describe('runHomeCli', () => {
     const workDir = join(root, 'work', 'kb-ask')
     expect(await readFile(join(workDir, 'report.md'), 'utf8')).toBe('# Hi')
     expect(runs[0]!.options?.cwd).toBe(workDir)
-    const roots = runs[0]!.options?.env?.GENOFFICE_ALLOWED_ROOTS?.split(delimiter) ?? []
+    const roots = runs[0]!.options?.env?.DTOFFICE_ALLOWED_ROOTS?.split(delimiter) ?? []
     expect(roots).toEqual([
       resolve(workDir),
       resolve(join(root, 'Documents')),
@@ -219,7 +219,7 @@ describe('runHomeCli', () => {
       args: ['convert', att, '--out', join(root, 'Documents', 'brief.docx')],
       sources: [att, join(root, 'gone', 'x.docx'), 'relative.docx', 42 as unknown as string],
     })
-    const roots = runs[0]!.options?.env?.GENOFFICE_ALLOWED_ROOTS?.split(delimiter) ?? []
+    const roots = runs[0]!.options?.env?.DTOFFICE_ALLOWED_ROOTS?.split(delimiter) ?? []
     expect(roots).toContain(resolve(join(root, 'Downloads')))
     expect(roots).not.toContain(resolve(join(root, 'gone')))
     expect(validateSources([att, join(root, 'Downloads')])).toEqual([att])
@@ -234,7 +234,7 @@ describe('runHomeCli', () => {
     ])
   })
 
-  it('supplies a temporary decrypted GENOFFICE_AI_SETTINGS file for cloud commands and cleans it up', async () => {
+  it('supplies a temporary decrypted DTOFFICE_AI_SETTINGS file for cloud commands and cleans it up', async () => {
     let seenCfgPath: string | undefined
     let seenKey: string | undefined
     const cloudDeps: HomeCliDeps = {
@@ -245,7 +245,7 @@ describe('runHomeCli', () => {
       }),
       runner: () => ({
         async run(args, options) {
-          seenCfgPath = options?.env?.GENOFFICE_AI_SETTINGS
+          seenCfgPath = options?.env?.DTOFFICE_AI_SETTINGS
           if (seenCfgPath) {
             const parsed = JSON.parse(await readFile(seenCfgPath, 'utf8')) as {
               providers?: { gemini?: { apiKey?: string } }

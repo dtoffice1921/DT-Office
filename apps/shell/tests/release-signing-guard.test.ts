@@ -36,30 +36,30 @@ afterEach(() => {
 
 describe('update asset & .sig URL derivation (spaces, dots, %20, GitHub normalization)', () => {
   it('resolves asset URLs from latest.yml + app-update.yml without double-encoding %20', () => {
-    expect(encodeRelativeFeedPath('DT Office Setup 1.0.1.exe')).toBe('DT%20Office%20Setup%201.0.1.exe')
-    expect(encodeRelativeFeedPath('DT%20Office%20Setup%201.0.1.exe')).toBe(
-      'DT%20Office%20Setup%201.0.1.exe',
+    expect(encodeRelativeFeedPath('DTOffice Setup 1.0.1.exe')).toBe('DTOffice%20Setup%201.0.1.exe')
+    expect(encodeRelativeFeedPath('DTOffice%20Setup%201.0.1.exe')).toBe(
+      'DTOffice%20Setup%201.0.1.exe',
     )
 
     expect(
       resolveFeedAssetUrl(
-        'DT Office Setup 1.0.1.exe',
+        'DTOffice Setup 1.0.1.exe',
         '1.0.1',
         null,
         'https://github.com/dtoffice1921/DT-Office/releases/latest',
       ),
     ).toBe(
-      'https://github.com/dtoffice1921/DT-Office/releases/download/v1.0.1/DT%20Office%20Setup%201.0.1.exe',
+      'https://github.com/dtoffice1921/DT-Office/releases/download/v1.0.1/DTOffice%20Setup%201.0.1.exe',
     )
 
     expect(
       resolveFeedAssetUrl(
-        'DT%20Office-1.0.1-arm64-mac.zip',
+        'DTOffice-1.0.1-arm64-mac.zip',
         '1.0.1',
         'https://cdn.example.com/updates/latest/',
         'https://github.com/dtoffice1921/DT-Office/releases/latest',
       ),
-    ).toBe('https://cdn.example.com/updates/latest/DT%20Office-1.0.1-arm64-mac.zip')
+    ).toBe('https://cdn.example.com/updates/latest/DTOffice-1.0.1-arm64-mac.zip')
   })
 
   it('derives .sig candidates including GitHub space-to-dot normalized asset names', () => {
@@ -111,7 +111,7 @@ describe('release-signing-guard', () => {
     tempDirs.push(dir)
     const keys = makeKeypair()
     const keyFile = join(dir, 'priv.pem')
-    const exePath = join(dir, 'DT Office Setup 1.0.1.exe')
+    const exePath = join(dir, 'DTOffice Setup 1.0.1.exe')
     const wrongNameSig = join(dir, 'wrong-name.exe.sig')
     writeFileSync(keyFile, keys.privateKey, { encoding: 'utf8', mode: 0o600 })
     writeFileSync(exePath, Buffer.from('windows-installer-bytes-v1.0.1'))
@@ -151,7 +151,7 @@ describe('release-signing-guard', () => {
       v: 1,
       platform: 'win32',
       version: '1.0.1',
-      file: 'DT Office Setup 1.0.1.exe',
+      file: 'DTOffice Setup 1.0.1.exe',
       size: payload.length,
       sha512: createHash('sha512').update(payload).digest('base64'),
     }

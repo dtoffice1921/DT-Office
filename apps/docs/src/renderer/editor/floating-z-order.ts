@@ -1,6 +1,6 @@
 import type { Editor } from '@tiptap/core'
 import { NodeSelection } from '@tiptap/pm/state'
-import type { ImageWrap, TextboxDisplay } from '@genoffice/docx-engine'
+import type { ImageWrap, TextboxDisplay } from '@dtoffice/docx-engine'
 import { selectedBoxIndex } from './selected-box'
 
 const EMU_PER_PX = 9525
@@ -58,8 +58,7 @@ export function withMovedTextboxPosition(
     }
     if (moved.bandTopPx !== undefined) {
       const h =
-        moved.heightPx ??
-        (moved.bandBottomPx != null ? moved.bandBottomPx - moved.bandTopPx : 0)
+        moved.heightPx ?? (moved.bandBottomPx != null ? moved.bandBottomPx - moved.bandTopPx : 0)
       moved.bandTopPx = Math.round(newY / EMU_PER_PX)
       moved.bandBottomPx = moved.bandTopPx + h
     }

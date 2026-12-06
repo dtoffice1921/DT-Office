@@ -1,4 +1,4 @@
-# Ghi chú phát hành — DT Office (`1.0.7`)
+# Ghi chú phát hành — DTOffice (`1.0.7`)
 
 Tài liệu này tổng hợp các thay đổi từ commit gốc `ce0da89` đến nhánh `fix/phase5.5` (Chuỗi khắc phục & gia cố bảo mật Giai đoạn 1 → 5.5).
 
@@ -12,7 +12,7 @@ Tài liệu này tổng hợp các thay đổi từ commit gốc `ce0da89` đế
 
 2. **Khóa API được mã hóa bằng `safeStorage` (`packages/ai-provider/src/secret-store.ts`)**
    - Khi khởi động (`app.whenReady()`), khóa plaintext trong `ai-settings.json`, `app-settings.json`, `~/.pdf2word_config.json`, và `.env` được di chuyển sang định dạng `enc:v1:<base64>` thông qua cipher tiêm từ tiến trình `main` (`registerSecretCipher`) và cấp quyền file `0o600`.
-   - CLI (`@genoffice/cli`) chạy độc lập ngoài Electron sẽ hướng dẫn đặt biến môi trường `GEMINI_API_KEY` hoặc chạy qua app DT Office khi gặp khóa `enc:v1:...` mà không phá khóa trên đĩa.
+   - CLI (`@dtoffice/cli`) chạy độc lập ngoài Electron sẽ hướng dẫn đặt biến môi trường `GEMINI_API_KEY` hoặc chạy qua app DTOffice khi gặp khóa `enc:v1:...` mà không phá khóa trên đĩa.
 
 3. **Các dịch vụ HTTP cục bộ chỉ lắng nghe loopback (`127.0.0.1`)**
    - MCP server và capture server nội bộ chỉ bind `127.0.0.1` và kiểm tra xác thực/quyền truy cập cục bộ; các kết nối từ địa chỉ ngoài máy hoặc không có xác thực bị từ chối.
@@ -36,7 +36,7 @@ Tài liệu này tổng hợp các thay đổi từ commit gốc `ce0da89` đế
   - Hợp nhất logic xác minh Ed25519 manifest `.sig` cho cả macOS & Windows tại `apps/shell/src/shared/update-signing.ts` (chuẩn hóa version không tiền tố `v`, kiểm tra chống hạ cấp version, phân giải URL `.sig` kể cả tên asset có khoảng trắng/`%20`/dấu chấm của GitHub, chặn injection `testHooks`/env khi `app.isPackaged`).
   - Bảo vệ đường dẫn `updater.ts` trước khi gọi `quitAndInstall`: xác minh lại artifact + `.sig` trên đĩa, không đặt `publisherName` giả cho bộ cài chưa ký Authenticode.
 - **Bảo vệ bí mật & IPC khởi động:**
-  - Tách hoàn toàn phụ thuộc `electron` khỏi `@genoffice/ai-provider` bằng cơ chế `registerSecretCipher(...)` để CLI chạy sạch trong Node thuần.
+  - Tách hoàn toàn phụ thuộc `electron` khỏi `@dtoffice/ai-provider` bằng cơ chế `registerSecretCipher(...)` để CLI chạy sạch trong Node thuần.
   - Chống mất khóa `enc:v1:...` khi giải mã lỗi (`prepareAiSettingsForSave`, `prepareKeyRecordForSave`, `writeProtectedAiSettingsFile`) ở Docs, Sheets, Slides, Shell, PDF, Markdown, HTML và hiện thông báo khóa không đọc được trên Settings UI thay vì ghi rỗng đè khóa.
   - Đảm bảo thứ tự khởi động trên cả 7 ứng dụng (`shell`, `docs`, `sheets`, `slides`, `pdf`, `markdown`, `html`): `registerSecretCipher` và mọi `ipcMain.handle` liên quan AI key được đăng ký trước khi tạo `BrowserWindow`/`WebContentsView` hoặc gọi `loadURL`, không có `await` chen giữa.
   - Kiểm tra bundle renderer đầu ra (`scripts/check-renderer-bundles.mjs`) bảo đảm 0 tham chiếu `secret-store`, `node:fs`, `keytar`, `safeStorage`, `enc:v1:`.
@@ -48,7 +48,7 @@ Tài liệu này tổng hợp các thay đổi từ commit gốc `ce0da89` đế
 
 ## Độ tin cậy / Bug (Reliability & Bug Fixes)
 
-- Sửa lỗi biên dịch `@genoffice/cli` do `secret-store.ts` từng kéo `electron` vào gói CLI (Giai đoạn 5.3).
+- Sửa lỗi biên dịch `@dtoffice/cli` do `secret-store.ts` từng kéo `electron` vào gói CLI (Giai đoạn 5.3).
 - Sửa thứ tự khởi tạo cửa sổ/view ở Sheets (`createSheetsWindow`, `createSheetsView`) để `registerSheetsAiIpc()` luôn gắn trước `new BrowserWindow` / `new WebContentsView`.
 - Bổ sung handler `ai:get-settings` / `ai:set-settings` dùng `getResolvedAiSettingsFromFile` + `saveSanitizedAiSettingsToFile` cho chế độ chạy độc lập của PDF, Markdown và HTML.
 - Chuẩn hóa xử lý version không tiền tố `v` giữa feed cập nhật, `sign-update.mjs`, `release-signing-guard.mjs` và verifier.
@@ -79,27 +79,27 @@ Tài liệu này tổng hợp các thay đổi từ commit gốc `ce0da89` đế
 Thực hiện tuần tự trên bản đóng gói (`dist:mac` / `dist:win`) trước khi gắn thẻ phát hành:
 
 1. **Mở từng tab trong Shell:** Mở lần lượt **Docs**, **Sheets**, **Slides**, **PDF**, **Markdown**, **HTML**; xác nhận mỗi tab tải UI đầy đủ, không báo `No handler registered` và tách/nhập cửa sổ hoạt động bình thường.
-2. **Nhập khóa / đổi cài đặt / mở lại:** Vào *Settings → AI*, nhập API key, lưu; thay đổi một tùy chọn khác (ví dụ *Max Output Tokens* / *Model*), tắt hẳn app rồi mở lại -> xác nhận `ai-settings.json` có tiền tố `enc:v1:` với quyền `0o600` và không mất khóa khi lưu cài đặt khác (nếu giả lập lỗi giải mã, UI báo *"Khóa không đọc được, hãy nhập lại"* và giữ nguyên `enc:v1:` cũ).
+2. **Nhập khóa / đổi cài đặt / mở lại:** Vào _Settings → AI_, nhập API key, lưu; thay đổi một tùy chọn khác (ví dụ _Max Output Tokens_ / _Model_), tắt hẳn app rồi mở lại -> xác nhận `ai-settings.json` có tiền tố `enc:v1:` với quyền `0o600` và không mất khóa khi lưu cài đặt khác (nếu giả lập lỗi giải mã, UI báo _"Khóa không đọc được, hãy nhập lại"_ và giữ nguyên `enc:v1:` cũ).
 3. **Sheets tính lại:** Mở workbook `.xlsx`, sửa giá trị ô đầu vào và công thức (`=SUM(...)`), xác nhận `xlsx-sidecar` cập nhật lại giá trị hiển thị và lưu thành công.
 4. **HWP:** Mở/chuyển đổi một tệp `.hwp` hoặc `.hwpx` sang Docs, kiểm tra nội dung và định dạng hiển thị đầy đủ.
 5. **Xuất PDF HTML:** Mở tệp HTML có thẻ `<script>` / `@import` hoặc ảnh, chuyển sang Preview rồi **Export PDF** -> xác nhận PDF xuất ra từ DOM snapshot sạch, không thực thi `<script>` hay gọi mạng ngoài ý muốn.
 6. **Micro Slides:** Mở tab Slides, kích hoạt ghi âm/thuyết trình dùng micro -> xác nhận hộp thoại cấp quyền micro của session guard hoạt động và thu được tín hiệu âm thanh.
-7. **MCP token:** Bật MCP server trong *Settings*, thử `curl http://127.0.0.1:3093/mcp` không có header -> nhận `401`; đọc token tại `<userData>/mcp-token` gửi `Authorization: Bearer <token>` -> gọi `initialize` / `tools/list` thành công.
-8. **CLI:** Chạy `genoffice` CLI (chuyển đổi/đọc `.docx`/`.xlsx`), kiểm tra lệnh dùng AI khi thiếu `GEMINI_API_KEY` hiện gợi ý rõ ràng thay vì crash hay ghi đè khóa `enc:v1:` của desktop.
+7. **MCP token:** Bật MCP server trong _Settings_, thử `curl http://127.0.0.1:3093/mcp` không có header -> nhận `401`; đọc token tại `<userData>/mcp-token` gửi `Authorization: Bearer <token>` -> gọi `initialize` / `tools/list` thành công.
+8. **CLI:** Chạy `dtoffice` CLI (chuyển đổi/đọc `.docx`/`.xlsx`), kiểm tra lệnh dùng AI khi thiếu `GEMINI_API_KEY` hiện gợi ý rõ ràng thay vì crash hay ghi đè khóa `enc:v1:` của desktop.
 9. **Cập nhật ad-hoc A → B:** Chạy bản A (`1.0.x`) ký ad-hoc + khóa công khai Ed25519 thử nghiệm, trỏ feed tới bản B (`1.0.y`) kèm `.sig`; kiểm tra Windows giữ `autoInstallOnAppQuit = false`, nút khởi động lại khóa trong khi kiểm `.sig`, xác minh `.sig` thành công rồi khởi động lại lên bản B.
 
 ---
 
 ## Bảng ghi số đo (Metrics Log)
 
-| Hạng mục đo | Nền tảng / Cấu hình | Giá trị baseline | Giá trị đo thực tế | Ghi chú |
-| --- | --- | --- | --- | --- |
-| Kích thước `.dmg` / `.exe` | macOS arm64 (`.dmg`) / Win x64 (`.exe`) | | | |
-| Thời gian khởi động (launch → Home ready) | Cold start (ms) | | | |
-| RAM — Tab Home (mặc định) | Process total / renderer (MB) | | | |
-| RAM — Tab Docs | +1 tab `.docx` (MB) | | | |
-| RAM — Tab Sheets | +1 tab `.xlsx` + `xlsx-sidecar` (MB) | | | |
-| RAM — Tab Slides | +1 tab `.pptx` (MB) | | | |
-| RAM — Tab PDF | +1 tab `.pdf` (MB) | | | |
-| RAM — Tab Markdown | +1 tab `.md` (MB) | | | |
-| RAM — Tab HTML | +1 tab `.html` + preview (MB) | | | |
+| Hạng mục đo                               | Nền tảng / Cấu hình                     | Giá trị baseline | Giá trị đo thực tế | Ghi chú |
+| ----------------------------------------- | --------------------------------------- | ---------------- | ------------------ | ------- |
+| Kích thước `.dmg` / `.exe`                | macOS arm64 (`.dmg`) / Win x64 (`.exe`) |                  |                    |         |
+| Thời gian khởi động (launch → Home ready) | Cold start (ms)                         |                  |                    |         |
+| RAM — Tab Home (mặc định)                 | Process total / renderer (MB)           |                  |                    |         |
+| RAM — Tab Docs                            | +1 tab `.docx` (MB)                     |                  |                    |         |
+| RAM — Tab Sheets                          | +1 tab `.xlsx` + `xlsx-sidecar` (MB)    |                  |                    |         |
+| RAM — Tab Slides                          | +1 tab `.pptx` (MB)                     |                  |                    |         |
+| RAM — Tab PDF                             | +1 tab `.pdf` (MB)                      |                  |                    |         |
+| RAM — Tab Markdown                        | +1 tab `.md` (MB)                       |                  |                    |         |
+| RAM — Tab HTML                            | +1 tab `.html` + preview (MB)           |                  |                    |         |

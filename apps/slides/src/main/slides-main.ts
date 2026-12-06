@@ -1,5 +1,5 @@
 /**
- * GenOffice Slides main process — pptx parsing/render-tree building/edit application/saving all live
+ * DTOffice Slides main process — pptx parsing/render-tree building/edit application/saving all live
  * here (Node side). The renderer only gets plain-data RenderSlide; edit intents are sent back
  * here to apply. Structure mirrors apps/docs: exports embeddable configure/register/start for
  * future shell reuse.
@@ -11,14 +11,14 @@ import { homedir } from 'node:os'
 const slideHome = homedir()
 for (const p of [
   resolve(process.cwd(), '.env'),
-  join(slideHome, 'DT Office', 'DToffice-main', '.env'),
-  join(slideHome, 'DT Office', '.env'),
-  join(slideHome, 'Library', 'Application Support', 'DT Office', '.env'),
-  join(slideHome, 'Library', 'Application Support', 'DT Office-Dev', '.env'),
-  // Backward-compatible legacy GenOffice paths
-  join(slideHome, 'GenOffice', 'genoffice-main', '.env'),
-  join(slideHome, 'GenOffice', '.env'),
-  join(slideHome, 'Library', 'Application Support', 'GenOffice', '.env'),
+  join(slideHome, 'DTOffice', 'DToffice-main', '.env'),
+  join(slideHome, 'DTOffice', '.env'),
+  join(slideHome, 'Library', 'Application Support', 'DTOffice', '.env'),
+  join(slideHome, 'Library', 'Application Support', 'DTOffice-Dev', '.env'),
+  // Backward-compatible legacy DTOffice paths
+  join(slideHome, 'DTOffice', 'genoffice-main', '.env'),
+  join(slideHome, 'DTOffice', '.env'),
+  join(slideHome, 'Library', 'Application Support', 'DTOffice', '.env'),
   join(slideHome, 'Library', 'Application Support', 'GenOffice-Dev', '.env'),
   join(slideHome, '.env'),
   resolve(__dirname, '..', '..', '..', '.env'),
@@ -53,20 +53,20 @@ import { cleanupExpiredGeneratedPages } from './generated-page-temp'
 import { buildExportImagePaths } from './export-images'
 import { exportSlidesPdf } from './pdf-export'
 import { printSlidesHtml } from './print-window'
-import { loadPrintHtml } from '@genoffice/electron-utils/print-window'
+import { loadPrintHtml } from '@dtoffice/electron-utils/print-window'
 import {
   printOutcome,
   printJobOptions,
   resolveCupsDuplexJob,
-} from '@genoffice/electron-utils/print-job'
-import { listSystemPrinters } from '@genoffice/electron-utils/print-printers'
-import { printPdfViaCups, printToPdfOptionsFor } from '@genoffice/electron-utils/print-cups'
+} from '@dtoffice/electron-utils/print-job'
+import { listSystemPrinters } from '@dtoffice/electron-utils/print-printers'
+import { printPdfViaCups, printToPdfOptionsFor } from '@dtoffice/electron-utils/print-cups'
 import {
   queryPrinterCapabilities,
   queryPrinterOptions,
   DRIVER_OPTION_NAMES,
-} from '@genoffice/electron-utils/printer-options'
-import { setGskProxyUrl } from '@genoffice/ai-search'
+} from '@dtoffice/electron-utils/printer-options'
+import { setGskProxyUrl } from '@dtoffice/ai-search'
 import {
   appMenuLabels,
   appMenuTemplate,
@@ -94,8 +94,8 @@ import {
   configuredAuthorName,
   readLegacyImportSkip,
   writeLegacyImportSkip,
-} from '@genoffice/electron-utils'
-import { createMainProcessProxyDispatcher } from '@genoffice/electron-utils/main-proxy'
+} from '@dtoffice/electron-utils'
+import { createMainProcessProxyDispatcher } from '@dtoffice/electron-utils/main-proxy'
 import {
   resolveGroupChildId,
   runTxn,
@@ -104,9 +104,9 @@ import {
   type TxnRequest,
   type TxnResult,
   mapScriptOps,
-} from '@genoffice/pptx-ops'
-import { matchesElementRef } from '@genoffice/pptx-engine/identity'
-import { buildPagePptx, parsePageSpec } from '@genoffice/pipelines/slides'
+} from '@dtoffice/pptx-ops'
+import { matchesElementRef } from '@dtoffice/pptx-engine/identity'
+import { buildPagePptx, parsePageSpec } from '@dtoffice/pipelines/slides'
 import { convertOdpToPptx } from '../../../../packages/odf2ooxml/src'
 import { convertPptToPptx } from '../../../../packages/ppt2pptx/src'
 import { sniffImageMime } from './media-mime'
@@ -124,8 +124,8 @@ import {
   isElementClipboardToken,
   writeElementClipboardImage,
 } from './element-clipboard'
-import { getUiLang, normalizeLang, setUiLang } from '@genoffice/i18n'
-import { ProjectStore } from '@genoffice/project-store'
+import { getUiLang, normalizeLang, setUiLang } from '@dtoffice/i18n'
+import { ProjectStore } from '@dtoffice/project-store'
 import {
   copyElementData,
   findGroupChild,
@@ -178,7 +178,7 @@ import {
   type Paragraph,
   type Slide,
   type TextElement,
-} from '@genoffice/pptx-engine'
+} from '@dtoffice/pptx-engine'
 import {
   buildRenderSlide,
   layoutText,
@@ -187,10 +187,10 @@ import {
   imageDpiFromBytes,
   type RenderSlide,
   type RenderTextLayout,
-} from '@genoffice/pptx-render'
+} from '@dtoffice/pptx-render'
 // From its own electron-utils subpath rather than the package barrel: the
 // barrel drags Electron-only modules into headless bundles.
-import { atomicWriteFile, atomicWriteVia } from '@genoffice/electron-utils/atomic-write'
+import { atomicWriteFile, atomicWriteVia } from '@dtoffice/electron-utils/atomic-write'
 import { DEFAULT_PICTURE_DPI, pictureFrame } from './picture-frame'
 import { refineComplexWidths, shapedMetricsReady } from './shaped-metrics'
 import { cfbKind, isCfbHeader } from './cfb-sniff'
@@ -338,7 +338,7 @@ import {
   type Session,
 } from './session-state'
 import { registerAiIpc, registerSlidesOnlyAiIpc } from './ai-ipc'
-import { registerSecretCipher } from '@genoffice/ai-provider'
+import { registerSecretCipher } from '@dtoffice/ai-provider'
 import {
   cleanupEmbeddedFontsDir,
   listPrivateFontFaces,
@@ -669,7 +669,7 @@ const AUTOSAVE_BACKOFF_TICKS = 10
 let autosaveRunning = false
 
 /**
- * Recovery drafts for never-saved decks (wcId → visible path in <Documents>/GenOffice):
+ * Recovery drafts for never-saved decks (wcId → visible path in <Documents>/DTOffice):
  * the sha1-keyed recovery copy needs session.path, so before the first save a freeze or
  * crash used to lose everything. Removed on save, explicit discard, or clean close.
  */
@@ -1061,7 +1061,7 @@ async function openAndBuild(
   }
 }
 
-/** Directory where AI-generated drafts are saved: the configurable default save folder (falls back to <Documents>/GenOffice) */
+/** Directory where AI-generated drafts are saved: the configurable default save folder (falls back to <Documents>/DTOffice) */
 function getDraftsDir(): string {
   return configuredDefaultSaveDir(app)
 }
@@ -1104,7 +1104,7 @@ function pickDraftPath(draftsDir: string, deckName?: string): string {
 }
 
 /**
- * Auto-save the draft to <Documents>/GenOffice/<name>.pptx after AI generation completes.
+ * Auto-save the draft to <Documents>/DTOffice/<name>.pptx after AI generation completes.
  * Append mode reuses the session's existing draft path (overwrite); replace mode generates a
  * new filename. On successful write, update session.path, pushRecent, slidesOpenedHook.
  * On write failure, degrade silently (console.warn) without blocking the in-memory session.
@@ -2342,7 +2342,7 @@ export function registerSlidesIpc(): void {
     return rebuilt ? { slide: rebuilt, sourceId: r.records![0]!.created![0]! } : null
   })
 
-  // Shim over the canonical op (see @genoffice/pptx-ops): the op owns validation/mutation/journal;
+  // Shim over the canonical op (see @dtoffice/pptx-ops): the op owns validation/mutation/journal;
   // the shim keeps session lookup, undo bookkeeping, and RenderSlide rebuilding.
   ipcMain.handle('slides:delete-element', (e, op: DeleteElementOp) => {
     const session = sessions.get(e.sender.id)
@@ -5223,7 +5223,7 @@ export function createSlidesWindow(openPath?: string | null): BrowserWindow {
   const win = new BrowserWindow({
     width: 1280,
     height: 840,
-    title: 'GenOffice Slides',
+    title: 'DTOffice Slides',
     ...(process.platform === 'darwin'
       ? { titleBarStyle: 'hiddenInset' as const }
       : {
@@ -5479,11 +5479,12 @@ export function startSlidesStandalone(): void {
     app.commandLine.appendSwitch('remote-debugging-port', process.env.SLIDES_CDP_PORT)
     app.commandLine.appendSwitch('remote-allow-origins', '*')
   }
-  // GENOFFICE_USER_DATA: test drivers point this at a scratch dir so automated
+  // DTOFFICE_USER_DATA: test drivers point this at a scratch dir so automated
   // instances get their own userData AND single-instance lock (the lock is scoped
   // to userData), allowing parallel instances alongside a normal dev run.
-  if (!app.isPackaged && process.env.GENOFFICE_USER_DATA) {
-    app.setPath('userData', process.env.GENOFFICE_USER_DATA)
+  const profileOverride = process.env.DTOFFICE_USER_DATA ?? process.env.GENOFFICE_USER_DATA
+  if (!app.isPackaged && profileOverride) {
+    app.setPath('userData', profileOverride)
   }
   // The main process's Node fetch (undici) does not use the system proxy by default, so access
   // from mainland China to overseas LLM APIs like api.anthropic.com hits ETIMEDOUT on direct
@@ -5521,7 +5522,9 @@ export function startSlidesStandalone(): void {
       decryptString: (buf) => safeStorage.decryptString(buf),
     })
     installRendererProtocol({ slides: join(__dirname, '../renderer') })
-    setUiLang(normalizeLang(process.env.GENOFFICE_LANG ?? app.getLocale()))
+    setUiLang(
+      normalizeLang(process.env.DTOFFICE_LANG ?? process.env.GENOFFICE_LANG ?? app.getLocale()),
+    )
     registerSlidesIpc()
     registerAiIpc()
     registerProjectIpc()

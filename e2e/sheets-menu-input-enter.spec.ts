@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, type LaunchedApp } from './helpers'
 
 // the preload exposes window.__genofficeDebug only under this env var
-process.env.GENOFFICE_DEBUG_HOOKS = '1'
+process.env.DTOFFICE_DEBUG_HOOKS = '1'
 
 interface DebugRange {
   setValues(v: unknown[][]): Promise<unknown>

@@ -1,13 +1,22 @@
 #!/usr/bin/env node
 /**
- * End-to-end smoke test for the bundled `@genoffice/cli` distribution
- * (`packages/cli/dist/genoffice.cjs` + filtered `packages/cli/dist/node_modules`).
+ * End-to-end smoke test for the bundled `@dtoffice/cli` distribution
+ * (`packages/cli/dist/dtoffice.cjs` + filtered `packages/cli/dist/node_modules`).
  *
  * Copies `packages/cli/dist` into an isolated temp directory outside the repo tree
  * so Node module resolution CANNOT fall back to workspace `node_modules`.
  */
 import { execFileSync, spawn } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -16,7 +25,7 @@ import JSZip from 'jszip'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const cliDistDir = join(repoRoot, 'packages', 'cli', 'dist')
-const bundleSrc = join(cliDistDir, 'genoffice.cjs')
+const bundleSrc = join(cliDistDir, 'dtoffice.cjs')
 const nodeModulesSrc = join(cliDistDir, 'node_modules')
 const pdfiumWasmSrc = join(repoRoot, 'node_modules', '@embedpdf', 'pdfium', 'dist', 'pdfium.wasm')
 const sidecarName = process.platform === 'win32' ? 'xlsx-sidecar.exe' : 'xlsx-sidecar'
@@ -33,7 +42,7 @@ const sidecarSrc = join(
 
 if (!existsSync(bundleSrc) || !existsSync(nodeModulesSrc)) {
   throw new Error(
-    `Missing CLI dist artifacts at ${cliDistDir} (run "npm run build -w @genoffice/cli" first)`,
+    `Missing CLI dist artifacts at ${cliDistDir} (run "npm run build -w @dtoffice/cli" first)`,
   )
 }
 if (!existsSync(pdfiumWasmSrc)) {
@@ -174,7 +183,7 @@ function runCliCmd(cliBundle, args, cwd) {
     const stdout = err?.stdout ? String(err.stdout) : ''
     const stderr = err?.stderr ? String(err.stderr) : ''
     throw new Error(
-      `Command "genoffice ${args.join(' ')}" exited ${err?.status ?? '?'}: stdout=${stdout} stderr=${stderr}`,
+      `Command "dtoffice ${args.join(' ')}" exited ${err?.status ?? '?'}: stdout=${stdout} stderr=${stderr}`,
       { cause: err },
     )
   }
@@ -195,11 +204,11 @@ async function main() {
     mkdirSync(isolatedNative, { recursive: true })
     mkdirSync(workDir, { recursive: true })
 
-    cpSync(bundleSrc, join(isolatedDist, 'genoffice.cjs'))
+    cpSync(bundleSrc, join(isolatedDist, 'dtoffice.cjs'))
     cpSync(nodeModulesSrc, join(isolatedDist, 'node_modules'), { recursive: true })
     cpSync(pdfiumWasmSrc, join(isolatedWasm, 'pdfium.wasm'))
     cpSync(sidecarSrc, join(isolatedNative, sidecarName))
-    const isolatedCli = join(isolatedDist, 'genoffice.cjs')
+    const isolatedCli = join(isolatedDist, 'dtoffice.cjs')
     const isolatedRequire = createRequire(isolatedCli)
 
     // 1. --version
@@ -259,7 +268,9 @@ async function main() {
     const pdfPath = join(workDir, 'sample.pdf')
     const pdfDocxPath = join(workDir, 'from-pdf.docx')
     writeFileSync(pdfPath, buildMinimalPdf('Hello PDF runtime'))
-    const pdfReadJson = JSON.parse(runCliCmd(isolatedCli, ['pdf', 'read', pdfPath, '--json'], workDir))
+    const pdfReadJson = JSON.parse(
+      runCliCmd(isolatedCli, ['pdf', 'read', pdfPath, '--json'], workDir),
+    )
     const pdfTextStr = JSON.stringify(pdfReadJson)
     if (!pdfTextStr.includes('Hello PDF runtime')) {
       throw new Error(`PDF read missing expected text: ${pdfTextStr}`)
@@ -314,6 +325,8 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(`[smoke-cli-dist] FAILED: ${err instanceof Error ? err.stack || err.message : String(err)}`)
+  console.error(
+    `[smoke-cli-dist] FAILED: ${err instanceof Error ? err.stack || err.message : String(err)}`,
+  )
   process.exit(1)
 })

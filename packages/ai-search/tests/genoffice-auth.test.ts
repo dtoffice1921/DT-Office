@@ -27,19 +27,19 @@ let dir: string
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'genoffice-auth-'))
-  process.env.GENOFFICE_AUTH_DIR = dir
+  process.env.DTOFFICE_AUTH_DIR = dir
   delete process.env.GSK_API_KEY
   // Legacy-shape cases opt out explicitly; admission is the shipped default.
-  process.env.GENOFFICE_NATIVE_WAF = '0'
+  process.env.DTOFFICE_NATIVE_WAF = '0'
   resetGenofficeAuthCache()
 })
 
 afterEach(() => {
   vi.unstubAllGlobals()
   rmSync(dir, { recursive: true, force: true })
-  delete process.env.GENOFFICE_AUTH_DIR
+  delete process.env.DTOFFICE_AUTH_DIR
   delete process.env.GSK_API_KEY
-  delete process.env.GENOFFICE_NATIVE_WAF
+  delete process.env.DTOFFICE_NATIVE_WAF
   setGskProxyUrl('')
   resetGenofficeAuthCache()
 })
@@ -122,7 +122,7 @@ async function loginAndCollect(): Promise<GskLoginProgress[]> {
 
 describe('startGenofficeLogin', () => {
   it('by default signs the cookie mint only and preserves Bearer session exchange', async () => {
-    delete process.env.GENOFFICE_NATIVE_WAF
+    delete process.env.DTOFFICE_NATIVE_WAF
     const token = `${Math.floor(Date.now() / 1000)}-${'a'.repeat(43)}`
     const fetchMock = stubFlow({ nativePass: token, pendingPolls: 0 })
     const events = await loginAndCollect()

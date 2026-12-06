@@ -17,17 +17,19 @@ if [ -f "$profile" ]; then
   fi
   rm -f "$profile"
 fi
-link="/usr/bin/genoffice"
-# same ownership rule as the post-install: only a link into our install dir is ours
-if [ -L "$link" ]; then
-  case "$(readlink "$link")" in
-    "/opt/DT Office"/*|/opt/GenOffice/*) rm -f "$link" ;;
-  esac
-fi
+# Drop only symlinks into an installation we own.
+for command in dtoffice genoffice; do
+  link="/usr/bin/$command"
+  if [ -L "$link" ]; then
+    case "$(readlink "$link")" in
+      "/opt/DTOffice"/*|"/opt/DT Office"/*|/opt/GenOffice/*) rm -f "$link" ;;
+    esac
+  fi
+done
 # Drop the KDE "Create New" templates the post-install step installed. Only
 # our exact file names are removed, so the directory and every other app's
 # templates stay (genoffice#2384).
-for name in "GenOffice Document.docx" "GenOffice Spreadsheet.xlsx" "GenOffice Presentation.pptx"; do
+for name in "DTOffice Document.docx" "DTOffice Spreadsheet.xlsx" "DTOffice Presentation.pptx"; do
   rm -f "/usr/share/templates/$name"
 done
 exit 0

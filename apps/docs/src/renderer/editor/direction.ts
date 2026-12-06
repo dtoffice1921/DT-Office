@@ -1,9 +1,9 @@
 import type { Editor } from '@tiptap/core'
-import type { Lang } from '@genoffice/i18n'
+import type { Lang } from '@dtoffice/i18n'
 import { Extension } from '@tiptap/core'
 import { NodeSelection, Plugin, PluginKey } from '@tiptap/pm/state'
 import { Mapping } from '@tiptap/pm/transform'
-import type { ParaFormat, Run } from '@genoffice/docx-engine'
+import type { ParaFormat, Run } from '@dtoffice/docx-engine'
 import { setTableAlignment } from './table-properties'
 
 /** paragraph-like blocks that carry the bidi attribute */
@@ -109,7 +109,10 @@ export function setSelectionAlign(
     .command(({ state, tr, dispatch }) => {
       // Whole-table NodeSelection (move handle / Select Table): align the table
       // box on the page (w:tblPr/w:jc) without changing cell paragraph alignment.
-      if (state.selection instanceof NodeSelection && state.selection.node.type.name === 'docTable') {
+      if (
+        state.selection instanceof NodeSelection &&
+        state.selection.node.type.name === 'docTable'
+      ) {
         if (align === 'justify') return false
         return setTableAlignment(align)(state, dispatch)
       }

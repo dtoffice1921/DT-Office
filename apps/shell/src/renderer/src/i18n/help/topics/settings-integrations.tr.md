@@ -23,7 +23,7 @@ Açık / Koyu / Sistem. Sistem, işletim sisteminin görünümünü izler ve dü
 - **AI kenar çubuğu konumu** (sol veya sağ), **AI paneli metin boyutu** ve **AI sohbetinde yazım denetimi**.
 - **Yeni belgelerde AI panelini aç** — kapalıyken yeni bir belge, panel daraltılmış ve tek tık uzakta olarak başlar.
 - **Tüm belgeleri otomatik kaydet** her düzenleyicide Otomatik Kaydet'i varsayılan olarak açar; tek bir pencere için yine de kapatabilirsiniz.
-- **Değiştir** düğmesiyle **Kayıt Konumu** ve .docx / .xlsx / .pptx dosyalarını DT Office'e atamak için **Office belgeleri için varsayılan uygulama**.
+- **Değiştir** düğmesiyle **Kayıt Konumu** ve .docx / .xlsx / .pptx dosyalarını DTOffice'e atamak için **Office belgeleri için varsayılan uygulama**.
 
 ## AI Medya ve Arama
 
@@ -39,22 +39,20 @@ Anahtar değil — her yetenek ona hizmet eden satıcıyı seçer ve bir satıc�
 
 ## Varsayılan uygulama bağlamaları
 
-Ayarlar, DT Office'i .docx / .xlsx / .pptx / .pdf ve benzerleri için işleyici olarak kaydedebilir (platform düzeyinde varsayılan uygulama kaydı; istendiğinde onaylayın).
+Ayarlar, DTOffice'i .docx / .xlsx / .pptx / .pdf ve benzerleri için işleyici olarak kaydedebilir (platform düzeyinde varsayılan uygulama kaydı; istendiğinde onaylayın).
 
 ## Üçüncü taraf bildirimleri ve güncellemeler
 
 - Yardım ▸ Üçüncü taraf bildirimleri: uygulamayla gönderilen tam açık kaynak lisans envanteri.
 - Yardım ▸ Güncellemeleri denetle: elle denetimi tetikler; daha yeni bir sürüm yükleme ister.
 
-## Gemini oturum açma
+## Codex CLI
 
-- Oturum açma girişi (ayarlar veya bulut proje listesi) bir **cihaz kodu** akışı kullanır: DT Office bir kod gösterir ve tarayıcıda oturum açma sayfasını açar; tamamlandığında otomatik olarak devam eder.
-- Oturum açma yalnızca şunlar için kullanılır: bulut proje listesi ve Gemini'ın barındırılan modelleri. Onsuz her yerel özellik ve özel modeller çalışmaya devam eder.
-- Oturumu kapatmak ayarlarda tek tıktır.
+- **Codex CLI**: Yeni profiller mevcut Codex CLI oturumunu kullanır. Codex CLI’ı yükleyin, `codex login` komutunu çalıştırın ve ayarlardan modeli seçin.
 
 ## MCP tümleştirmesi (ileri düzey kullanıcılar / AI istemcileri için)
 
-**Tümleştirmeler**, DT Office'i bir kodlama aracısına bağlayan bölmedir ve kendi makalesi vardır: Bir kodlama aracısını bağlama. Kısa sürüm — bir yol seçin (komut satırı veya MCP), o bölümü izleyin, sonra yeni bir sohbet başlatıp sorun.
+**Tümleştirmeler**, DTOffice'i bir kodlama aracısına bağlayan bölmedir ve kendi makalesi vardır: Bir kodlama aracısını bağlama. Kısa sürüm — bir yol seçin (komut satırı veya MCP), o bölümü izleyin, sonra yeni bir sohbet başlatıp sorun.
 
 ![Ayarlar ▸ Tümleştirmeler: üç adım, ardından beceri satırları ve MCP seçenekleri](img/settings-integrations.png)
 
@@ -62,8 +60,8 @@ Ayarlar, DT Office'i .docx / .xlsx / .pptx / .pdf ve benzerleri için işleyici 
 
 ## Komut satırı kopya kağıdı
 
-| Komut              | Ne yapar                      |
-| ------------------ | ----------------------------- |
-| `genoffice <file>` | bir dosya açar                |
-| `genoffice mcp`    | yerel MCP sunucusunu başlatır |
-| `genoffice --help` | tüm komutlar ve bayraklar     |
+| Komut             | Ne yapar                      |
+| ----------------- | ----------------------------- |
+| `dtoffice <file>` | bir dosya açar                |
+| `dtoffice mcp`    | yerel MCP sunucusunu başlatır |
+| `dtoffice --help` | tüm komutlar ve bayraklar     |

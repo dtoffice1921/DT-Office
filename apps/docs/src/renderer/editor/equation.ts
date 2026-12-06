@@ -6,7 +6,7 @@ import {
   mathTokensOf,
   ommlToMathML,
   type LatexToOmmlOptions,
-} from '@genoffice/docx-engine'
+} from '@dtoffice/docx-engine'
 import { t } from '../i18n/locale'
 import type { PmNode } from './convert'
 

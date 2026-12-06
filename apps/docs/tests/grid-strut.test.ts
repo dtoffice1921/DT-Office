@@ -8,7 +8,7 @@
  */
 import { Editor } from '@tiptap/core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ParsedDocFull } from '@genoffice/docx-engine'
+import type { ParsedDocFull } from '@dtoffice/docx-engine'
 import { docStyleCss } from '../src/renderer/doc-style-css'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 
@@ -159,7 +159,7 @@ describe('docStyleCss grid strut face', () => {
     stubMetricsCanvas(1143, 286)
     mountBlankFace()
     const css = docStyleCss(parsedWith(GRID_SECT, 'ＭＳ 明朝'))
-    expect(css).toContain("@font-face { font-family:'GenOffice Grid Strut'")
+    expect(css).toContain("@font-face { font-family:'DTOffice Grid Strut'")
     expect(css).toContain('ascent-override:114.3%')
     expect(css).toContain('descent-override:28.6%')
     expect(css).toContain('GenOfficePUABlank.woff2')
@@ -167,7 +167,7 @@ describe('docStyleCss grid strut face', () => {
     // inheriting .doc-ea-strut paragraphs share the strut too
     expect(css).toContain(
       // !important: all-declared CJK paragraphs carry their chain inline and get the class too
-      ".doc-page :is(.doc-grid-strut,.doc-ea-strut) { font-family:'GenOffice Grid Strut',var(--doc-grid-strut-tail,serif) !important }",
+      ".doc-page :is(.doc-grid-strut,.doc-ea-strut) { font-family:'DTOffice Grid Strut',var(--doc-grid-strut-tail,serif) !important }",
     )
     expect(css).toContain('--doc-grid-strut-tail:')
   })
@@ -185,13 +185,13 @@ describe('docStyleCss grid strut face', () => {
     stubMetricsCanvas(880, 120)
     mountBlankFace()
     const css = docStyleCss(parsedWith(null, '\u6e38\u660e\u671d'))
-    expect(css).toContain("@font-face { font-family:'GenOffice Grid Strut'")
+    expect(css).toContain("@font-face { font-family:'DTOffice Grid Strut'")
     expect(css).toContain('ascent-override:88%')
     expect(css).toContain('.doc-page :is(.doc-grid-strut,.doc-ea-strut) {')
     // the CJK spans lead with the strut face too: their loaded range alias is
     // not the face the strut measured, and offset boxes union past the grid
     expect(css).toContain(
-      ".doc-page :is(.doc-grid-strut,.doc-ea-strut) .doc-east-asian-font { font-family:'GenOffice Grid Strut',",
+      ".doc-page :is(.doc-grid-strut,.doc-ea-strut) .doc-east-asian-font { font-family:'DTOffice Grid Strut',",
     )
     expect(docStyleCss(parsedWith(null, '\uff2d\uff33 \u660e\u671d'))).toContain('.doc-ea-strut')
   })
@@ -209,7 +209,7 @@ describe('docStyleCss grid strut face', () => {
     stubMetricsCanvas(969, 391)
     mountBlankFace()
     const css = docStyleCss(parsedWith(null, 'DengXian'))
-    expect(css).toContain("@font-face { font-family:'GenOffice Grid Strut'")
+    expect(css).toContain("@font-face { font-family:'DTOffice Grid Strut'")
     expect(css).toContain('ascent-override:96.9%')
     expect(css).toContain('descent-override:39.1%')
     expect(css).toContain('.doc-page :is(.doc-grid-strut,.doc-ea-strut) {')
@@ -231,7 +231,7 @@ describe('docStyleCss grid strut face', () => {
         },
       ),
     )
-    expect(css).toContain("@font-face { font-family:'GenOffice Grid Strut'")
+    expect(css).toContain("@font-face { font-family:'DTOffice Grid Strut'")
     expect(css).toContain('.doc-ea-strut')
   })
 

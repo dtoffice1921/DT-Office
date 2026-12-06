@@ -2,7 +2,7 @@ import JSZip from 'jszip'
 import { isEastAsianLangTag } from './char-class'
 import type { JSZipObject } from 'jszip'
 import { LAZY_MEDIA_PLACEHOLDER_BYTES, lazyMediaHashOf, lazyMediaUrl } from './lazy-media'
-import { parseCustGeom } from '@genoffice/pptx-engine/custgeom'
+import { parseCustGeom } from '@dtoffice/pptx-engine/custgeom'
 import { parseChartPartXml } from './chart'
 import { findInkRuns, stripInkRuns } from './ink'
 import { isMetafileMime, metafileToDataUrl } from './metafile'
@@ -9608,9 +9608,7 @@ async function resolveAllOleEquations(
   for (const [rId, rel] of rels.entries()) {
     if (
       rel.target &&
-      (rel.target.includes('embeddings/') ||
-        rel.target.endsWith('.bin') ||
-        candidateRids.has(rId))
+      (rel.target.includes('embeddings/') || rel.target.endsWith('.bin') || candidateRids.has(rId))
     ) {
       candidateRids.add(rId)
     }

@@ -6,13 +6,13 @@ Modele i klucze konfiguruje się w ustawieniach (wiersz konta w lewym dolnym rog
 
 ![Okno Ustawień](img/settings-general.png)
 
-- **Gemini w chmurze**: zaloguj się (przepływ z kodem urządzenia) i korzystaj — bez żadnej konfiguracji.
+- **Codex CLI**: Nowe profile używają bieżącej sesji Codex CLI. Zainstaluj Codex CLI, uruchom `codex login` i wybierz model w ustawieniach.
 - **Własne punkty końcowe (BYOK)**: Ustawienia ▸ Model AI przyjmuje adres bazowy i klucz API dla każdego protokołu — zgodny z OpenAI, Anthropic, Gemini, DeepSeek, DashScope (qwen) i inne. Klucze są przechowywane w pliku ustawień aplikacji na tym komputerze i wysyłane wyłącznie w nagłówkach żądań. Atlas Cloud należy do wbudowanych protokołów.
 - Dla każdej funkcji można wybrać inny model: czat/generowanie, generowanie obrazów, analiza obrazów.
 - **Testuj połączenie**: sprawdza osiągalność punktu końcowego i widoczność modelu przed zapisaniem.
 - Adresy bazowe mogą zawierać ścieżkę i ciąg zapytania (w stylu bramy); ścieżki punktów końcowych są dokładnie doklejane.
 
-## Integracja z wierszem poleceń (klasy Codex)
+## Integracja z wierszem poleceń — Codex CLI
 
 - Ustawienia przyjmują ścieżkę lokalnego programu CLI (katalogi domowe o znakach spoza ASCII i prefiks ~ działają; ~ jest rozwijany automatycznie); Wykryj modele odpytuje CLI o dostępne modele.
 - Walidacja sprawdza wyłącznie istnienie — bez ograniczeń dla zestawu znaków.

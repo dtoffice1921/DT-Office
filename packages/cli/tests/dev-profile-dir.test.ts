@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { controlEndpoint } from '../src/control'
-import { genofficeUserDataDir, genofficeUserDataDirs, guiOpenDocuments } from '../src/gui'
+import { dtofficeUserDataDir, dtofficeUserDataDirs, guiOpenDocuments } from '../src/gui'
 
 /** Where the packaged profile sits for this platform, under a fake home. */
 function appData(home: string): string {
@@ -26,21 +26,55 @@ function publish(dir: string, name: string, body: unknown): void {
 describe('userData directory list', () => {
   it('scans the dev profile under both spellings it has had', () => {
     const { env, home } = fakeHome()
-    const packaged = join(appData(home), 'GenOffice')
+    const packaged = join(appData(home), 'DTOffice')
     // The shell writes "-Dev" since genoffice#1879; " Dev" is what it wrote
     // before, and a profile nobody migrated is still there.
-    expect(genofficeUserDataDirs(env)).toEqual([packaged, `${packaged}-Dev`, `${packaged} Dev`])
+    expect(dtofficeUserDataDirs(env)).toEqual([
+      packaged,
+      ...[
+        'DT Office',
+        'GenOffice',
+        'AI Office',
+        'DTOffice-Dev',
+        'GenOffice-Dev',
+        'GenOffice Dev',
+        'DT Office-Dev',
+      ].map((name) => join(appData(home), name)),
+    ])
   })
 
   it('prefers the current spelling and keeps the packaged profile first', () => {
     const { env } = fakeHome()
-    const dirs = genofficeUserDataDirs(env)
-    expect(dirs[0]).toBe(genofficeUserDataDir(env))
-    expect(dirs.indexOf(`${dirs[0]}-Dev`)).toBeLessThan(dirs.indexOf(`${dirs[0]} Dev`))
+    const dirs = dtofficeUserDataDirs(env)
+    expect(dirs[0]).toBe(dtofficeUserDataDir(env))
+    expect(dirs.indexOf(`${dirs[0]}-Dev`)).toBeLessThan(
+      dirs.findIndex((dir) => dir.endsWith('/GenOffice Dev')),
+    )
   })
 
-  it('scans nothing else when GENOFFICE_USER_DATA is set', () => {
-    expect(genofficeUserDataDirs({ GENOFFICE_USER_DATA: '/u' })).toEqual(['/u'])
+  it('reopens a populated legacy profile and prefers a populated current profile', () => {
+    const { env, home } = fakeHome()
+    const base = appData(home)
+    const current = join(base, 'DTOffice')
+    const previous = join(base, 'DT Office')
+    mkdirSync(current, { recursive: true })
+    publish(previous, 'ai-settings.json', { provider: 'openai' })
+
+    expect(dtofficeUserDataDir(env)).toBe(previous)
+    publish(current, 'ai-settings.json', { provider: 'codex' })
+    expect(dtofficeUserDataDir(env)).toBe(current)
+    expect(dtofficeUserDataDir({ ...env, GENOFFICE_USER_DATA: '/legacy' })).toBe('/legacy')
+    expect(
+      dtofficeUserDataDir({
+        ...env,
+        GENOFFICE_USER_DATA: '/legacy',
+        DTOFFICE_USER_DATA: '/current',
+      }),
+    ).toBe('/current')
+  })
+
+  it('scans nothing else when DTOFFICE_USER_DATA is set', () => {
+    expect(dtofficeUserDataDirs({ DTOFFICE_USER_DATA: '/u' })).toEqual(['/u'])
   })
 })
 
@@ -81,7 +115,7 @@ describe('a dev shell is reachable', () => {
 
   it('covers both instances at once, which is what the write guard needs', () => {
     const { env, home } = fakeHome()
-    const packaged = join(appData(home), 'GenOffice')
+    const packaged = join(appData(home), 'DTOffice')
     const dev = join(appData(home), 'GenOffice-Dev')
     publish(packaged, 'open-documents.json', { pid: process.pid, paths: ['/a.docx'] })
     publish(dev, 'open-documents.json', { pid: process.pid, paths: ['/b.docx'] })

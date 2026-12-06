@@ -23,7 +23,7 @@ Světlý / Tmavý / Podle systému. Volba Podle systému sleduje vzhled operačn
 - **Pozice postranního panelu AI** (vlevo nebo vpravo), **Velikost textu panelu AI** a **Kontrola pravopisu v chatu AI**.
 - **Otevírat panel AI v nových dokumentech** — vypnuto, nový dokument začíná se složeným panelem, na jedno kliknutí.
 - **Automaticky ukládat všechny dokumenty** zapne ve výchozím stavu automatické ukládání v každém editoru; pro jedno okno ho můžete i nadále vypnout.
-- **Umístění pro ukládání** s tlačítkem **Změnit** a **Výchozí aplikace pro dokumenty Office**, aby DT Office přebíral .docx / .xlsx / .pptx.
+- **Umístění pro ukládání** s tlačítkem **Změnit** a **Výchozí aplikace pro dokumenty Office**, aby DTOffice přebíral .docx / .xlsx / .pptx.
 
 ## AI média a vyhledávání
 
@@ -39,22 +39,20 @@ Nejsou to přepínače — každá schopnost si vybere dodavatele, který ji pos
 
 ## Přiřazení jako výchozí aplikace
 
-Nastavení může zaregistrovat DT Office jako aplikaci pro soubory .docx / .xlsx / .pptx / .pdf a podobné (registrace výchozí aplikace na úrovni systému; potvrzení, když o něj systém požádá).
+Nastavení může zaregistrovat DTOffice jako aplikaci pro soubory .docx / .xlsx / .pptx / .pdf a podobné (registrace výchozí aplikace na úrovni systému; potvrzení, když o něj systém požádá).
 
 ## Informace o softwaru třetích stran a aktualizace
 
 - Nápověda ▸ Informace o softwaru třetích stran: úplný přehled licencí open source dodávaných s aplikací.
 - Nápověda ▸ Zkontrolovat aktualizace…: spustí ruční kontrolu; novější verze vyzve k instalaci.
 
-## Přihlášení ke Gemini
+## Codex CLI
 
-- Místo přihlášení (v nastavení nebo v seznamu cloudových projektů) používá postup s **kódem zařízení**: DT Office zobrazí kód a otevře přihlašovací stránku v prohlížeči; po dokončení postup pokračuje automaticky.
-- Přihlášení slouží pouze k: seznamu cloudových projektů a modelům hostovaným Geminiem. Bez něj fungují dál všechny místní funkce i vlastní modely.
-- Odhlášení je jedno kliknutí v nastavení.
+- **Codex CLI**: Nový profil používá relaci Codex CLI. Nainstalujte Codex CLI, spusťte `codex login` a vyberte model v nastavení.
 
 ## Integrace MCP (pro pokročilé uživatele a klienty AI)
 
-**Integrace** je panel, který propojí DT Office s programovým agentem, a má o tom vlastní kapitolu: Připojení programového agenta. Zkrátka — vyberte cestu (příkazová řádka, nebo MCP), řiďte se danou částí a pak začněte nový chat a zeptejte se.
+**Integrace** je panel, který propojí DTOffice s programovým agentem, a má o tom vlastní kapitolu: Připojení programového agenta. Zkrátka — vyberte cestu (příkazová řádka, nebo MCP), řiďte se danou částí a pak začněte nový chat a zeptejte se.
 
 ![Nastavení ▸ Integrace: tři kroky, pak řádky dovedností a možnosti MCP](img/settings-integrations.png)
 
@@ -62,8 +60,8 @@ Pod **Místní HTTP server** umí aplikace server spustit sama — přepínač z
 
 ## Přehled příkazů
 
-| Příkaz               | Co dělá                     |
-| -------------------- | --------------------------- |
-| `genoffice <soubor>` | otevře soubor               |
-| `genoffice mcp`      | spustí místní server MCP    |
-| `genoffice --help`   | všechny příkazy a přepínače |
+| Příkaz              | Co dělá                     |
+| ------------------- | --------------------------- |
+| `dtoffice <soubor>` | otevře soubor               |
+| `dtoffice mcp`      | spustí místní server MCP    |
+| `dtoffice --help`   | všechny příkazy a přepínače |

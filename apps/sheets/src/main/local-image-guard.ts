@@ -1,6 +1,6 @@
 import { closeSync, openSync, readSync, realpathSync, statSync } from 'node:fs'
 import { extname, isAbsolute, join, resolve, sep } from 'node:path'
-import { isSafeAttachmentPath } from '@genoffice/electron-utils'
+import { isSafeAttachmentPath } from '@dtoffice/electron-utils'
 
 export const MAX_LOCAL_IMAGE_BYTES = 20 * 1024 * 1024
 const ALLOWED_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif'])
@@ -87,9 +87,7 @@ export function validateLocalImagePath(
   if (!rawPath || rawPath.includes('\0')) {
     return { ok: false, reason: 'not-absolute' }
   }
-  const expanded = rawPath.startsWith('~/')
-    ? join(options.homeDir, rawPath.slice(2))
-    : rawPath
+  const expanded = rawPath.startsWith('~/') ? join(options.homeDir, rawPath.slice(2)) : rawPath
   if (!isAbsolute(expanded)) {
     return { ok: false, reason: 'not-absolute' }
   }
@@ -130,7 +128,10 @@ export function validateLocalImagePath(
     return { ok: false, reason: 'forbidden' }
   }
 
-  if (!ALLOWED_IMAGE_EXTS.has(extname(realPath).toLowerCase()) || !hasAllowedImageMagicBytes(realPath)) {
+  if (
+    !ALLOWED_IMAGE_EXTS.has(extname(realPath).toLowerCase()) ||
+    !hasAllowedImageMagicBytes(realPath)
+  ) {
     return { ok: false, reason: 'bad-type' }
   }
 

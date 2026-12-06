@@ -21,7 +21,7 @@ import {
   type GeneratedBlock,
   type ParaFormat,
   type Run,
-} from '@genoffice/docx-engine'
+} from '@dtoffice/docx-engine'
 import {
   COLOR_BY_INDEX,
   characterFormattingOf,

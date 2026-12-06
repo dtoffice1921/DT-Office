@@ -17,7 +17,7 @@ import {
 } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/core'
 import type { EditorState } from '@tiptap/pm/state'
-import { parseLazyMediaUrl } from '@genoffice/docx-engine'
+import { parseLazyMediaUrl } from '@dtoffice/docx-engine'
 import { PERSISTABLE_IMAGE_URL } from './persistable-image'
 
 const DEFAULT_MAX_PASTE_IMAGE_WIDTH_PX = 580
@@ -275,16 +275,16 @@ export function positiveImgPx(
  * Parse a persistable raster image data URL (PNG/JPEG/JPG/GIF), normalizing
  * case, stripping base64 whitespace/newlines, and mapping image/jpg -> image/jpeg.
  */
-export function parsePersistableDataUrl(
-  dataUrl: string,
-): { mime: 'image/png' | 'image/jpeg' | 'image/gif'; base64: string; normalizedUrl: string } | null {
+export function parsePersistableDataUrl(dataUrl: string): {
+  mime: 'image/png' | 'image/jpeg' | 'image/gif'
+  base64: string
+  normalizedUrl: string
+} | null {
   const m = /^data:(image\/(?:png|jpeg|jpg|gif));base64,(.+)$/is.exec(dataUrl.trim())
   if (!m) return null
   const rawMime = m[1].toLowerCase()
   const mime = (rawMime === 'image/jpg' ? 'image/jpeg' : rawMime) as
-    | 'image/png'
-    | 'image/jpeg'
-    | 'image/gif'
+    'image/png' | 'image/jpeg' | 'image/gif'
   const base64 = m[2].replace(/\s+/g, '')
   if (!base64) return null
   return { mime, base64, normalizedUrl: `data:${mime};base64,${base64}` }
@@ -336,13 +336,7 @@ export function decodeImageDimensionsFromDataUrl(
   }
   if (parsed.mime === 'image/gif') {
     const bytes = decodeBase64Prefix(parsed.base64, 16)
-    if (
-      !bytes ||
-      bytes.length < 10 ||
-      bytes[0] !== 0x47 ||
-      bytes[1] !== 0x49 ||
-      bytes[2] !== 0x46
-    )
+    if (!bytes || bytes.length < 10 || bytes[0] !== 0x47 || bytes[1] !== 0x49 || bytes[2] !== 0x46)
       return null
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
     const widthPx = view.getUint16(6, true)
@@ -439,12 +433,7 @@ function withDomAttrs(spec: DOMOutputSpec, extra: Record<string, string>): DOMOu
   if (hasAttrs) {
     return [tag, { ...(second as Record<string, unknown>), ...extra }, ...rest] as DOMOutputSpec
   }
-  return [
-    tag,
-    { ...extra },
-    ...(second === undefined ? [] : [second]),
-    ...rest,
-  ] as DOMOutputSpec
+  return [tag, { ...extra }, ...(second === undefined ? [] : [second]), ...rest] as DOMOutputSpec
 }
 
 /**
@@ -693,9 +682,7 @@ export function createClipboardSerializer(
     nodes.docInlineMath = (node) =>
       withDomAttrs(orig(node), {
         [DT_CLIP_ATTR]: '1',
-        [INLINE_MATH_PAYLOAD_ATTR]: JSON.stringify(
-          packAttrs(node.attrs, INLINE_MATH_RESTORE_KEYS),
-        ),
+        [INLINE_MATH_PAYLOAD_ATTR]: JSON.stringify(packAttrs(node.attrs, INLINE_MATH_RESTORE_KEYS)),
       })
   }
 
@@ -788,9 +775,11 @@ export function adaptPastedSliceForTarget(slice: Slice, state: EditorState): Sli
   return new Slice(converted, slice.openStart, slice.openEnd)
 }
 
-async function fetchImageAsPersistableDataUrl(
-  src: string,
-): Promise<{ dataUrl: string; base64: string; mime: 'image/png' | 'image/jpeg' | 'image/gif' } | null> {
+async function fetchImageAsPersistableDataUrl(src: string): Promise<{
+  dataUrl: string
+  base64: string
+  mime: 'image/png' | 'image/jpeg' | 'image/gif'
+} | null> {
   try {
     const res = await fetch(src)
     if (!res.ok) return null

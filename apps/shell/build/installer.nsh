@@ -1,5 +1,5 @@
-; Keeps the genoffice command line (resources\cli, holding genoffice.cmd and the
-; extension-less genoffice for Git Bash) on the installing user's PATH for the
+; Keeps the dtoffice document CLI (resources\cli, holding dtoffice.cmd and the
+; extension-less dtoffice for Git Bash plus the genoffice aliases) on the installing user's PATH for the
 ; lifetime of the install. The value is read and written unexpanded
 ; (REG_EXPAND_SZ) so entries such as %USERPROFILE%\bin survive, and Explorer
 ; is told about the change so terminals opened afterwards see it.
@@ -84,8 +84,8 @@
 !macro customCheckAppRunning
   !ifndef BUILD_UNINSTALLER
     ; When allowToChangeInstallationDirectory is enabled, assistedInstaller's
-    ; instFilesPre appends "\DT Office" if the existing InstallLocation doesn't
-    ; contain "DT Office" (e.g., upgrades from "GenOffice" or custom folders).
+    ; instFilesPre appends "\DTOffice" if the existing InstallLocation doesn't
+    ; contain "DTOffice" (e.g., upgrades from "GenOffice" or custom folders).
     ; Restore the exact existing install folder so manual upgrades stay in-place.
     ${ifNot} ${Silent}
     ${andIfNot} ${isUpdated}
@@ -93,8 +93,10 @@
       ${if} $R0 != ""
       ${andIf} "$INSTDIR" == "$R0\${APP_FILENAME}"
         ${if} ${FileExists} "$R0\${APP_EXECUTABLE_FILENAME}"
+        ${orIf} ${FileExists} "$R0\DT Office.exe"
         ${orIf} ${FileExists} "$R0\GenOffice.exe"
         ${orIf} ${FileExists} "$R0\${UNINSTALL_FILENAME}"
+        ${orIf} ${FileExists} "$R0\Uninstall DT Office.exe"
         ${orIf} ${FileExists} "$R0\Uninstall GenOffice.exe"
           StrCpy $INSTDIR "$R0"
           StrCpy $appExe "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
@@ -104,7 +106,10 @@
   !endif
 
   !insertmacro GenOfficeStopAppBinary "${APP_EXECUTABLE_FILENAME}" "Primary"
-  ; Also close legacy GenOffice.exe when upgrading in-place across the rename.
+  ; Close the earlier executables when upgrading in-place across the rename.
+  ${if} ${FileExists} "$INSTDIR\DT Office.exe"
+    !insertmacro GenOfficeStopAppBinary "DT Office.exe" "Previous"
+  ${endIf}
   ${if} ${FileExists} "$INSTDIR\GenOffice.exe"
     !insertmacro GenOfficeStopAppBinary "GenOffice.exe" "Legacy"
   ${endIf}
@@ -149,6 +154,7 @@
     ${andIf} $oldStartMenuLink != $newStartMenuLink
       !insertmacro GenOfficeRemoveShortcutIfExists "$oldStartMenuLink"
     ${endIf}
+    !insertmacro GenOfficeRemoveShortcutIfExists "$SMPROGRAMS\DT Office.lnk"
     ${if} "$SMPROGRAMS\GenOffice.lnk" != $newStartMenuLink
       !insertmacro GenOfficeRemoveShortcutIfExists "$SMPROGRAMS\GenOffice.lnk"
     ${endIf}
@@ -173,6 +179,8 @@
       ${elseif} $oldDesktopLink != ""
       ${andIf} ${FileExists} "$oldDesktopLink"
         StrCpy $R2 "1"
+      ${elseif} ${FileExists} "$DESKTOP\DT Office.lnk"
+        StrCpy $R2 "1"
       ${elseif} ${FileExists} "$DESKTOP\GenOffice.lnk"
         StrCpy $R2 "1"
       ${endIf}
@@ -181,6 +189,7 @@
       ${andIf} $oldDesktopLink != $newDesktopLink
         !insertmacro GenOfficeRemoveShortcutIfExists "$oldDesktopLink"
       ${endIf}
+      !insertmacro GenOfficeRemoveShortcutIfExists "$DESKTOP\DT Office.lnk"
       ${if} "$DESKTOP\GenOffice.lnk" != $newDesktopLink
         !insertmacro GenOfficeRemoveShortcutIfExists "$DESKTOP\GenOffice.lnk"
       ${endIf}

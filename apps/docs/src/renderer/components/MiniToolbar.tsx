@@ -10,7 +10,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react'
 import type { Editor } from '@tiptap/core'
-import { isSymbolFontFamily, useScrollWindow } from '@genoffice/ui'
+import { isSymbolFontFamily, useScrollWindow } from '@dtoffice/ui'
 import { HIGHLIGHT_CSS } from '../editor/extensions'
 import type { InkTool } from '../editor/ink'
 import { setInactiveSelectionShown } from '../editor/inactive-selection'

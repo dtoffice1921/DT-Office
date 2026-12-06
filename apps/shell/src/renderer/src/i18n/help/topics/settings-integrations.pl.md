@@ -23,7 +23,7 @@ Jasny / Ciemny / Zgodnie z systemem. Opcja Zgodnie z systemem podąża za wyglą
 - **Położenie panelu bocznego AI** (po lewej lub po prawej), **Rozmiar tekstu panelu AI** i **Sprawdzanie pisowni w czacie AI**.
 - **Otwieraj panel AI w nowych dokumentach** — wyłączone, nowy dokument zaczyna się ze zwiniętym panelem, jedno kliknięcie stąd.
 - **Automatycznie zapisuj wszystkie dokumenty** włącza AutoSave domyślnie w każdym edytorze; nadal można je wyłączyć dla jednego okna.
-- **Lokalizacja zapisu** z przyciskiem **Zmień** oraz **Domyślna aplikacja dla dokumentów Office**, aby przejąć .docx / .xlsx / .pptx dla DT Office.
+- **Lokalizacja zapisu** z przyciskiem **Zmień** oraz **Domyślna aplikacja dla dokumentów Office**, aby przejąć .docx / .xlsx / .pptx dla DTOffice.
 
 ## Media i wyszukiwanie AI
 
@@ -39,22 +39,20 @@ To nie są przełączniki — każda możliwość wybiera dostawcę, który ją 
 
 ## Powiązanie z aplikacją domyślną
 
-Ustawienia mogą zarejestrować DT Office jako obsługę plików .docx / .xlsx / .pptx / .pdf i podobnych (rejestracja aplikacji domyślnej na poziomie systemu; potwierdzenie, gdy aplikacja o to poprosi).
+Ustawienia mogą zarejestrować DTOffice jako obsługę plików .docx / .xlsx / .pptx / .pdf i podobnych (rejestracja aplikacji domyślnej na poziomie systemu; potwierdzenie, gdy aplikacja o to poprosi).
 
 ## Informacje o oprogramowaniu innych firm i aktualizacje
 
 - Pomoc ▸ Informacje o oprogramowaniu innych firm: pełny wykaz licencji open source dołączony do aplikacji.
 - Pomoc ▸ Sprawdź aktualizacje…: uruchamia ręczne sprawdzenie; nowsza wersja wyświetla monit o instalacji.
 
-## Logowanie do Gemini
+## Codex CLI
 
-- Punkt logowania (w ustawieniach lub na liście projektów w chmurze) korzysta z przepływu z **kodem urządzenia**: DT Office pokazuje kod i otwiera stronę logowania w przeglądarce; po zakończeniu proces przebiega dalej automatycznie.
-- Logowanie służy wyłącznie do: listy projektów w chmurze i modeli hostowanych przez Gemini. Bez niego wszystkie funkcje lokalne i modele niestandardowe działają dalej.
-- Wylogowanie to jedno kliknięcie w ustawieniach.
+- **Codex CLI**: Nowe profile używają bieżącej sesji Codex CLI. Zainstaluj Codex CLI, uruchom `codex login` i wybierz model w ustawieniach.
 
 ## Integracja MCP (dla zaawansowanych użytkowników i klientów AI)
 
-Do **Integracji** łączy DT Office z agentem programistycznym i ma własny artykuł: Podłączenie z agentem programistycznym. Wersja skrócona — wybierz drogę (wiersz poleceń albo MCP), przejdź tę część, a potem rozpocznij nową rozmowę i zapytaj.
+Do **Integracji** łączy DTOffice z agentem programistycznym i ma własny artykuł: Podłączenie z agentem programistycznym. Wersja skrócona — wybierz drogę (wiersz poleceń albo MCP), przejdź tę część, a potem rozpocznij nową rozmowę i zapytaj.
 
 ![Ustawienia ▸ Integracje: trzy kroki, potem wiersze umiejętności i opcje MCP](img/settings-integrations.png)
 
@@ -62,8 +60,8 @@ W sekcji **Lokalny serwer HTTP** aplikacja może też sama uruchomić ten serwer
 
 ## Ściągawka z poleceń
 
-| Polecenie          | Co robi                      |
-| ------------------ | ---------------------------- |
-| `genoffice <plik>` | otwiera plik                 |
-| `genoffice mcp`    | uruchamia lokalny serwer MCP |
-| `genoffice --help` | wszystkie polecenia i opcje  |
+| Polecenie         | Co robi                      |
+| ----------------- | ---------------------------- |
+| `dtoffice <plik>` | otwiera plik                 |
+| `dtoffice mcp`    | uruchamia lokalny serwer MCP |
+| `dtoffice --help` | wszystkie polecenia i opcje  |

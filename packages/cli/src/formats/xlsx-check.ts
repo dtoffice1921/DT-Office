@@ -1,11 +1,11 @@
-import { parseRange } from '@genoffice/xlsx-gateway/domain/cell-address'
-import { splitSheetRef } from '@genoffice/xlsx-gateway/domain/chart-visual'
-import { parseRelationships, parseSheetElements } from '@genoffice/xlsx-gateway/gateway/xlsx-sheets'
+import { parseRange } from '@dtoffice/xlsx-gateway/domain/cell-address'
+import { splitSheetRef } from '@dtoffice/xlsx-gateway/domain/chart-visual'
+import { parseRelationships, parseSheetElements } from '@dtoffice/xlsx-gateway/gateway/xlsx-sheets'
 import {
   FORMULA_REFERENCE_PATTERN,
   qualifierMatches,
-} from '@genoffice/xlsx-gateway/gateway/xlsx-structure'
-import { assertZipInflatesWithinLimits, assertZipWithinLimits } from '@genoffice/docx-engine'
+} from '@dtoffice/xlsx-gateway/gateway/xlsx-structure'
+import { assertZipInflatesWithinLimits, assertZipWithinLimits } from '@dtoffice/docx-engine'
 import JSZip from 'jszip'
 import { excerpt, PLACEHOLDER, textWidthPx, type IssueDraft } from '../check'
 import { displayText } from './xlsx'

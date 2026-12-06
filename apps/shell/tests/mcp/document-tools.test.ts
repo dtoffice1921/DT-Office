@@ -17,7 +17,7 @@ import { makeMcpTempDir, removeTempDir, startAuthenticatedMcpServer } from './he
 /**
  * The docx tool surface over a real MCP session. Files are written to a temp dir
  * that stands in for the app default save folder. The headless tools delegate to
- * the bundled genoffice CLI (a fake here), so these assert the argv/stdin the
+ * the bundled dtoffice CLI (a fake here), so these assert the argv/stdin the
  * tools build — document fidelity is the CLI's own test surface.
  */
 
@@ -554,7 +554,7 @@ describe('headless fill_template / read_docx_properties', () => {
   it('read_docx_properties returns the CLI-reported properties', async () => {
     cli.setDocProperties({
       core: { title: 'Report', author: 'Ada' },
-      app: { application: 'GenOffice' },
+      app: { application: 'DTOffice' },
       custom: { Department: 'Ops' },
     })
     const path = join(dir, 'report.docx')

@@ -8,13 +8,13 @@ import { join } from 'node:path'
 
 import { BrowserWindow, dialog } from 'electron'
 
-import { isHeadlessMode, showSaveDialogWithMemory } from '@genoffice/electron-utils'
+import { isHeadlessMode, showSaveDialogWithMemory } from '@dtoffice/electron-utils'
 
 import { atomicWriteFile } from './atomic-write'
 import { evenPageRanges, stitchPlan, type PageVariant } from './pdf-page-variants'
 import { printOptionsFor } from './print-options'
-import { printPdfViaCups, printToPdfOptionsFor } from '@genoffice/electron-utils/print-cups'
-import { printOutcome, resolveCupsDuplexJob } from '@genoffice/electron-utils/print-job'
+import { printPdfViaCups, printToPdfOptionsFor } from '@dtoffice/electron-utils/print-cups'
+import { printOutcome, resolveCupsDuplexJob } from '@dtoffice/electron-utils/print-job'
 
 import type { IpcMainInvokeEvent, WebContents } from 'electron'
 import type { PDFDocument } from 'pdf-lib'
@@ -136,7 +136,9 @@ export async function printWorkbook(
       )
     })
     const result = printOutcome(outcome.success, outcome.failureReason, Boolean(printOpts.silent))
-    return result.ok ? { ok: true } : { ok: false, ...(result.error ? { error: result.error } : {}) }
+    return result.ok
+      ? { ok: true }
+      : { ok: false, ...(result.error ? { error: result.error } : {}) }
   } catch (error: unknown) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
   } finally {

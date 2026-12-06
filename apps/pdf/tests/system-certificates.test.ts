@@ -116,12 +116,12 @@ describe('listing and exporting with a stubbed platform', () => {
         const script = args[args.length - 1]!
         scripts.push(script)
         expect(script).not.toContain('Export-PfxCertificate')
-        expect(options?.env?.GENOFFICE_THUMBPRINT).toBe(thumbprint)
+        expect(options?.env?.DTOFFICE_THUMBPRINT).toBe(thumbprint)
         if (script.includes('X509Chain')) {
           return ok(JSON.stringify([Buffer.from(der, 'binary').toString('base64')]))
         }
         // Stand-in for CNG: sign the SHA-256 digest with PKCS#1 v1.5
-        const digest = Buffer.from(options!.env!.GENOFFICE_DIGEST!, 'hex')
+        const digest = Buffer.from(options!.env!.DTOFFICE_DIGEST!, 'hex')
         const fakeMd = {
           algorithm: 'sha256',
           digest: () => forge.util.createBuffer(digest.toString('binary')),

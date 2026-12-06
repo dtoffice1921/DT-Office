@@ -1,8 +1,8 @@
 /**
- * GenOffice's own Genspark identity: device-code login (office_addin_auth,
+ * DTOffice's own Genspark identity: device-code login (office_addin_auth,
  * app_type=genoffice) minting a gsk API key named "genoffice" — the key_name
  * lands in billing as billing_tag, attributing all traffic (incl. gsk CLI
- * subprocesses) to GenOffice. Stored in ~/.genoffice/auth.json, deliberately
+ * subprocesses) to DTOffice. Stored in ~/.genoffice/auth.json, deliberately
  * NOT the shared config.json that Claw Desktop overwrites on every launch.
  *
  * Flow: POST /device_code → browser approve → poll /token for a 30-day Bearer
@@ -127,9 +127,13 @@ async function loginFetchChannels(): Promise<(typeof fetch)[]> {
   return proxyFallbackPreferred ? [fallback, primary] : [primary, fallback]
 }
 
-/** Override dir via GENOFFICE_AUTH_DIR (test isolation). */
+/** Override dir via DTOFFICE_AUTH_DIR (test isolation). */
 export function genofficeAuthPath(): string {
-  return join(process.env.GENOFFICE_AUTH_DIR || join(homedir(), '.genoffice'), 'auth.json')
+  return join(
+    (process.env.DTOFFICE_AUTH_DIR ?? process.env.GENOFFICE_AUTH_DIR) ||
+      join(homedir(), '.genoffice'),
+    'auth.json',
+  )
 }
 
 export interface GenofficeAuth {
@@ -169,7 +173,7 @@ export function reloadGenofficeAuth(): void {
   cachedAuth = undefined
 }
 
-/** The GenOffice-named api key; '' when not signed in. Cached (invalidated by login/logout). */
+/** The GenOffice-named API key; '' when not signed in. Cached (invalidated by login/logout). */
 export function genofficeApiKey(): string {
   return loadGenofficeAuth()?.apiKey ?? ''
 }
@@ -220,7 +224,9 @@ async function httpJson(
   for (const [i, impl] of channels.entries()) {
     try {
       const attempt =
-        process.env.GENOFFICE_NATIVE_WAF !== '0' ? await nativeWaf.prepare(url, init, impl) : init
+        (process.env.DTOFFICE_NATIVE_WAF ?? process.env.GENOFFICE_NATIVE_WAF) !== '0'
+          ? await nativeWaf.prepare(url, init, impl)
+          : init
       // per-attempt timeout: a blackholed direct connection would otherwise
       // hang for the OS TCP timeout before the fallback ever runs
       resp = await impl(url, {
@@ -298,7 +304,9 @@ async function revokeKey(cookie: string, keyId: string, signal: AbortSignal): Pr
   const fetcher = resolveFetch()
   await fetcher(
     url,
-    process.env.GENOFFICE_NATIVE_WAF !== '0' ? await nativeWaf.prepare(url, init, fetcher) : init,
+    (process.env.DTOFFICE_NATIVE_WAF ?? process.env.GENOFFICE_NATIVE_WAF) !== '0'
+      ? await nativeWaf.prepare(url, init, fetcher)
+      : init,
   )
 }
 
@@ -429,7 +437,7 @@ async function runDeviceLogin(
 let activeLogin: { cancel: () => void } | null = null
 
 /**
- * Starts the GenOffice device-code login, cancelling a previous in-flight one
+ * Starts the DTOffice device-code login, cancelling a previous in-flight one
  * (its device code would otherwise be approved into a dead flow). The caller
  * opens `url` in the system browser. Returns whether the flow was started.
  */
@@ -498,7 +506,7 @@ export function setGenofficeLoginOpener(openUrl: ((url: string) => void) | null)
 }
 
 /**
- * Drops GenOffice's own key from memory and disk when it equals `key` (the
+ * Drops DTOffice's own key from memory and disk when it equals `key` (the
  * server answered 401: expired or revoked), so hasGskAuth() turns false and
  * the existing sign-in UI shows. Returns whether our key was dropped.
  */
@@ -614,7 +622,7 @@ export function ensureGenofficeLogin(openUrl: (url: string) => void): void {
 }
 
 /**
- * Signs out of GenOffice only: best-effort server-side revoke of the
+ * Signs out of DTOffice only: best-effort server-side revoke of the
  * genoffice key, then local removal. The shared gsk CLI login
  * (~/.genspark-tool-cli) is untouched — terminal gsk and Claw keep working.
  */

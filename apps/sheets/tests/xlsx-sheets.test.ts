@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest'
 import {
   applyCellEditsToXlsx,
   assertOnlyTouchedEntriesChanged,
-} from '@genoffice/xlsx-gateway/gateway/xlsx-gateway'
-import { relsPathFor, resolveRelTarget } from '@genoffice/xlsx-gateway/gateway/xlsx-drawing-add'
+} from '@dtoffice/xlsx-gateway/gateway/xlsx-gateway'
+import { relsPathFor, resolveRelTarget } from '@dtoffice/xlsx-gateway/gateway/xlsx-drawing-add'
 import {
   classifyRemovedSheetRels,
   definedNamesUseToken,
@@ -20,7 +20,7 @@ import {
   stripPageSetupRelIds,
   tableDisplayName,
   validateSheetName,
-} from '@genoffice/xlsx-gateway/gateway/xlsx-sheets'
+} from '@dtoffice/xlsx-gateway/gateway/xlsx-sheets'
 import {
   buildCompatibilityFixture,
   buildSatelliteSheetFixture,
@@ -678,7 +678,15 @@ describe('combined sheet operations', () => {
   it('skips fullCalcOnLoad="1" when edits contain a =DT() formula', async () => {
     const mutation = await applyCellEditsToXlsx(
       await buildSheetsFixture(),
-      [{ sheetName: 'Data', row: 0, column: 2, writeValue: true, cell: { value: 'ok', formula: '=DT("hi")' } }],
+      [
+        {
+          sheetName: 'Data',
+          row: 0,
+          column: 2,
+          writeValue: true,
+          cell: { value: 'ok', formula: '=DT("hi")' },
+        },
+      ],
       [],
       [],
     )

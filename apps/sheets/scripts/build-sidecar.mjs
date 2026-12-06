@@ -10,8 +10,8 @@ import { fileURLToPath } from 'node:url'
 const sheetsDir = join(dirname(fileURLToPath(import.meta.url)), '..')
 const probe = spawnSync('cargo', ['--version'], { stdio: 'ignore' })
 if (probe.error || probe.status !== 0) {
-  if (process.env.GENOFFICE_REQUIRE_NATIVE === '1') {
-    console.error('[sheets] ERROR: cargo not found and GENOFFICE_REQUIRE_NATIVE=1 is set')
+  if ((process.env.DTOFFICE_REQUIRE_NATIVE ?? process.env.GENOFFICE_REQUIRE_NATIVE) === '1') {
+    console.error('[sheets] ERROR: cargo not found and DTOFFICE_REQUIRE_NATIVE=1 is set')
     process.exit(1)
   }
   console.log('[sheets] cargo not found, skipping native:build')

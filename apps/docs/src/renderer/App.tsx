@@ -33,7 +33,7 @@ import {
   useAutoSavePref,
   useAiSidebarEnabled,
   useEditorDefaultPrefs,
-} from '@genoffice/ui'
+} from '@dtoffice/ui'
 import { commentAnchors, commentIdsAt, wordRangeAtCaret } from './editor/comments'
 import { setFieldInstr, toggleAllFieldCodes, type FieldRange } from './editor/field-codes'
 import { linkTarget } from './editor/link-actions'
@@ -105,7 +105,7 @@ import {
   type Watermark,
   type WatermarkSpec,
   type CommentImage,
-} from '@genoffice/docx-engine'
+} from '@dtoffice/docx-engine'
 import type {
   AiDocContent,
   AiSettings,
@@ -1594,7 +1594,7 @@ export function App() {
         const internalHtml = !!html && !isForeignPasteHtml(html)
         // image-only copies keep the bitmap even when text/plain carries the
         // source URL (browser "Copy image" does that) — Word pastes the picture.
-        // Internal DT Office copies carry rich metadata (data-image-meta /
+        // Internal DTOffice copies carry rich metadata (data-image-meta /
         // data-dt-clip / data-pm-slice) in text/html and must keep going
         // through the HTML parser so size/align/wrap/transforms survive.
         if (imageFile && !internalHtml && (!text.trim() || imageOnlyHtml)) {
@@ -2314,7 +2314,7 @@ export function App() {
 
   // window title follows the document, so the OS window list and Switch Window show file names
   useEffect(() => {
-    document.title = doc ? doc.fileName : 'DT Office Docs'
+    document.title = doc ? doc.fileName : 'DTOffice Docs'
   }, [doc])
 
   useEffect(() => window.desktop.onTeardown?.(() => setTornDown(true)), [])
@@ -2363,7 +2363,21 @@ export function App() {
       setLiveDocCjk(has)
     }
     let timer = 0
-    const onUpdate = ({ transaction }: { transaction: { steps: Array<{ slice?: { content?: { descendants: (cb: (n: { isText?: boolean; text?: string }) => boolean | void) => void } }; from?: number; to?: number }> } }) => {
+    const onUpdate = ({
+      transaction,
+    }: {
+      transaction: {
+        steps: Array<{
+          slice?: {
+            content?: {
+              descendants: (cb: (n: { isText?: boolean; text?: string }) => boolean | void) => void
+            }
+          }
+          from?: number
+          to?: number
+        }>
+      }
+    }) => {
       // Fast path: when we already know no CJK exists and this update only inserted text,
       // check only the inserted slice instead of walking the entire document on every keystroke.
       if (hasCjkCached === false) {
@@ -3270,7 +3284,7 @@ export function App() {
       window.desktop.onZoteroRequest(async (request) => {
         try {
           const activeEditor = editorRef.current
-          if (!activeEditor) throw new Error('No active DT Office document')
+          if (!activeEditor) throw new Error('No active DTOffice document')
           const controller =
             zoteroControllerRef.current ??
             new ZoteroDocumentController(activeEditor, {
@@ -3316,7 +3330,11 @@ export function App() {
           missingMap.set(pos, node.attrs)
         })
       }
-      if (transaction && transaction.mapping.maps.length > 0 && transaction.steps.length === transaction.mapping.maps.length) {
+      if (
+        transaction &&
+        transaction.mapping.maps.length > 0 &&
+        transaction.steps.length === transaction.mapping.maps.length
+      ) {
         const maps = transaction.mapping.maps
         let scannedFull = false
         for (let i = 0; i < maps.length; i++) {
@@ -6348,7 +6366,9 @@ export function App() {
         if (block) {
           try {
             const pos = editor.view.posAtDOM(block, 0)
-            dirtyIdx = editor.state.doc.resolve(Math.min(pos, editor.state.doc.content.size)).index(0)
+            dirtyIdx = editor.state.doc
+              .resolve(Math.min(pos, editor.state.doc.content.size))
+              .index(0)
           } catch {
             dirtyIdx = null
           }
@@ -7660,7 +7680,7 @@ export function App() {
     if (gap) startGapHfEditRef.current(gap)
   }, [])
 
-  // genoffice CLI (`open --block`, `selection`): the shell evaluates this hook
+  // dtoffice CLI (`open --block`, `selection`): the shell evaluates this hook
   useEffect(() => {
     ;(window as unknown as Record<string, unknown>).__genofficeControl = (req: ControlRequest) =>
       handleDocsControl(req, editor, doc !== null)

@@ -2,7 +2,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/core'
-import type { SectionSettings, TabStop } from '@genoffice/docx-engine'
+import type { SectionSettings, TabStop } from '@dtoffice/docx-engine'
 import { Ruler, VerticalRuler } from '../src/renderer/components/Ruler'
 import { MarginDialog } from '../src/renderer/components/MarginDialog'
 import { TabsDialog } from '../src/renderer/components/TabsDialog'
@@ -218,10 +218,14 @@ describe('Tab stop vs indent marker distinction & selection preservation', () =>
 
     const firstLine = container.querySelector('.ruler-ind-firstLine') as HTMLElement
     act(() => {
-      firstLine.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: 96, clientY: 4 }))
+      firstLine.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, clientX: 96, clientY: 4 }),
+      )
     })
     act(() => {
-      window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 144, clientY: 160 }))
+      window.dispatchEvent(
+        new MouseEvent('mousemove', { bubbles: true, clientX: 144, clientY: 160 }),
+      )
     })
     act(() => {
       window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 144, clientY: 160 }))
@@ -266,13 +270,17 @@ describe('TabsDialog', () => {
       posInput.value = '2"'
       posInput.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    const updateBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Update')!
+    const updateBtn = [...container.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Update',
+    )!
     act(() => updateBtn.click())
     expect(rows()[0]!.textContent).toContain('2"')
 
     // Select the inherited stop (3") and clear it -> should emit a clear stop on OK
     act(() => rows()[1]!.click())
-    const clearBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Clear')!
+    const clearBtn = [...container.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Clear',
+    )!
     act(() => clearBtn.click())
     expect(rows()).toHaveLength(1)
 
@@ -281,8 +289,12 @@ describe('TabsDialog', () => {
       posInput.value = '4"'
       posInput.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    const centerRadio = container.querySelector<HTMLInputElement>('input[name="tab-align"][value="center"]')!
-    const dotRadio = container.querySelector<HTMLInputElement>('input[name="tab-leader"][value="dot"]')!
+    const centerRadio = container.querySelector<HTMLInputElement>(
+      'input[name="tab-align"][value="center"]',
+    )!
+    const dotRadio = container.querySelector<HTMLInputElement>(
+      'input[name="tab-leader"][value="dot"]',
+    )!
     act(() => {
       centerRadio.click()
       dotRadio.click()
@@ -369,9 +381,7 @@ describe('DocDocument sectionHistory undo/redo', () => {
           .setDocAttribute('sectionHistory', JSON.stringify({ step: 0 }))
           .setMeta('addToHistory', false),
       )
-      ed.view.dispatch(
-        ed.state.tr.setDocAttribute('sectionHistory', JSON.stringify({ step: 1 })),
-      )
+      ed.view.dispatch(ed.state.tr.setDocAttribute('sectionHistory', JSON.stringify({ step: 1 })))
     })
     expect(ed.state.doc.attrs.sectionHistory).toBe(JSON.stringify({ step: 1 }))
     expect(ed.can().undo()).toBe(true)

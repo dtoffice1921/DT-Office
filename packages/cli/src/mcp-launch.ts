@@ -1,8 +1,8 @@
 /**
- * How an MCP client starts `genoffice mcp`. Shared by the app's Settings snippet
- * and `genoffice mcp install` so the two cannot drift. Clients spawn without a
- * shell, so on Windows neither genoffice.cmd nor `cmd /c` is safe (a path with
- * a space splits); the entry does what genoffice.cmd does instead: the app
+ * How an MCP client starts `dtoffice mcp`. Shared by the app's Settings snippet
+ * and `dtoffice mcp install` so the two cannot drift. Clients spawn without a
+ * shell, so on Windows neither dtoffice.cmd nor `cmd /c` is safe (a path with
+ * a space splits); the entry does what dtoffice.cmd does instead: the app
  * binary as Node on the bundled CLI. Pure string code: the renderer imports it.
  */
 export interface McpLaunch {
@@ -16,7 +16,7 @@ export interface McpLaunch {
  * agent config shape carries (`mcp install --compact-schemas` writes it), so an
  * entry that asks for them is still the same launcher, just with one option.
  */
-export const COMPACT_SCHEMAS_ENV = 'GENOFFICE_MCP_COMPACT_SCHEMAS'
+export const COMPACT_SCHEMAS_ENV = 'DTOFFICE_MCP_COMPACT_SCHEMAS'
 
 /** The same launch with compact MCP tool schemas turned on. */
 export function withCompactSchemas(launch: McpLaunch): McpLaunch {
@@ -25,7 +25,7 @@ export function withCompactSchemas(launch: McpLaunch): McpLaunch {
 
 const isWindowsPath = (p: string) => p.includes('\\')
 
-/** The app's snippet: the bare name once genoffice is on the PATH, else the launcher itself. */
+/** The app's snippet: the bare name once dtoffice is on the PATH, else the launcher itself. */
 export function mcpLaunch(
   cli: {
     status: string
@@ -37,17 +37,21 @@ export function mcpLaunch(
   const dir = cli.launcherDir
   if (isWindowsPath(dir)) return compact(windowsAppLaunch(dir), opts)
   const onPath = cli.status === 'present' && !cli.pathHint
-  return compact({ command: onPath ? 'genoffice' : `${dir}/genoffice`, args: ['mcp'] }, opts)
+  return compact({ command: onPath ? 'dtoffice' : `${dir}/dtoffice`, args: ['mcp'] }, opts)
 }
 
 function compact(launch: McpLaunch, opts: { compactSchemas?: boolean }): McpLaunch {
   return opts.compactSchemas ? withCompactSchemas(launch) : launch
 }
 
-function windowsAppLaunch(dir: string, exeName = 'DT Office.exe'): McpLaunch {
+function windowsAppLaunch(
+  dir: string,
+  exeName = 'DTOffice.exe',
+  bundleName = 'dtoffice.cjs',
+): McpLaunch {
   return {
     command: `${dir}\\..\\..\\${exeName}`,
-    args: [`${dir}\\genoffice.cjs`, 'mcp'],
+    args: [`${dir}\\${bundleName}`, 'mcp'],
     env: { ELECTRON_RUN_AS_NODE: '1' },
   }
 }
@@ -63,8 +67,8 @@ export interface LauncherLaunchOptions {
 /**
  * `mcp install`: always the absolute launcher, never the bare name. On Windows
  * the packaged app is run as Node (same entry as the app's snippet); a checkout
- * has no DT Office.exe (or legacy GenOffice.exe) beside it and runs the bundle on
- * the system node, as the bin/genoffice script does.
+ * has no installed app executable beside it and runs the bundle on
+ * the system node, as the bin/dtoffice script does.
  */
 export function mcpLaunchFromLauncher(
   launcher: string,
@@ -75,12 +79,14 @@ export function mcpLaunchFromLauncher(
   const sep = isWindowsPath(launcher) ? '\\' : '/'
   const dir = launcher.slice(0, Math.max(launcher.lastIndexOf('\\'), launcher.lastIndexOf('/')))
   const exists = opts.exists ?? (() => false)
-  if (exists(`${dir}${sep}..${sep}..${sep}DT Office.exe`))
-    return compact(windowsAppLaunch(dir, 'DT Office.exe'), opts)
-  if (exists(`${dir}${sep}..${sep}..${sep}GenOffice.exe`))
-    return compact(windowsAppLaunch(dir, 'GenOffice.exe'), opts)
-  const bundle = exists(`${dir}${sep}genoffice.cjs`)
-    ? `${dir}${sep}genoffice.cjs`
-    : `${dir}${sep}..${sep}dist${sep}genoffice.cjs`
+  for (const exeName of ['DTOffice.exe', 'DT Office.exe', 'GenOffice.exe']) {
+    if (exists(`${dir}${sep}..${sep}..${sep}${exeName}`)) {
+      const bundleName = exists(`${dir}${sep}dtoffice.cjs`) ? 'dtoffice.cjs' : 'genoffice.cjs'
+      return compact(windowsAppLaunch(dir, exeName, bundleName), opts)
+    }
+  }
+  const bundle = exists(`${dir}${sep}dtoffice.cjs`)
+    ? `${dir}${sep}dtoffice.cjs`
+    : `${dir}${sep}..${sep}dist${sep}dtoffice.cjs`
   return compact({ command: 'node', args: [bundle, 'mcp'] }, opts)
 }

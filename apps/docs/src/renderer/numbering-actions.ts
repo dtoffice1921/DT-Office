@@ -13,7 +13,7 @@ import {
   type ListItemRef,
   type NumberingDef,
   type NumberingLevel,
-} from '@genoffice/docx-engine'
+} from '@dtoffice/docx-engine'
 import type { DocState, PendingNumbering } from './doc-state'
 import { t } from './i18n/locale'
 
@@ -349,8 +349,7 @@ export function pruneUnreferencedNumbering(
   for (const d of newDefs)
     for (const l of d.levels ?? []) if (l.picBulletId !== undefined) picIds.add(l.picBulletId)
   const levelEdits = pending?.levelEdits ?? []
-  for (const e of levelEdits)
-    if (e.level.picBulletId !== undefined) picIds.add(e.level.picBulletId)
+  for (const e of levelEdits) if (e.level.picBulletId !== undefined) picIds.add(e.level.picBulletId)
   return {
     newDefs,
     restartNums: (pending?.restartNums ?? []).filter((r) => used.has(r.numId)),

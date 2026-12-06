@@ -3,7 +3,7 @@ import { createElement, createRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { act } from 'react'
 import { describe, expect, it } from 'vitest'
-import { safeExternalUrl } from '@genoffice/electron-utils'
+import { safeExternalUrl } from '@dtoffice/electron-utils'
 import { PreviewFrame, type PreviewFrameHandle } from '../src/renderer/preview/PreviewFrame'
 import { LocaleProvider } from '../src/renderer/i18n/locale'
 import inspectorSource from '../src/renderer/preview/inspector.js?raw'
@@ -160,7 +160,11 @@ describe('HTML PreviewFrame malicious script isolation', () => {
         parentPosted.push({ data, ports: (transfer ?? []) as MessagePort[] })
       },
     }
-    const fn = new Function('window', 'document', inspectorSource.replace('__GX_TOKEN__', 'isolated-tok-99'))
+    const fn = new Function(
+      'window',
+      'document',
+      inspectorSource.replace('__GX_TOKEN__', 'isolated-tok-99'),
+    )
     const docProxy = new Proxy(document, {
       get(target, prop) {
         if (prop === 'currentScript') return null

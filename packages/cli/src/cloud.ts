@@ -1,18 +1,19 @@
-import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { setGskProxyUrl } from '@genoffice/ai-search'
-import { genofficeUserDataDir } from './gui'
-import { packagedResourcesDir } from './resources'
+import { disableGsk } from '@dtoffice/ai-search'
+import { dtofficeUserDataDir } from './gui'
 
 /**
  * The cloud commands (search / image / media) reuse the editors' provider
  * routing: Genspark when signed in (~/.genoffice/auth.json) and cloud tools
  * are on, otherwise the BYOK provider chosen in the app's AI settings. That
- * settings file lives in the shell's Electron userData directory, which genoffice
+ * settings file lives in the shell's Electron userData directory, which dtoffice
  * has to locate without Electron.
  */
 export function aiSettingsPath(env: NodeJS.ProcessEnv): string {
-  return env.GENOFFICE_AI_SETTINGS || join(genofficeUserDataDir(env), 'ai-settings.json')
+  return (
+    (env.DTOFFICE_AI_SETTINGS ?? env.GENOFFICE_AI_SETTINGS) ||
+    join(dtofficeUserDataDir(env), 'ai-settings.json')
+  )
 }
 
 /** First http(s) proxy in the usual environment variables, as the app's main process reads them. */
@@ -35,15 +36,10 @@ let prepared = false
 export async function prepareCloud(env: NodeJS.ProcessEnv): Promise<void> {
   if (prepared) return
   prepared = true
+  disableGsk()
   const proxy = proxyUrlFromEnv(env)
   if (proxy) {
-    setGskProxyUrl(proxy)
     const { ProxyAgent, setGlobalDispatcher } = await import('undici')
     setGlobalDispatcher(new ProxyAgent(proxy))
-  }
-  const packaged = packagedResourcesDir()
-  if (packaged && !env.GSK_CLI_PATH) {
-    const entry = join(packaged, 'gsk', 'node_modules', '@genspark', 'cli', 'dist', 'index.js')
-    if (existsSync(entry)) process.env.GSK_CLI_PATH = entry
   }
 }

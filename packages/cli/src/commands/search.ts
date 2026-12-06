@@ -4,7 +4,7 @@ import {
   imageSearchTool,
   readAiSettingsWithSecretStatus,
   webSearchTool,
-} from '@genoffice/ai-search'
+} from '@dtoffice/ai-search'
 import { flagBool, flagString } from '../args'
 import { aiSettingsPath, prepareCloud } from '../cloud'
 import type { CommandDef } from '../registry'
@@ -13,7 +13,7 @@ import { CliError, EXIT } from '../result'
 export const searchCommand: CommandDef = {
   name: 'search',
   summary:
-    'Web or image search through the provider configured in GenOffice (Genspark, Serper, Serply, SearchApi, Tavily, Parallel).',
+    'Web or image search through the provider configured in DTOffice (Genspark, Serper, Serply, SearchApi, Tavily, Parallel).',
   usage: 'search <query> [--images] [--max <n>]',
   options: [
     { name: 'images', description: 'search images instead of web pages' },

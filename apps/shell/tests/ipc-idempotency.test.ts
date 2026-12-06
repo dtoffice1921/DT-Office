@@ -39,7 +39,14 @@ const mockState = vi.hoisted(() => {
     }
   }
 
-  return { handlers, events, makeWebContents, resetNextId: () => { nextWcId = 1 } }
+  return {
+    handlers,
+    events,
+    makeWebContents,
+    resetNextId: () => {
+      nextWcId = 1
+    },
+  }
 })
 
 vi.mock('../../slides/src/main/shaped-metrics', () => ({}))
@@ -94,7 +101,7 @@ vi.mock('electron', () => {
 
   const app = {
     isPackaged: false,
-    name: 'DT Office',
+    name: 'DTOffice',
     getPath: vi.fn((name: string) => (name === 'temp' ? tmpdir() : tempUserData)),
     getAppPath: vi.fn(() => process.cwd()),
     getVersion: vi.fn(() => '1.0.7'),
@@ -337,7 +344,10 @@ describe('real IPC registration idempotency and embedded view ordering', () => {
     const views = [
       { kind: 'docs', view: docs.createDocsView() },
       { kind: 'sheets', view: sheets.createSheetsView({ includeAiHandlers: false }) },
-      { kind: 'sheets-2', view: sheets.createSheetsView({ includeAiHandlers: false, openingWorkbook: true }) },
+      {
+        kind: 'sheets-2',
+        view: sheets.createSheetsView({ includeAiHandlers: false, openingWorkbook: true }),
+      },
       { kind: 'slides', view: slides.createSlidesView() },
       { kind: 'pdf', view: pdf.createPdfView() },
       { kind: 'markdown', view: markdown.createMarkdownView() },

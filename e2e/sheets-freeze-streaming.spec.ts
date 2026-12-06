@@ -7,7 +7,7 @@ import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
 // the preload exposes window.__genofficeDebug only under this env var; the
 // spec drives the freeze and reads cell data through the Facade
-process.env.GENOFFICE_DEBUG_HOOKS = '1'
+process.env.DTOFFICE_DEBUG_HOOKS = '1'
 
 /**
  * Regression for gendesk #680: "a frozen top row unfreezes after scrolling".

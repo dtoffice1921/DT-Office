@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ATTACHMENT_IMAGE_EXTS, formatKbSize, type AttachmentInfo } from '@genoffice/agent-core'
+import { ATTACHMENT_IMAGE_EXTS, formatKbSize, type AttachmentInfo } from '@dtoffice/agent-core'
 import { FileBadge } from './file-badge'
 
 /**

@@ -54,9 +54,11 @@ function makeSignedManifestJson(opts: {
     sha512,
   }
   const message = buildUpdateManifestSigningMessage(unsigned)
-  const signature = sign(null, Buffer.from(message, 'utf8'), opts.privateKey ?? TEST_KEYS.privateKey).toString(
-    'base64',
-  )
+  const signature = sign(
+    null,
+    Buffer.from(message, 'utf8'),
+    opts.privateKey ?? TEST_KEYS.privateKey,
+  ).toString('base64')
   return `${JSON.stringify({ ...unsigned, signature }, null, 2)}\n`
 }
 
@@ -74,8 +76,8 @@ function makeBaseDeps(overrides: Partial<MacZipUpdateDeps> = {}): MacZipUpdateDe
     platform: 'darwin',
     packaged: true,
     pid: 4242,
-    exePath: '/Applications/DT Office.app/Contents/MacOS/DT Office',
-    resourcesPath: '/Applications/DT Office.app/Contents/Resources',
+    exePath: '/Applications/DTOffice.app/Contents/MacOS/DTOffice',
+    resourcesPath: '/Applications/DTOffice.app/Contents/Resources',
     env: {},
     zipPath: '/tmp/DT-Office-1.0.1-arm64-mac.zip',
     expectedSha512: VALID_TEST_SHA512,
@@ -83,7 +85,8 @@ function makeBaseDeps(overrides: Partial<MacZipUpdateDeps> = {}): MacZipUpdateDe
     currentVersion: '1.0.0',
     signature: VALID_TEST_SIG,
     publicKeys: [TEST_KEYS.publicKey],
-    downloadUrl: 'https://github.com/dtoffice1921/DT-Office/releases/download/v1.0.1/DT-Office-1.0.1-arm64-mac.zip',
+    downloadUrl:
+      'https://github.com/dtoffice1921/DT-Office/releases/download/v1.0.1/DT-Office-1.0.1-arm64-mac.zip',
     existsSync: () => true,
     statSize: () => FAKE_ARCHIVE_BYTES.length,
     canWritePath: async () => true,
@@ -94,12 +97,12 @@ function makeBaseDeps(overrides: Partial<MacZipUpdateDeps> = {}): MacZipUpdateDe
         return JSON.stringify({
           CFBundleIdentifier: 'com.genoffice.app',
           CFBundleShortVersionString: '1.0.1',
-          CFBundleExecutable: 'DT Office',
+          CFBundleExecutable: 'DTOffice',
         })
       }
       return ''
     },
-    readDir: () => ['DT Office.app'],
+    readDir: () => ['DTOffice.app'],
     makeTempDir: () => '/tmp/dtoffice-stage',
     removeDir: vi.fn(),
     spawnDetachedSwap: vi.fn(),
@@ -154,8 +157,8 @@ describe('mac-zip-updater', () => {
     const spawnDetachedSwap = vi.fn()
     const outcome = await prepareAndInstallMacZipUpdate(
       makeBaseDeps({
-        exePath: '/Volumes/DT Office/DT Office.app/Contents/MacOS/DT Office',
-        resourcesPath: '/Volumes/DT Office/DT Office.app/Contents/Resources',
+        exePath: '/Volumes/DTOffice/DTOffice.app/Contents/MacOS/DTOffice',
+        resourcesPath: '/Volumes/DTOffice/DTOffice.app/Contents/Resources',
         spawnDetachedSwap,
       }),
     )
@@ -204,7 +207,7 @@ describe('mac-zip-updater', () => {
             return JSON.stringify({
               CFBundleIdentifier: 'com.evil.spoof',
               CFBundleShortVersionString: '1.0.1',
-              CFBundleExecutable: 'DT Office',
+              CFBundleExecutable: 'DTOffice',
             })
           }
           return ''
@@ -226,7 +229,7 @@ describe('mac-zip-updater', () => {
         return JSON.stringify({
           CFBundleIdentifier: 'com.genoffice.app',
           CFBundleShortVersionString: '1.0.1',
-          CFBundleExecutable: 'DT Office',
+          CFBundleExecutable: 'DTOffice',
         })
       }
       return ''
@@ -247,12 +250,12 @@ describe('mac-zip-updater', () => {
     expect(run).toHaveBeenCalledWith('xattr', [
       '-dr',
       'com.apple.quarantine',
-      '/tmp/dtoffice-stage/DT Office.app',
+      '/tmp/dtoffice-stage/DTOffice.app',
     ])
     expect(spawnDetachedSwap).toHaveBeenCalledWith(
       4242,
-      '/Applications/DT Office.app',
-      '/tmp/dtoffice-stage/DT Office.app',
+      '/Applications/DTOffice.app',
+      '/tmp/dtoffice-stage/DTOffice.app',
       '/tmp/dtoffice-stage',
     )
   })
@@ -286,7 +289,7 @@ describe('mac-zip-updater', () => {
         return JSON.stringify({
           CFBundleIdentifier: 'com.genoffice.app',
           CFBundleShortVersionString: '1.0.8',
-          CFBundleExecutable: 'DT Office',
+          CFBundleExecutable: 'DTOffice',
         })
       }
       return ''
@@ -296,8 +299,8 @@ describe('mac-zip-updater', () => {
       platform: 'darwin',
       packaged: true,
       pid: 999,
-      exePath: '/Applications/DT Office.app/Contents/MacOS/DT Office',
-      resourcesPath: '/Applications/DT Office.app/Contents/Resources',
+      exePath: '/Applications/DTOffice.app/Contents/MacOS/DTOffice',
+      resourcesPath: '/Applications/DTOffice.app/Contents/Resources',
       env: {},
       zipPath,
       sigPath,
@@ -308,9 +311,13 @@ describe('mac-zip-updater', () => {
       downloadUrl:
         'https://github.com/dtoffice1921/DT-Office/releases/download/v1.0.8/DT-Office-1.0.8-arm64-mac.zip',
       canWritePath: async () => true,
-      existsSync: (p) => p === zipPath || p === sigPath || p === '/Applications/DT Office.app' || p.endsWith('DT Office'),
+      existsSync: (p) =>
+        p === zipPath ||
+        p === sigPath ||
+        p === '/Applications/DTOffice.app' ||
+        p.endsWith('DTOffice'),
       run,
-      readDir: () => ['DT Office.app'],
+      readDir: () => ['DTOffice.app'],
       makeTempDir: () => join(dir, 'stage'),
       removeDir: vi.fn(),
       spawnDetachedSwap: spawnSwap,
@@ -417,7 +424,10 @@ describe('mac-zip-updater', () => {
         platform: 'darwin',
         publicKeys: [TEST_KEYS.publicKey],
       }),
-    ).resolves.toMatchObject({ ok: true, manifest: { version: '1.0.8', file: 'DT-Office-1.0.8-arm64-mac.zip' } })
+    ).resolves.toMatchObject({
+      ok: true,
+      manifest: { version: '1.0.8', file: 'DT-Office-1.0.8-arm64-mac.zip' },
+    })
 
     // Tampering each signed field individually after signing must fail
     const validObj = JSON.parse(validJson) as Record<string, unknown>
@@ -600,16 +610,10 @@ describe('mac-zip-updater', () => {
     )!
     expect(signedByKey2).not.toBeNull()
     expect(
-      verifyManifestEd25519Signature(signedByKey2, [
-        TEST_KEYS.publicKey,
-        key2.publicKey,
-      ]),
+      verifyManifestEd25519Signature(signedByKey2, [TEST_KEYS.publicKey, key2.publicKey]),
     ).toBe(true)
     expect(
-      verifyManifestEd25519Signature(signedByKey2, [
-        TEST_KEYS.publicKey,
-        key3.publicKey,
-      ]),
+      verifyManifestEd25519Signature(signedByKey2, [TEST_KEYS.publicKey, key3.publicKey]),
     ).toBe(false)
     expect(
       verifyManifestEd25519Signature(signedByKey2, [

@@ -1,5 +1,5 @@
 /**
- * @genoffice/pdf2docx — pure-local PDF → DOCX conversion (P1: single-column
+ * @dtoffice/pdf2docx — pure-local PDF → DOCX conversion (P1: single-column
  * text + images, en/zh/ja/ko; P2: lattice tables + RTL logical-order output
  * for ar/he; P3: stream tables, multi-column sections, before_space
  * positioning chain, floating images).
@@ -11,11 +11,7 @@
  * P25 adds a second output format: convertPdfToPptx (rebuild-pptx/) shares
  * the extract→analyze pipeline (pipeline.ts) and rebuilds slides instead.
  */
-import {
-  extractIrDocumentAsync,
-  isScannedDocument,
-  type ConvertOptions,
-} from './pipeline'
+import { extractIrDocumentAsync, isScannedDocument, type ConvertOptions } from './pipeline'
 import type { PageResult } from './pipeline'
 import { rebuildDocx } from './rebuild'
 

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { runCli } from '@genoffice/cli'
+import { runCli } from '@dtoffice/cli'
 import { loadOrCreateMcpToken, verifyBearerToken } from '../../src/main/mcp/mcp-auth'
 import { McpServerService } from '../../src/main/mcp/mcp-server'
 import { createCliRunner } from '../../src/main/mcp/cli-runner'
@@ -52,7 +52,8 @@ function mockReqRes(opts: {
     respHeaders[k.toLowerCase()] = Array.isArray(v) ? v.join(', ') : String(v)
     return resEmitter
   }) as ServerResponse['setHeader']
-  resEmitter.getHeader = ((k: string) => respHeaders[k.toLowerCase()]) as ServerResponse['getHeader']
+  resEmitter.getHeader = ((k: string) =>
+    respHeaders[k.toLowerCase()]) as ServerResponse['getHeader']
   resEmitter.writeHead = ((code: number) => {
     resEmitter.statusCode = code
     ;(resEmitter as { headersSent: boolean }).headersSent = true
@@ -172,8 +173,8 @@ describe('MCP Bearer token auth', () => {
   })
 })
 
-describe('GENOFFICE_ALLOWED_ROOTS enforcement for CLI runner', () => {
-  it('passes dynamic GENOFFICE_ALLOWED_ROOTS and extraAllowedRoots to the spawned CLI', async () => {
+describe('DTOFFICE_ALLOWED_ROOTS enforcement for CLI runner', () => {
+  it('passes dynamic DTOFFICE_ALLOWED_ROOTS and extraAllowedRoots to the spawned CLI', async () => {
     const dir = makeTempDir()
     const allowedRoot = join(dir, 'allowed')
     const stagedRoot = join(dir, 'staged')
@@ -183,12 +184,12 @@ describe('GENOFFICE_ALLOWED_ROOTS enforcement for CLI runner', () => {
     mkdirSync(stagedRoot, { recursive: true })
     writeFileSync(
       child,
-      `console.log(JSON.stringify({ status: 'ok', command: 'env', summary: process.env.GENOFFICE_ALLOWED_ROOTS || '' }))`,
+      `console.log(JSON.stringify({ status: 'ok', command: 'env', summary: process.env.DTOFFICE_ALLOWED_ROOTS || '' }))`,
     )
     const runner = createCliRunner({
       executable: process.execPath,
       entry: child,
-      env: () => ({ GENOFFICE_ALLOWED_ROOTS: allowedRoot }),
+      env: () => ({ DTOFFICE_ALLOWED_ROOTS: allowedRoot }),
     })
     const outcome = await runner.run([], { extraAllowedRoots: [stagedRoot] })
     expect(outcome.ok).toBe(true)
@@ -199,7 +200,7 @@ describe('GENOFFICE_ALLOWED_ROOTS enforcement for CLI runner', () => {
     }
   })
 
-  it('refuses reads outside GENOFFICE_ALLOWED_ROOTS in the CLI', async () => {
+  it('refuses reads outside DTOFFICE_ALLOWED_ROOTS in the CLI', async () => {
     const dir = makeTempDir()
     const allowedRoot = join(dir, 'allowed')
     const outsideFile = join(dir, 'outside.docx')
@@ -209,11 +210,11 @@ describe('GENOFFICE_ALLOWED_ROOTS enforcement for CLI runner', () => {
 
     let stdout = ''
     const code = await runCli(['docs', 'read', outsideFile, '--json'], {
-      env: { ...process.env, GENOFFICE_ALLOWED_ROOTS: allowedRoot },
+      env: { ...process.env, DTOFFICE_ALLOWED_ROOTS: allowedRoot },
       io: { stdout: (t) => (stdout += t), stderr: () => {} },
     })
     expect(code).not.toBe(0)
-    expect(stdout).toContain('outside GENOFFICE_ALLOWED_ROOTS')
+    expect(stdout).toContain('outside DTOFFICE_ALLOWED_ROOTS')
   })
 })
 
@@ -227,9 +228,12 @@ describe('internal MCP clients Bearer token wiring', () => {
     expect(parsed.mcpServers['genoffice-editor'].headers?.Authorization).toBe('Bearer tok-123')
   })
 
-  it('stdio bridge reads GENOFFICE_USER_DATA/mcp-token and attaches Authorization header', () => {
-    const bridgeSource = readFileSync(join(import.meta.dirname, '../../../../scripts/mcp-stdio-bridge.js'), 'utf8')
-    expect(bridgeSource).toContain('GENOFFICE_USER_DATA')
+  it('stdio bridge reads DTOFFICE_USER_DATA/mcp-token and attaches Authorization header', () => {
+    const bridgeSource = readFileSync(
+      join(import.meta.dirname, '../../../../scripts/mcp-stdio-bridge.js'),
+      'utf8',
+    )
+    expect(bridgeSource).toContain('DTOFFICE_USER_DATA')
     expect(bridgeSource).toContain("'mcp-token'")
     expect(bridgeSource).toContain('Authorization: `Bearer ${token}`')
     expect(bridgeSource).toContain('http.get(url.href, { headers: authHeaders() }')
@@ -242,7 +246,9 @@ describe('internal MCP clients Bearer token wiring', () => {
     expect(helpers).toContain("join(userDataDir, 'mcp-token')")
     expect(helpers).toContain('Authorization: `Bearer ${token}`')
 
-    const mcpSpecs = readdirSync(e2eDir).filter((f) => f.startsWith('mcp-') && f.endsWith('.spec.ts'))
+    const mcpSpecs = readdirSync(e2eDir).filter(
+      (f) => f.startsWith('mcp-') && f.endsWith('.spec.ts'),
+    )
     expect(mcpSpecs.length).toBeGreaterThanOrEqual(7)
     for (const spec of mcpSpecs) {
       const content = readFileSync(join(e2eDir, spec), 'utf8')

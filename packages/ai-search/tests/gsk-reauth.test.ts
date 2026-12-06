@@ -34,7 +34,7 @@ let dir: string
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'gsk-reauth-'))
   home.dir = dir
-  process.env.GENOFFICE_AUTH_DIR = dir
+  process.env.DTOFFICE_AUTH_DIR = dir
   process.env.GSK_CLI_PATH = '/fake/gsk.js'
   delete process.env.GSK_API_KEY
   delete process.env.AI_SEARCH_DISABLE_GSK
@@ -53,7 +53,7 @@ afterEach(() => {
   resetGskRejectedKeys()
   rmSync(dir, { recursive: true, force: true })
   home.dir = ''
-  delete process.env.GENOFFICE_AUTH_DIR
+  delete process.env.DTOFFICE_AUTH_DIR
   delete process.env.GSK_CLI_PATH
 })
 
@@ -147,7 +147,7 @@ describe('gsk CLI 401 recovery', () => {
     expect(readFileSync(config, 'utf-8')).toBe(before)
   })
 
-  it('does not resume billing through the shared login after GenOffice sign-out', async () => {
+  it('does not resume billing through the shared login after DTOffice sign-out', async () => {
     const config = sharedLogin()
     const before = readFileSync(config, 'utf-8')
     const log = fakeCli()
@@ -219,7 +219,7 @@ describe('noteGskCallFailure (LLM proxy chat/stream)', () => {
       stubServer(() => response({ detail: FRESH_AUTH_REQUIRED }, 403))
       expect(gskApiKey()).toBe('gsk-env')
       noteGskCallFailure('gsk-env', 'HTTP 401: Unauthorized')
-      // falls through to GenOffice's own (still valid) key
+      // falls through to DTOffice's own (still valid) key
       expect(gskApiKey()).toBe('gsk-expired')
     } finally {
       delete process.env.GSK_API_KEY

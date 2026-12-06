@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { Lang } from '@genoffice/i18n'
+import type { Lang } from '@dtoffice/i18n'
 
 export type ConvertFormat = 'pdf' | 'html' | 'md' | 'images'
 import type {
@@ -43,14 +43,14 @@ import type {
   PictureWatermarkSpec,
   Watermark,
   WatermarkSpec,
-} from '@genoffice/docx-engine'
+} from '@dtoffice/docx-engine'
 import {
   Dropdown,
   isSymbolFontFamily,
   useDismissablePopover,
   useRibbonCollapse,
   useScrollWindow,
-} from '@genoffice/ui'
+} from '@dtoffice/ui'
 import { HIGHLIGHT_CSS } from '../editor/extensions'
 import { isStraightLineKind } from '../editor/shape-svg'
 import { applyCase, type CaseMode } from '../editor/case-transform'

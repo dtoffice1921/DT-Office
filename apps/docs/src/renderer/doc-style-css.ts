@@ -9,7 +9,7 @@ import {
   type StyleInfo,
   type ThemeColors,
   type ThemeFonts,
-} from '@genoffice/docx-engine'
+} from '@dtoffice/docx-engine'
 import {
   cjkDeclaredLineFactor,
   cssAutoLineMult,
@@ -138,7 +138,9 @@ export function docThemeCss(
     // docDefaults names one (a declared body font supersedes the theme, and
     // docStyleCss already resolved theme references into it)
     // .pv-page too: preview header/footer strips live outside the body clone
-    rules.push(`.doc-page, .pv-page, .page-wrap > .page-hf { font-family:${cssFontFamily(fonts.minor)} }`)
+    rules.push(
+      `.doc-page, .pv-page, .page-wrap > .page-hf { font-family:${cssFontFamily(fonts.minor)} }`,
+    )
     // .page-wrap too: header/footer areas are .doc-page siblings inside it
     rules.push(
       `.page-wrap, .doc-page, .pv-page { --doc-latin-chain:${docLatinChainCss(fonts.minor)} }`,
@@ -612,7 +614,7 @@ export function docStyleCss(parsed: ParsedDocFull): string {
         gridStrut = true
         eaStrut = !!aliasFace || standIn
         rules.push(
-          `@font-face { font-family:'GenOffice Grid Strut'; src:${blankSrc}; ` +
+          `@font-face { font-family:'DTOffice Grid Strut'; src:${blankSrc}; ` +
             `ascent-override:${metrics.ascentPct}%; descent-override:${metrics.descentPct}%; ` +
             `line-gap-override:0% }`,
         )
@@ -1295,7 +1297,7 @@ export function docStyleCss(parsed: ParsedDocFull): string {
     // the tail keeps each context's own inherited chain rendering the glyphs
     rules.push(
       // !important: a declared-face CJK paragraph carries its chain inline (blockAttrs)
-      `.doc-page :is(${eaStrut ? '.doc-grid-strut,.doc-ea-strut' : '.doc-grid-strut'}) { font-family:'GenOffice Grid Strut',var(--doc-grid-strut-tail,serif) !important }`,
+      `.doc-page :is(${eaStrut ? '.doc-grid-strut,.doc-ea-strut' : '.doc-grid-strut'}) { font-family:'DTOffice Grid Strut',var(--doc-grid-strut-tail,serif) !important }`,
     )
     // declared-run and CJK-stretch spans keep their own primary face, whose box
     // sits offset from the strut's; Chromium unions the offset boxes and the
@@ -1308,8 +1310,8 @@ export function docStyleCss(parsed: ParsedDocFull): string {
     // 20261021 sample 004: 23 instead of 25 lines per page, +8 pages)
     const eaSpanBlocks = eaStrut ? ':is(.doc-grid-strut,.doc-ea-strut)' : '.doc-grid-strut'
     rules.push(
-      `.doc-page .doc-grid-strut span[style*='--doc-run-ff'] { font-family:'GenOffice Grid Strut',var(--doc-run-ff) !important }`,
-      `.doc-page ${eaSpanBlocks} .doc-east-asian-font { font-family:'GenOffice Grid Strut',var(--doc-east-asian-font,var(--doc-grid-strut-tail,serif)) !important }`,
+      `.doc-page .doc-grid-strut span[style*='--doc-run-ff'] { font-family:'DTOffice Grid Strut',var(--doc-run-ff) !important }`,
+      `.doc-page ${eaSpanBlocks} .doc-east-asian-font { font-family:'DTOffice Grid Strut',var(--doc-east-asian-font,var(--doc-grid-strut-tail,serif)) !important }`,
     )
   }
   if (darkRules.length > 0) rules.push(`@media screen {\n${darkRules.join('\n')}\n}`)

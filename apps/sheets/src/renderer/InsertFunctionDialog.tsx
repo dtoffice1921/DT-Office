@@ -1,7 +1,7 @@
 import type { IFunctionInfo } from '@univerjs/engine-formula'
 import { useMemo, useState } from 'react'
 
-import { Dropdown } from '@genoffice/ui'
+import { Dropdown } from '@dtoffice/ui'
 
 import { DT_FUNCTION_INFO } from './dt-function'
 import {

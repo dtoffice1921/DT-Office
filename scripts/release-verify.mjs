@@ -3,7 +3,7 @@
  * Post-build verification gate for macOS `.app` and Windows `win-unpacked` release bundles:
  *   macOS:
  *     1. `lipo -archs` on `Contents/Resources/native/xlsx-sidecar` must match arm64-only
- *        (or universal `x86_64` + `arm64` when `GENOFFICE_MAC_X64=1`).
+ *        (or universal `x86_64` + `arm64` when `DTOFFICE_MAC_X64=1`).
  *     2. `Contents/Resources/app.asar` and `modules/` (ONLY `preload` and
  *        `renderer/index.html` for all 6 modules) exist cleanly.
  *     3. `codesign --verify --deep --strict` across the `.app` when signed.
@@ -72,7 +72,7 @@ export function verifyModulesTree(modulesDir) {
   return presentModules
 }
 
-export function findMacAppBundles(outDir, productName = 'DT Office') {
+export function findMacAppBundles(outDir, productName = 'DTOffice') {
   const appFile = `${productName}.app`
   const found = []
   for (const dirName of ['mac-arm64', 'mac-universal', 'mac-x64', 'mac']) {
@@ -97,7 +97,7 @@ export function findWinUnpackedDirs(outDir) {
 
 export function verifyMacAppBundle({
   appPath,
-  includeMacX64 = process.env.GENOFFICE_MAC_X64 === '1',
+  includeMacX64 = (process.env.DTOFFICE_MAC_X64 ?? process.env.GENOFFICE_MAC_X64) === '1',
   requireCodesign = true,
   execFn = execFileSync,
 }) {
@@ -214,7 +214,7 @@ function parseCliArgs(argv) {
   let installerExePath = ''
   let sigPath = ''
   let expectedVersion = ''
-  let includeMacX64 = process.env.GENOFFICE_MAC_X64 === '1'
+  let includeMacX64 = (process.env.DTOFFICE_MAC_X64 ?? process.env.GENOFFICE_MAC_X64) === '1'
   let requireCodesign = true
   for (let i = 2; i < argv.length; i++) {
     const arg = argv[i]
@@ -259,7 +259,7 @@ async function runCli() {
     const foundMac = findMacAppBundles(defaultOut)
     if (foundMac.length === 0) {
       console.error(
-        'Usage: node scripts/release-verify.mjs --app "<path-to-DT Office.app>" [--universal] [--allow-unsigned]\n' +
+        'Usage: node scripts/release-verify.mjs --app "<path-to-DTOffice.app>" [--universal] [--allow-unsigned]\n' +
           '   or: node scripts/release-verify.mjs --win-unpacked "<path-to-win-unpacked>" --exe "<installer.exe>" [--sig "<installer.exe.sig>"] [--version <x.y.z>] [--allow-unsigned]',
       )
       process.exit(2)

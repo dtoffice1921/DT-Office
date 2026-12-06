@@ -6,7 +6,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useEscOverlay } from '../esc-overlay'
-import type { RenderSlide } from '@genoffice/pptx-render'
+import type { RenderSlide } from '@dtoffice/pptx-render'
 import { useI18n } from '../i18n/locale'
 import {
   buildPrintDocumentHtml,
@@ -24,7 +24,7 @@ import {
   resolvePrinterSelection,
   type PrinterCapabilities,
   type PrinterNoticeKind,
-} from '@genoffice/electron-utils/print-selection'
+} from '@dtoffice/electron-utils/print-selection'
 import type { PrintDuplex, PrinterInfo, PrinterOption } from '../../shared/ipc'
 
 type RangeMode = 'all' | 'current' | 'custom'
@@ -266,7 +266,9 @@ export function PrintDialog({
     printerCapsLoaded &&
     duplexAvailability.allowed
   const availableDuplexModes = PRINT_DUPLEX_MODES.filter(
-    (m) => m === 'simplex' || (duplexAllowed && (printerCaps?.supportedDuplexModes.includes(m) ?? false)),
+    (m) =>
+      m === 'simplex' ||
+      (duplexAllowed && (printerCaps?.supportedDuplexModes.includes(m) ?? false)),
   )
   const effectiveDuplex: PrintDuplex =
     duplexAllowed && availableDuplexModes.includes(printDuplex) ? printDuplex : 'simplex'

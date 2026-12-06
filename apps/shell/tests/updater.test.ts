@@ -15,7 +15,7 @@ import type { UpdateUiState } from '../src/shared/update-api'
 
 const appState = {
   isPackaged: true,
-  exePath: '/Applications/DT Office.app/Contents/MacOS/DT Office',
+  exePath: '/Applications/DTOffice.app/Contents/MacOS/DTOffice',
 }
 
 const openExternal = vi.hoisted(() => vi.fn())
@@ -180,7 +180,10 @@ const WIN_TEST_KEYS = generateKeyPairSync('ed25519', {
   privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
 })
 
-import { buildUpdateManifestSigningMessage, type SignedUpdateManifest } from '../src/shared/update-signing'
+import {
+  buildUpdateManifestSigningMessage,
+  type SignedUpdateManifest,
+} from '../src/shared/update-signing'
 
 function createSignedFakeExe(options?: {
   withSig?: boolean
@@ -188,7 +191,15 @@ function createSignedFakeExe(options?: {
   version?: string
   platform?: 'win32' | 'darwin'
   fileName?: string
-}): { dir: string; exeFile: string; sigFile: string; updateInfoFile: string; payload: Buffer; sha512: string; sigB64: string } {
+}): {
+  dir: string
+  exeFile: string
+  sigFile: string
+  updateInfoFile: string
+  payload: Buffer
+  sha512: string
+  sigB64: string
+} {
   const dir = mkdtempSync(join(tmpdir(), 'win-updater-test-'))
   tempDirs.push(dir)
   const fileName = options?.fileName ?? 'DT-Office-Setup-1.0.1.exe'
@@ -248,8 +259,8 @@ beforeEach(() => {
   vi.resetModules()
   vi.useFakeTimers()
   appState.isPackaged = true
-  appState.exePath = '/Applications/DT Office.app/Contents/MacOS/DT Office'
-  delete process.env.GENOFFICE_FAKE_UPDATE
+  appState.exePath = '/Applications/DTOffice.app/Contents/MacOS/DTOffice'
+  delete process.env.DTOFFICE_FAKE_UPDATE
   updaterState.listeners.clear()
   updaterState.autoDownload = false
   updaterState.autoInstallOnAppQuit = false
@@ -287,7 +298,7 @@ afterEach(() => {
   vi.useRealTimers()
   platformSpy?.restore()
   platformSpy = null
-  delete process.env.GENOFFICE_FAKE_UPDATE
+  delete process.env.DTOFFICE_FAKE_UPDATE
   while (tempDirs.length > 0) {
     rmSync(tempDirs.pop()!, { recursive: true, force: true })
   }
@@ -442,10 +453,10 @@ describe('initAutoUpdater', () => {
   it('pins installDirectory to the running executable directory on Windows for in-place upgrades', async () => {
     platformSpy?.restore()
     setPlatform('win32')
-    appState.exePath = 'D:\\CustomApps\\DT Office\\DT Office.exe'
+    appState.exePath = 'D:\\CustomApps\\DTOffice\\DTOffice.exe'
     const { initAutoUpdater } = await loadUpdater()
     initAutoUpdater(() => null)
-    expect(updaterState.installDirectory).toBe('D:\\CustomApps\\DT Office')
+    expect(updaterState.installDirectory).toBe('D:\\CustomApps\\DTOffice')
   })
 
   it('applyUpdateChannel switches the feed and re-checks immediately', async () => {
@@ -646,7 +657,7 @@ describe('checkForUpdatesNow (Settings & Help manual check)', () => {
     const confirmBeforeInstall = vi.fn<() => Promise<boolean>>()
     confirmBeforeInstall.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
     setPlatform('win32')
-    appState.exePath = 'C:\\Program Files\\DT Office\\DT Office.exe'
+    appState.exePath = 'C:\\Program Files\\DTOffice\\DTOffice.exe'
     const fixture = createSignedFakeExe()
     const { initAutoUpdater } = await loadUpdater()
     initAutoUpdater(
@@ -686,7 +697,7 @@ describe('checkForUpdatesNow (Settings & Help manual check)', () => {
 
   it('installs Windows .exe only when Ed25519 signature is valid and re-verifies before quitAndInstall', async () => {
     setPlatform('win32')
-    appState.exePath = 'C:\\Program Files\\DT Office\\DT Office.exe'
+    appState.exePath = 'C:\\Program Files\\DTOffice\\DTOffice.exe'
     const fixture = createSignedFakeExe({ withSig: false })
     const fetchSig = vi.fn(async () => fixture.sigB64)
     const { initAutoUpdater } = await loadUpdater()
@@ -735,15 +746,11 @@ describe('checkForUpdatesNow (Settings & Help manual check)', () => {
 
   it('derives .sig URLs from app-update.yml/latest.yml handling spaces, dots, %20, and GitHub dot normalization', async () => {
     setPlatform('win32')
-    appState.exePath = 'C:\\Program Files\\DT Office\\DT Office.exe'
+    appState.exePath = 'C:\\Program Files\\DTOffice\\DTOffice.exe'
     readFileSyncMock.mockImplementation(() =>
-      [
-        'provider: github',
-        'owner: acme',
-        'repo: dt-office',
-      ].join('\n'),
+      ['provider: github', 'owner: acme', 'repo: dt-office'].join('\n'),
     )
-    const fixture = createSignedFakeExe({ fileName: 'DT Office Setup 1.0.1.exe', withSig: false })
+    const fixture = createSignedFakeExe({ fileName: 'DTOffice Setup 1.0.1.exe', withSig: false })
     const requestedUrls: string[] = []
     const fetchSig = vi.fn(async (url: string) => {
       requestedUrls.push(url)
@@ -786,7 +793,7 @@ describe('checkForUpdatesNow (Settings & Help manual check)', () => {
     // 1. Empty UPDATE_PUBLIC_KEYS (production default when no keys are embedded)
     {
       setPlatform('win32')
-      appState.exePath = 'C:\\Program Files\\DT Office\\DT Office.exe'
+      appState.exePath = 'C:\\Program Files\\DTOffice\\DTOffice.exe'
       const fixture = createSignedFakeExe()
       const { initAutoUpdater } = await loadUpdater()
       initAutoUpdater(
@@ -971,7 +978,7 @@ describe('checkForUpdatesNow (Settings & Help manual check)', () => {
 
   it('blocks Windows quitAndInstall and deletes cached .exe if tampered between download and install', async () => {
     setPlatform('win32')
-    appState.exePath = 'C:\\Program Files\\DT Office\\DT Office.exe'
+    appState.exePath = 'C:\\Program Files\\DTOffice\\DTOffice.exe'
     const fixture = createSignedFakeExe()
     const onInstallFailed = vi.fn()
     const { initAutoUpdater } = await loadUpdater()
@@ -1013,7 +1020,7 @@ describe('checkForUpdatesNow (Settings & Help manual check)', () => {
 
   it('rejects Windows version downgrades and untrusted/HTTP download URLs', async () => {
     setPlatform('win32')
-    appState.exePath = 'C:\\Program Files\\DT Office\\DT Office.exe'
+    appState.exePath = 'C:\\Program Files\\DTOffice\\DTOffice.exe'
     const fixture = createSignedFakeExe()
     const { initAutoUpdater } = await loadUpdater()
     initAutoUpdater(
@@ -1035,7 +1042,9 @@ describe('checkForUpdatesNow (Settings & Help manual check)', () => {
     expect(syncUpdateState).not.toHaveBeenCalled()
 
     // Untrusted HTTP / foreign host even with valid .sig
-    const evilFiles = [{ url: 'http://evil.example.com/DT-Office-Setup-1.0.1.exe', sha512: fixture.sha512 }]
+    const evilFiles = [
+      { url: 'http://evil.example.com/DT-Office-Setup-1.0.1.exe', sha512: fixture.sha512 },
+    ]
     updaterState.listeners.get('update-available')!({ version: '1.0.1', files: evilFiles })
     await updaterState.listeners.get('update-downloaded')!({
       version: '1.0.1',
@@ -1116,7 +1125,7 @@ describe('checkForUpdatesNow (Settings & Help manual check)', () => {
 
   it('ignores injected testHooks (including testHooks.publicKeys and fetchSignature) when NODE_ENV !== test', async () => {
     setPlatform('win32')
-    appState.exePath = 'C:\\Program Files\\DT Office\\DT Office.exe'
+    appState.exePath = 'C:\\Program Files\\DTOffice\\DTOffice.exe'
     const fixture = createSignedFakeExe()
     const hookFetch = vi.fn(async () => fixture.sigB64)
     const hookRemove = vi.fn(async () => {})

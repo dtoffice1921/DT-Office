@@ -1,5 +1,5 @@
 import { realpathSync, statSync } from 'node:fs'
-import { isSafeAttachmentPath } from '@genoffice/electron-utils'
+import { isSafeAttachmentPath } from '@dtoffice/electron-utils'
 import { isUserVisibleFile, type FileTargetSources } from './file-targets'
 
 const MAX_STAR_PATH_LEN = 4096

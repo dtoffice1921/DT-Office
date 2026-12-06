@@ -26,9 +26,9 @@ const TEMPLATE_DIR = join(BUILD_DIR, 'shell-new')
 // post-install script installs one blank document per format there
 // (genoffice#2384); the menu label is the installed file name.
 const TEMPLATES = {
-  docx: 'GenOffice Document.docx',
-  xlsx: 'GenOffice Spreadsheet.xlsx',
-  pptx: 'GenOffice Presentation.pptx',
+  docx: 'DTOffice Document.docx',
+  xlsx: 'DTOffice Spreadsheet.xlsx',
+  pptx: 'DTOffice Presentation.pptx',
 } as const
 
 const INSTALL_SCRIPT = join(BUILD_DIR, 'linux-after-install.sh')
@@ -106,10 +106,10 @@ describe.skipIf(process.platform === 'win32')('Linux post-install scripts in a s
   // test needs no root and touches no real system directory.
   function makeRoot(withPayload: boolean) {
     const root = mkdtempSync(join(tmpdir(), 'genoffice-kde-templates-'))
-    const app = join(root, 'opt', 'GenOffice')
+    const app = join(root, 'opt', 'DTOffice')
     const bin = join(root, 'usr', 'bin')
     const templates = join(root, 'usr', 'share', 'templates')
-    const launcher = join(app, 'resources', 'cli', 'genoffice')
+    const launcher = join(app, 'resources', 'cli', 'dtoffice')
     mkdirSync(join(app, 'resources', 'cli'), { recursive: true })
     mkdirSync(bin, { recursive: true })
     writeFileSync(launcher, '#!/bin/sh\n')
@@ -126,7 +126,7 @@ describe.skipIf(process.platform === 'win32')('Linux post-install scripts in a s
       writeFileSync(
         file,
         readFileSync(join(BUILD_DIR, name), 'utf-8')
-          .replaceAll('/opt/GenOffice', app)
+          .replaceAll('/opt/DTOffice', app)
           .replaceAll('/usr/share/templates', templates)
           .replaceAll('/usr/bin/', `${bin}/`),
       )

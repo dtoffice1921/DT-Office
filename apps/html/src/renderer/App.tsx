@@ -10,11 +10,8 @@ import {
   aiPanelInitiallyOpen,
   rememberAiPanelOpen,
   useAiSidebarEnabled,
-} from '@genoffice/ui'
-import {
-  pollUntilReady,
-  runHeadlessRendererExport,
-} from '@genoffice/electron-utils/headless-export'
+} from '@dtoffice/ui'
+import { pollUntilReady, runHeadlessRendererExport } from '@dtoffice/electron-utils/headless-export'
 import { useI18n } from './i18n/locale'
 import { parseDocText, serializeDocText, type Envelope } from './document/envelope'
 import {
@@ -44,7 +41,7 @@ import {
   type CanvasMode,
   type ViewMode,
 } from './components/Ribbon'
-import { CropDialog, CutoutDialog, type ImageDialogLabels } from '@genoffice/ui'
+import { CropDialog, CutoutDialog, type ImageDialogLabels } from '@dtoffice/ui'
 import { FloatToolbar } from './components/FloatToolbar'
 import { RedactDialog } from './components/RedactDialog'
 import { redactClearPlan, redactMarkPlan, type RedactPlan } from './document/redact-edit'
@@ -837,7 +834,11 @@ export default function App() {
         case 'gx:navigateBlocked': {
           try {
             const parsed = new URL(msg.href)
-            if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'mailto:') {
+            if (
+              parsed.protocol === 'http:' ||
+              parsed.protocol === 'https:' ||
+              parsed.protocol === 'mailto:'
+            ) {
               window.open(msg.href)
               setNotice(t('openExternal'))
             }
@@ -1386,56 +1387,59 @@ export default function App() {
 
   const exportingRef = useRef(false)
   /** `outPath` (headless export only) skips the save dialog; resolves true when a file was written. */
-  const runExport = useCallback(async (format: ExportFormat, outPath?: string) => {
-    if (statusRef.current !== 'ready' || exportingRef.current) return false
-    exportingRef.current = true
-    try {
-      flushPending()
-      const rawHtml = textRef.current
-      let exportHtmlPayload = rawHtml
-      let taintedCanvasCount = 0
-      if (format === 'pdf') {
-        const snap = await capturePreviewSnapshot(outPath ? 4000 : 0)
-        if (!snap) {
-          setNotice(t('exportPreviewRequired'))
+  const runExport = useCallback(
+    async (format: ExportFormat, outPath?: string) => {
+      if (statusRef.current !== 'ready' || exportingRef.current) return false
+      exportingRef.current = true
+      try {
+        flushPending()
+        const rawHtml = textRef.current
+        let exportHtmlPayload = rawHtml
+        let taintedCanvasCount = 0
+        if (format === 'pdf') {
+          const snap = await capturePreviewSnapshot(outPath ? 4000 : 0)
+          if (!snap) {
+            setNotice(t('exportPreviewRequired'))
+            return false
+          }
+          exportHtmlPayload = snap.html
+          taintedCanvasCount = snap.taintedCanvasCount
+        }
+        const suggestedName =
+          pathRef.current?.replace(/^.*[/\\]/, '').replace(/\.html?$/i, '') ||
+          deriveAutoFileName(rawHtml) ||
+          ''
+        const request = {
+          html: exportHtmlPayload,
+          suggestedName,
+          ...(outPath ? { outPath } : {}),
+        }
+        const result =
+          format === 'pdf'
+            ? await window.htmlApi.exportPdf(request)
+            : format === 'html'
+              ? await window.htmlApi.exportHtml(request)
+              : await window.htmlApi.exportDocx(request)
+        if (!result.ok) {
+          console.error('[html] export failed:', result.error)
+          setNotice(t('exportFailed'))
           return false
         }
-        exportHtmlPayload = snap.html
-        taintedCanvasCount = snap.taintedCanvasCount
+        if ('skipped' in result && result.skipped?.length) {
+          setNotice(
+            t('exportHtmlSkipped', { count: result.skipped.length, first: result.skipped[0]! }),
+          )
+        } else if (taintedCanvasCount > 0 && !('canceled' in result && result.canceled)) {
+          setNotice(t('exportTaintedCanvas', { count: taintedCanvasCount }))
+        }
+        return !('canceled' in result)
+      } finally {
+        exportingRef.current = false
       }
-      const suggestedName =
-        pathRef.current?.replace(/^.*[/\\]/, '').replace(/\.html?$/i, '') ||
-        deriveAutoFileName(rawHtml) ||
-        ''
-      const request = {
-        html: exportHtmlPayload,
-        suggestedName,
-        ...(outPath ? { outPath } : {}),
-      }
-      const result =
-        format === 'pdf'
-          ? await window.htmlApi.exportPdf(request)
-          : format === 'html'
-            ? await window.htmlApi.exportHtml(request)
-            : await window.htmlApi.exportDocx(request)
-      if (!result.ok) {
-        console.error('[html] export failed:', result.error)
-        setNotice(t('exportFailed'))
-        return false
-      }
-      if ('skipped' in result && result.skipped?.length) {
-        setNotice(
-          t('exportHtmlSkipped', { count: result.skipped.length, first: result.skipped[0]! }),
-        )
-      } else if (taintedCanvasCount > 0 && !('canceled' in result && result.canceled)) {
-        setNotice(t('exportTaintedCanvas', { count: taintedCanvasCount }))
-      }
-      return !('canceled' in result)
-    } finally {
-      exportingRef.current = false
-    }
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- t is not referentially stable
-  }, [capturePreviewSnapshot])
+    [capturePreviewSnapshot],
+  )
 
   const printingRef = useRef(false)
   const runPrint = useCallback(async () => {
@@ -1454,7 +1458,11 @@ export default function App() {
         const outcome = await window.htmlApi.printHtml({
           html: snap.html,
         })
-        if (snap.taintedCanvasCount > 0 && outcome.ok && !('canceled' in outcome && outcome.canceled)) {
+        if (
+          snap.taintedCanvasCount > 0 &&
+          outcome.ok &&
+          !('canceled' in outcome && outcome.canceled)
+        ) {
           setNotice(t('exportTaintedCanvas', { count: snap.taintedCanvasCount }))
         }
         return outcome

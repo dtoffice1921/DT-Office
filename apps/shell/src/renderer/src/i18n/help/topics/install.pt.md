@@ -1,6 +1,6 @@
-# Instalar o DT Office
+# Instalar o DTOffice
 
-Todas as versões são publicadas na [página de lançamentos](https://github.com/genspark-ai/genoffice/releases/latest). Todas vêm de `main`; e os instaladores para macOS e Windows estão assinados.
+Todas as versões são publicadas na [página de lançamentos](https://github.com/dtoffice1921/DT-Office/releases/latest). Todas vêm de `main`; e os instaladores para macOS e Windows estão assinados.
 
 ## Escolher o arquivo para a sua máquina
 
@@ -18,11 +18,11 @@ As versões mais antigas permanecem na página de lançamentos.
 
 ## No macOS
 
-Abra o `.dmg` e arraste o **DT Office** para Aplicativos. Em uma compilação Intel, o primeira inicialização pede-lhe que confirme a abertura: clique com o botão direito no aplicativo em Aplicativos ▸ Abrir. Isso é o Gatekeeper a encontrar uma imagem de disco sem assinatura aparente, não uma transferência danificada.
+Abra o `.dmg` e arraste o **DTOffice** para Aplicativos. Em uma compilação Intel, o primeira inicialização pede-lhe que confirme a abertura: clique com o botão direito no aplicativo em Aplicativos ▸ Abrir. Isso é o Gatekeeper a encontrar uma imagem de disco sem assinatura aparente, não uma transferência danificada.
 
 ## No Windows
 
-Execute o instalador `.exe`. Ele coloca o DT Office no menu Iniciar e registra `.docx`, `.xlsx`, `.pptx`, `.pdf` e afins, para que um clique duplo em um arquivo o abra.
+Execute o instalador `.exe`. Ele coloca o DTOffice no menu Iniciar e registra `.docx`, `.xlsx`, `.pptx`, `.pdf` e afins, para que um clique duplo em um arquivo o abra.
 
 ## No Linux
 
@@ -42,8 +42,8 @@ sudo zypper install ./genoffice-<version>.x86_64.rpm  # openSUSE
 **AppImage** — corre de onde está, sem passo de instalação:
 
 ```sh
-chmod +x DT Office-<version>.AppImage
-./DT Office-<version>.AppImage
+chmod +x DTOffice-<version>.AppImage
+./DTOffice-<version>.AppImage
 ```
 
 Precisa do runtime FUSE 2. Se preferir não o instalar, execute-o com `--appimage-extract-and-run` e a sandbox funciona a partir do diretório extraído.
@@ -64,4 +64,4 @@ As três embrulham os artefatos publicados em vez de recompilar o aplicativo, po
 
 ## A linha de comandos vem de brinde
 
-Todas as instalações incluem um comando `genoffice` que fala com os mesmos motores que a janela usa, por isso os dois nunca discordam sobre um arquivo. Em macOS e Windows está dentro do pacote do aplicativo; e `genoffice install-cli` coloca-o no seu `PATH`. Consulte **Linha de comandos e agentes** para saber o que ele sabe fazer.
+Todas as instalações incluem um comando `dtoffice` que fala com os mesmos motores que a janela usa, por isso os dois nunca discordam sobre um arquivo. Em macOS e Windows está dentro do pacote do aplicativo; e `dtoffice install-cli` coloca-o no seu `PATH`. Consulte **Linha de comandos e agentes** para saber o que ele sabe fazer.

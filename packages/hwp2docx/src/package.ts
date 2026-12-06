@@ -8,7 +8,7 @@
 
 import JSZip from 'jszip'
 import type { JSZipObject } from 'jszip'
-import { assertZipInflatesWithinLimits } from '@genoffice/zip-gate'
+import { assertZipInflatesWithinLimits } from '@dtoffice/zip-gate'
 import { attr, descendants, parseXml, type XNode } from './xml'
 
 /** one part may inflate to at most this many bytes */
@@ -51,10 +51,7 @@ interface ChunkStream {
 }
 
 /** inflate while counting what actually comes out (a header can under-declare) */
-function inflateCapped(
-  entry: JSZipObject,
-  budget?: { remaining: number },
-): Promise<Uint8Array> {
+function inflateCapped(entry: JSZipObject, budget?: { remaining: number }): Promise<Uint8Array> {
   const cap = budget ? Math.min(MAX_HWPX_PART_BYTES, budget.remaining) : MAX_HWPX_PART_BYTES
   if (declaredSize(entry) > cap) {
     return Promise.reject(new HwpConvertError('unreadable'))
@@ -162,8 +159,7 @@ export async function loadHwpxPackage(bytes: Uint8Array): Promise<HwpxPackage> {
     const path =
       href.startsWith('Contents/') || href.startsWith('/') ? href.replace(/^\//, '') : href
     const root =
-      (await readXmlPart(zip, path, budget)) ??
-      (await readXmlPart(zip, `Contents/${path}`, budget))
+      (await readXmlPart(zip, path, budget)) ?? (await readXmlPart(zip, `Contents/${path}`, budget))
     if (root) sections.push(root)
   }
   if (sections.length === 0) throw new HwpConvertError('no-body')

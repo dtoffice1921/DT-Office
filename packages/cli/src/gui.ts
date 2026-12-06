@@ -1,44 +1,47 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { realizedPath } from './fs'
 import { CliError, EXIT } from './result'
 
-/** The shell's Electron userData directory, located without Electron (GENOFFICE_USER_DATA overrides). */
-export function genofficeUserDataDir(env: NodeJS.ProcessEnv): string {
-  if (env.GENOFFICE_USER_DATA) return env.GENOFFICE_USER_DATA
-  // Resolve the home from the env we were given (as os.homedir() does with process.env.HOME), so
-  // an in-process caller with a substituted HOME never lands in the real user directories.
-  const home = env.HOME || homedir()
-  const base =
-    process.platform === 'darwin'
-      ? join(home, 'Library', 'Application Support')
-      : process.platform === 'win32'
-        ? env.APPDATA || join(home, 'AppData', 'Roaming')
-        : env.XDG_CONFIG_HOME || join(home, '.config')
-  return join(base, 'GenOffice')
+export const PRODUCT_NAME = 'DTOffice'
+export const LEGACY_STORAGE_NAME = 'DT Office'
+
+const PACKAGED_PROFILES = [PRODUCT_NAME, LEGACY_STORAGE_NAME, 'GenOffice', 'AI Office']
+const DEV_PROFILES = ['DTOffice-Dev', 'GenOffice-Dev', 'GenOffice Dev', 'DT Office-Dev']
+
+/** Prefer the first existing profile without copying partially open databases or DPAPI state. */
+export function selectUserDataDir(base: string, packaged: boolean): string {
+  const dirs = (packaged ? PACKAGED_PROFILES : DEV_PROFILES).map((name) => join(base, name))
+  for (const dir of dirs) {
+    try {
+      if (readdirSync(dir).length) return dir
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error
+    }
+  }
+  return dirs[0]!
 }
 
-/**
- * Every directory a live GenOffice may have published its registries under: the
- * packaged profile, then the dev profiles.
- *
- * The dev profile has been spelled two ways. It was `<name> Dev` until
- * genoffice#1879 moved the shell to `<name>-Dev` — a space breaks XDG config
- * entries, which are meant to be one token (genoffice#1817) — and the shell renames the
- * old directory on first run after that. Both spellings are scanned here, new
- * first, because a profile that was never migrated still has to be reachable:
- * a custom `GENOFFICE_USER_DATA`, a checkout whose shell has not run since the
- * rename, or a migration that could not move a busy directory.
- *
- * Both readers used to spell this list out on their own, and genoffice#1879
- * changed the shell without either of them, so the CLI went on looking for a
- * directory nothing wrote to any more.
- */
-export function genofficeUserDataDirs(env: NodeJS.ProcessEnv): string[] {
-  if (env.GENOFFICE_USER_DATA) return [env.GENOFFICE_USER_DATA]
-  const packaged = genofficeUserDataDir(env)
-  return [packaged, `${packaged}-Dev`, `${packaged} Dev`]
+function appDataDir(env: NodeJS.ProcessEnv): string {
+  const home = env.HOME || homedir()
+  if (process.platform === 'darwin') return join(home, 'Library', 'Application Support')
+  if (process.platform === 'win32') return env.APPDATA || join(home, 'AppData', 'Roaming')
+  return env.XDG_CONFIG_HOME || join(home, '.config')
+}
+
+export function dtofficeUserDataDir(env: NodeJS.ProcessEnv): string {
+  return (
+    (env.DTOFFICE_USER_DATA ?? env.GENOFFICE_USER_DATA) || selectUserDataDir(appDataDir(env), true)
+  )
+}
+
+/** Scan current and prior data roots for live registries and control sockets. */
+export function dtofficeUserDataDirs(env: NodeJS.ProcessEnv): string[] {
+  const override = env.DTOFFICE_USER_DATA ?? env.GENOFFICE_USER_DATA
+  if (override) return [override]
+  return [...PACKAGED_PROFILES, ...DEV_PROFILES].map((name) => join(appDataDir(env), name))
 }
 
 export interface GuiOpenDocuments {
@@ -47,13 +50,13 @@ export interface GuiOpenDocuments {
 }
 
 /**
- * Files the running GenOffice shell has open, from the registries it publishes
+ * Files the running DTOffice shell has open, from the registries it publishes
  * on every tab change (apps/shell/src/main/open-documents.ts). Empty when no
  * shell is running: a registry whose pid is gone is a crash leftover.
  */
 export function guiOpenDocuments(
   env: NodeJS.ProcessEnv,
-  dirs = genofficeUserDataDirs(env),
+  dirs = dtofficeUserDataDirs(env),
 ): GuiOpenDocuments[] {
   const live: GuiOpenDocuments[] = []
   for (const dir of dirs) {
@@ -90,12 +93,12 @@ export function assertNotOpenInGui(abs: string, env: NodeJS.ProcessEnv): void {
     if (!open.paths.some((p) => realizedPath(p) === target)) continue
     throw new CliError(
       EXIT.file,
-      `GenOffice has this file open: ${abs}`,
+      `DTOffice has this file open: ${abs}`,
       { gui_pid: open.pid },
       {
         reason: 'file_open_in_gui',
         suggestion:
-          'close the tab in GenOffice first, or pass --force to write anyway (the editor may overwrite your change on its next save)',
+          'close the tab in DTOffice first, or pass --force to write anyway (the editor may overwrite your change on its next save)',
       },
     )
   }

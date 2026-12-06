@@ -1,5 +1,5 @@
 import type { zh } from './zh'
-import { ribbonCommonCs } from '@genoffice/i18n'
+import { ribbonCommonCs } from '@dtoffice/i18n'
 
 export const cs = {
   ...ribbonCommonCs,
@@ -1025,33 +1025,40 @@ export const cs = {
   ribbonTcColorPalePink: 'Bledě růžová',
   ribbonTcColorLightYellow: 'Světle žlutá',
   ribbonTcColorLightOrange: 'Světle oranžová',
-  ribbonAiTocEnd: "AI Table of Contents",
-  ribbonAiTocEndTip: "Detect headings with AI, split sections, and insert a Table of Contents at the start of the document",
-  ribbonTocUpdateButton: "Update Table of Contents",
-  ribbonTocNeedsUpdate: "Needs update",
-  ribbonAiTocPreviewTitle: "Preview AI Table of Contents",
-  ribbonAiTocPreviewDesc: "Review detected headings and numbering warnings before inserting “MỤC LỤC” at the start of the document.",
-  ribbonAiTocPreviewDescUpdate: "Review detected headings and warnings to update “MỤC LỤC” at the start of the document.",
-  ribbonAiTocAnalyzing: "AI is analyzing candidate headings in the document…",
-  ribbonAiTocRetry: "Retry with AI",
-  ribbonAiTocUseExisting: "Use Existing Heading Styles",
-  ribbonAiTocNoCandidates: "No candidate headings were found in the document.",
-  ribbonAiTocSelectedCount: "{count}/{total} selected",
-  ribbonAiTocShowSelectedOnly: "Selected only",
-  ribbonAiTocShowAllCandidates: "Show all candidates",
-  ribbonAiTocPageShort: "p. {page}",
-  ribbonAiTocLevelSelect: "Heading level",
-  ribbonAiTocLevelN: "Level {n}",
-  ribbonAiTocConfirmInsert: "Insert at Start of Document",
-  ribbonAiTocUnavailable: "AI service is unavailable. Please check the configured AI provider and credentials in Settings.",
-  ribbonAiTocEmptyResponse: "AI returned an empty response.",
-  ribbonAiTocInvalidResponse: "Could not parse the heading list returned by AI. Please try again.",
-  ribbonAiTocFlatNotice: "TOC will be placed at the start in its own section (no header/footer page numbers), all Level 1 flush left; article restarts at page 1 and appendices keep 1 row each.",
-  ribbonAiTocGapWarningTitle: "Missing numbering sequence detected in document (please review):",
-  ribbonAiTocRecoveredBadge: "Recovered",
-  ribbonAiTocMissingItemBefore: "Missing {missing} before \"{before}\"",
-  ribbonAiTocMissingItemBetween: "Missing {missing} between \"{after}\" and \"{before}\"",
-  ribbonAiTocCompareFound: "Document check: {found} matched headings in TOC, {missing} missing sequence item(s).",
-  ribbonAiTocCompareRecovered: "Document check: {found} matched headings in TOC ({recovered} auto-recovered), {missing} missing sequence item(s).",
-  ribbonAiTocCompareExcluded: "{count} detected document heading(s) unchecked from TOC: {titles}",
+  ribbonAiTocEnd: 'AI Table of Contents',
+  ribbonAiTocEndTip:
+    'Detect headings with AI, split sections, and insert a Table of Contents at the start of the document',
+  ribbonTocUpdateButton: 'Update Table of Contents',
+  ribbonTocNeedsUpdate: 'Needs update',
+  ribbonAiTocPreviewTitle: 'Preview AI Table of Contents',
+  ribbonAiTocPreviewDesc:
+    'Review detected headings and numbering warnings before inserting “MỤC LỤC” at the start of the document.',
+  ribbonAiTocPreviewDescUpdate:
+    'Review detected headings and warnings to update “MỤC LỤC” at the start of the document.',
+  ribbonAiTocAnalyzing: 'AI is analyzing candidate headings in the document…',
+  ribbonAiTocRetry: 'Retry with AI',
+  ribbonAiTocUseExisting: 'Use Existing Heading Styles',
+  ribbonAiTocNoCandidates: 'No candidate headings were found in the document.',
+  ribbonAiTocSelectedCount: '{count}/{total} selected',
+  ribbonAiTocShowSelectedOnly: 'Selected only',
+  ribbonAiTocShowAllCandidates: 'Show all candidates',
+  ribbonAiTocPageShort: 'p. {page}',
+  ribbonAiTocLevelSelect: 'Heading level',
+  ribbonAiTocLevelN: 'Level {n}',
+  ribbonAiTocConfirmInsert: 'Insert at Start of Document',
+  ribbonAiTocUnavailable:
+    'AI service is unavailable. Please check the configured AI provider and credentials in Settings.',
+  ribbonAiTocEmptyResponse: 'AI returned an empty response.',
+  ribbonAiTocInvalidResponse: 'Could not parse the heading list returned by AI. Please try again.',
+  ribbonAiTocFlatNotice:
+    'TOC will be placed at the start in its own section (no header/footer page numbers), all Level 1 flush left; article restarts at page 1 and appendices keep 1 row each.',
+  ribbonAiTocGapWarningTitle: 'Missing numbering sequence detected in document (please review):',
+  ribbonAiTocRecoveredBadge: 'Recovered',
+  ribbonAiTocMissingItemBefore: 'Missing {missing} before "{before}"',
+  ribbonAiTocMissingItemBetween: 'Missing {missing} between "{after}" and "{before}"',
+  ribbonAiTocCompareFound:
+    'Document check: {found} matched headings in TOC, {missing} missing sequence item(s).',
+  ribbonAiTocCompareRecovered:
+    'Document check: {found} matched headings in TOC ({recovered} auto-recovered), {missing} missing sequence item(s).',
+  ribbonAiTocCompareExcluded: '{count} detected document heading(s) unchecked from TOC: {titles}',
 } satisfies Record<keyof typeof zh, string>

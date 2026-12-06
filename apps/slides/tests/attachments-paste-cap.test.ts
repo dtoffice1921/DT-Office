@@ -14,13 +14,13 @@ vi.mock('electron', () => ({
   webContents: {},
 }))
 
-vi.mock('@genoffice/file-parse', () => ({
+vi.mock('@dtoffice/file-parse', () => ({
   parseFileToText: vi.fn(async () => ({ ok: false, error: 'mocked' })),
 }))
-vi.mock('@genoffice/cli/agent-skills', () => ({}))
-vi.mock('@genoffice/cli/install', () => ({}))
-vi.mock('@genoffice/electron-utils', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@genoffice/electron-utils')>()
+vi.mock('@dtoffice/cli/agent-skills', () => ({}))
+vi.mock('@dtoffice/cli/install', () => ({}))
+vi.mock('@dtoffice/electron-utils', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@dtoffice/electron-utils')>()
   return { ...actual, showOpenDialogWithMemory: vi.fn() }
 })
 // session-state pulls the font/shaping chain (harfbuzz wasm) which cannot

@@ -6,7 +6,7 @@ import type {
   RefObject,
 } from 'react'
 import type { Editor } from '@tiptap/core'
-import type { SectionSettings, TabStop } from '@genoffice/docx-engine'
+import type { SectionSettings, TabStop } from '@dtoffice/docx-engine'
 import { t, type StringKey } from '../i18n/locale'
 import { useMeasurement } from '../use-measurement'
 import type { MeasurementUnit } from '../units'
@@ -14,7 +14,8 @@ import type { MeasurementUnit } from '../units'
 const twipsToPx = (twips: number) => (twips / 1440) * 96
 
 const snapDpr = (px: number): number => {
-  const dpr = typeof window !== 'undefined' && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1
+  const dpr =
+    typeof window !== 'undefined' && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1
   return Math.round(px * dpr) / dpr
 }
 
@@ -354,7 +355,9 @@ function paragraphIndents(editor: Editor): ParagraphIndents {
     if (cs) {
       if (left === null) {
         const ms = cssLengthToTwips(cs.marginInlineStart) ?? cssLengthToTwips(cs.marginLeft)
-        const ps = isList ? (cssLengthToTwips(cs.paddingInlineStart) ?? cssLengthToTwips(cs.paddingLeft) ?? 0) : 0
+        const ps = isList
+          ? (cssLengthToTwips(cs.paddingInlineStart) ?? cssLengthToTwips(cs.paddingLeft) ?? 0)
+          : 0
         left = (ms ?? 0) + ps
       }
       if (right === null) {
@@ -592,9 +595,12 @@ export function Ruler({
   const ticks = rulerTicks(dims.pageWidth, body.left, measure.unit)
 
   // Drag state
-  const dragRef = useRef<{ stopIndex: number; startX: number; startY: number; origPos: number } | null>(
-    null,
-  )
+  const dragRef = useRef<{
+    stopIndex: number
+    startX: number
+    startY: number
+    origPos: number
+  } | null>(null)
 
   const clampPx = (twips: number) => Math.min(Math.max(toPx(twips), 0), width)
 
@@ -630,9 +636,7 @@ export function Ruler({
     let moved = false
 
     const guide = dragGuide(rect)
-    const marker = ruler.querySelector(
-      `[data-ruler-stop="${stopIndex}"]`,
-    ) as HTMLElement | null
+    const marker = ruler.querySelector(`[data-ruler-stop="${stopIndex}"]`) as HTMLElement | null
 
     const cleanup = () => {
       window.removeEventListener('pointermove', onMove)
@@ -996,7 +1000,9 @@ export function Ruler({
       aria-label={t('appRulerLabel')}
       style={{
         width,
-        ...(pinLeftPx > 0 ? ({ '--ruler-pin-left': `${pinLeftPx}px` } as Record<string, string | number>) : {}),
+        ...(pinLeftPx > 0
+          ? ({ '--ruler-pin-left': `${pinLeftPx}px` } as Record<string, string | number>)
+          : {}),
       }}
       onMouseDown={(e) => e.preventDefault()}
       onClick={handleRulerClick}

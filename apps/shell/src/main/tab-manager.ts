@@ -46,7 +46,7 @@ import {
   setActiveSlidesWebContents,
   slidesIsDirty,
 } from '../../../slides/src/main/slides-main'
-import { rendererUrl, safeExternalUrl } from '@genoffice/electron-utils'
+import { rendererUrl, safeExternalUrl } from '@dtoffice/electron-utils'
 import type { DocumentTabKind, OpenDocumentTab, TabKind, TabSummary } from '../shared/tabs-api'
 import { isSettledRect, tabStripHeight } from '../shared/tab-drag-geometry'
 import {
@@ -94,7 +94,7 @@ const HOME_ID = 'home'
  */
 export class TabManager {
   private readonly tabs: TabRecord[] = [
-    { id: HOME_ID, kind: 'home', view: null, title: 'DT Office', lastActiveAt: Date.now() },
+    { id: HOME_ID, kind: 'home', view: null, title: 'DTOffice', lastActiveAt: Date.now() },
   ]
   private activeId: string = HOME_ID
   private nextId = 1
@@ -149,7 +149,12 @@ export class TabManager {
   }
 
   private scheduleSpareSheetsView(delayMs: number): void {
-    if (process.env.GENOFFICE_NO_SPARE_VIEW || this.spareSheetsTimer || this.spareSheetsView) return
+    if (
+      (process.env.DTOFFICE_NO_SPARE_VIEW ?? process.env.GENOFFICE_NO_SPARE_VIEW) ||
+      this.spareSheetsTimer ||
+      this.spareSheetsView
+    )
+      return
     if (this.tabs.find((t) => t.id === this.activeId)?.kind !== 'sheets') return
     this.spareSheetsTimer = setTimeout(() => {
       this.spareSheetsTimer = null
@@ -368,7 +373,7 @@ export class TabManager {
       id,
       kind: 'help',
       view,
-      title: this.untitled('help', 'DT Office Help'),
+      title: this.untitled('help', 'DTOffice Help'),
       lastActiveAt: Date.now(),
     })
     this.activateTab(id)
@@ -392,7 +397,7 @@ export class TabManager {
       lastActiveAt: Date.now(),
       kind: 'docs',
       view,
-      title: decodedPath ? basename(decodedPath) : this.untitled('docs', 'DT Office Docs'),
+      title: decodedPath ? basename(decodedPath) : this.untitled('docs', 'DTOffice Docs'),
       filePath: decodedPath,
     })
     this.activateTab(id)
@@ -881,9 +886,9 @@ export class TabManager {
   startSleepSweeper(enabled: () => boolean): () => void {
     const policy: SleepPolicy = {
       maxLiveTabs:
-        envNumber('GENOFFICE_TAB_SLEEP_MAX_LIVE') ??
+        envNumber('DTOFFICE_TAB_SLEEP_MAX_LIVE') ??
         defaultMaxLiveTabs(process.getSystemMemoryInfo().total * 1024),
-      idleMs: envNumber('GENOFFICE_TAB_SLEEP_IDLE_MS') ?? DEFAULT_IDLE_MS,
+      idleMs: envNumber('DTOFFICE_TAB_SLEEP_IDLE_MS') ?? DEFAULT_IDLE_MS,
     }
     let running = false
     const timer = setInterval(
@@ -894,7 +899,7 @@ export class TabManager {
           running = false
         })
       },
-      envNumber('GENOFFICE_TAB_SLEEP_SWEEP_MS') ?? SLEEP_SWEEP_INTERVAL_MS,
+      envNumber('DTOFFICE_TAB_SLEEP_SWEEP_MS') ?? SLEEP_SWEEP_INTERVAL_MS,
     )
     timer.unref?.()
     return () => clearInterval(timer)
@@ -1080,7 +1085,7 @@ function destroyView(kind: TabKind, view: WebContentsView): void {
 
 /** test hooks: the sweep is minutes-scale by design, too slow for an e2e run */
 function envNumber(name: string): number | undefined {
-  const value = Number(process.env[name])
+  const value = Number(process.env[name] ?? process.env[name.replace(/^DTOFFICE_/, 'GENOFFICE_')])
   return Number.isFinite(value) && value > 0 ? value : undefined
 }
 

@@ -15,7 +15,7 @@ import { createRoot } from 'react-dom/client'
 import { Editor } from '@tiptap/core'
 import { NodeSelection } from '@tiptap/pm/state'
 import { describe, expect, it } from 'vitest'
-import { parseDocx, saveDocx, type TextboxDisplay } from '@genoffice/docx-engine'
+import { parseDocx, saveDocx, type TextboxDisplay } from '@dtoffice/docx-engine'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
 import { Ribbon } from '../src/renderer/components/Ribbon'
 import { computeFormatState } from '../src/renderer/components/ribbon-format-state'
@@ -92,7 +92,9 @@ function boxOf(editor: Editor, pos: number): TextboxDisplay {
 }
 
 function dragElement(target: EventTarget, x1: number, y1: number, x2: number, y2: number): void {
-  target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: x1, clientY: y1 }))
+  target.dispatchEvent(
+    new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: x1, clientY: y1 }),
+  )
   window.dispatchEvent(new MouseEvent('mousemove', { clientX: x2, clientY: y2 }))
   window.dispatchEvent(new MouseEvent('mouseup', { clientX: x2, clientY: y2 }))
 }
@@ -185,7 +187,9 @@ describe('textbox dragging', () => {
     const reparsed = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
     const savedXml = (plan.saveBlocks.find((b) => b.kind === 'xml') as { xml: string }).xml
     expect(savedXml).toContain('<wp:wrapSquare')
-    expect(reparsed.blocks.find((b) => b.textboxes)?.textboxes?.[0].offsetXEmu).toBe(160 * EMU_PER_PX)
+    expect(reparsed.blocks.find((b) => b.textboxes)?.textboxes?.[0].offsetXEmu).toBe(
+      160 * EMU_PER_PX,
+    )
     cleanup()
   })
 })
@@ -209,9 +213,13 @@ describe('textbox selection/edit frame & handles placement', () => {
 
   it('CSS uses border-box on .doc-textbox and keeps edit/selection frame on .doc-textbox rather than wrapper', () => {
     expect(CSS).toMatch(/\.doc-textbox\s*\{[^}]*box-sizing:\s*border-box/)
-    expect(CSS).toContain('.doc-protected-textboxes:has(> .box-rotator, > .doc-textbox-side > .box-rotator)')
+    expect(CSS).toContain(
+      '.doc-protected-textboxes:has(> .box-rotator, > .doc-textbox-side > .box-rotator)',
+    )
     expect(CSS).toContain('.doc-protected.doc-content-editing > .box-rotator > .doc-move-handle')
-    expect(CSS).toContain('.doc-protected-textboxes.doc-content-editing > .box-rotator > .box-resize-edge')
+    expect(CSS).toContain(
+      '.doc-protected-textboxes.doc-content-editing > .box-rotator > .box-resize-edge',
+    )
   })
 })
 

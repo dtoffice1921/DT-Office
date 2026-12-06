@@ -127,7 +127,7 @@ function readStoredRecord(
 
 /**
  * Keep macOS LaunchServices / IconServices aligned after an in-place update or
- * DMG replacement, and clear duplicate DT Office / legacy GenOffice bundles in
+ * DMG replacement, and clear duplicate DTOffice / legacy DTOffice bundles in
  * /Applications or ~/Applications without touching user data or unrelated apps.
  */
 export async function maintainMacInstall(
@@ -192,10 +192,11 @@ export async function maintainMacInstall(
   const candidates: Array<{ path: string; legacyName: boolean }> = []
   for (const root of appRoots) {
     candidates.push({ path: resolve(root, 'GenOffice.app'), legacyName: true })
-    if (currentName !== 'DT Office.app') {
-      candidates.push({ path: resolve(root, 'DT Office.app'), legacyName: false })
+    candidates.push({ path: resolve(root, 'DT Office.app'), legacyName: false })
+    if (currentName !== 'DTOffice.app') {
+      candidates.push({ path: resolve(root, 'DTOffice.app'), legacyName: false })
     } else {
-      const sibling = resolve(root, 'DT Office.app')
+      const sibling = resolve(root, 'DTOffice.app')
       if (sibling !== resolvedBundlePath) candidates.push({ path: sibling, legacyName: false })
     }
   }

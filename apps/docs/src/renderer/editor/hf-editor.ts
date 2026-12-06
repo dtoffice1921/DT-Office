@@ -21,12 +21,9 @@ import {
   type HfTableCell,
   type HfTableRow,
   type Run,
-} from '@genoffice/docx-engine'
+} from '@dtoffice/docx-engine'
 import { dropActiveSubEditor, notifySubEditorState, setActiveSubEditor } from './active-editor'
-import {
-  adaptPastedSliceForTarget,
-  materializeLazyPastedImages,
-} from './clipboard-roundtrip'
+import { adaptPastedSliceForTarget, materializeLazyPastedImages } from './clipboard-roundtrip'
 import { inlineToRuns, runsToInline, type PmNode } from './convert'
 import { setDkBackground, setDkBackgroundImage, setDkBorder } from './dark-page'
 import { TextboxParagraph, textboxSubExtensions } from './extensions'

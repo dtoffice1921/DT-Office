@@ -30,7 +30,7 @@ import {
   getResolvedAiSettingsFromFile,
   registerSecretCipher,
   saveSanitizedAiSettingsToFile,
-} from '@genoffice/ai-provider'
+} from '@dtoffice/ai-provider'
 import {
   buildStrictPrintCsp,
   configuredDefaultSaveDir,
@@ -54,16 +54,16 @@ import {
   loadPrintHtml,
   printHtmlDocument,
   type PrintDialogOutcome,
-} from '@genoffice/electron-utils'
-import { createI18n, getUiLang } from '@genoffice/i18n'
-import { generateImageTool, documentMediaRoots } from '@genoffice/ai-search'
-import { parseFileToText } from '@genoffice/file-parse'
+} from '@dtoffice/electron-utils'
+import { createI18n, getUiLang } from '@dtoffice/i18n'
+import { generateImageTool, documentMediaRoots } from '@dtoffice/ai-search'
+import { parseFileToText } from '@dtoffice/file-parse'
 import { convertHtmlToDocx } from '../../../../packages/html2docx/src'
 import { atomicWriteFile } from './atomic-write'
 import {
   createDocumentDiskWatcher,
   type DocumentDiskWatcher,
-} from '@genoffice/electron-utils/disk-watch'
+} from '@dtoffice/electron-utils/disk-watch'
 import { ElectronBrowserDriver } from '../../../../packages/html2docx/src/drivers/electron'
 import {
   copyImageIntoOwnedAssets,
@@ -721,7 +721,7 @@ const TEXT_EXTS = new Set([
   'sql',
   'css',
 ])
-/** office/pdf formats get text extracted via @genoffice/file-parse; images skip extraction and go multimodal */
+/** office/pdf formats get text extracted via @dtoffice/file-parse; images skip extraction and go multimodal */
 const ATTACHMENT_EXTS = new Set([
   ...TEXT_EXTS,
   'doc',
@@ -809,10 +809,7 @@ function prunePastedImages(dir: string): void {
 }
 
 /** clipboard-pasted image bytes → temp file (shared with the docs panel), null for non-images or empty data */
-function savePastedImage(
-  data: unknown,
-  ext: unknown,
-): { path: string } | { error: string } {
+function savePastedImage(data: unknown, ext: unknown): { path: string } | { error: string } {
   const cleanExt = typeof ext === 'string' ? ext.toLowerCase() : ''
   if (!ATTACHMENT_IMAGE_EXTS.has(cleanExt)) return { error: tm('errNotImage') }
   const bytes =
@@ -856,7 +853,7 @@ interface RuntimePaths {
   preloadPath: string
   rendererUrl?: string
   rendererFile?: string
-  /** Shell router used to open exported PDFs in a new GenOffice tab. */
+  /** Shell router used to open exported PDFs in a new DTOffice tab. */
   openGeneratedPath?: (path: string) => boolean
 }
 
@@ -1000,10 +997,7 @@ const HTML_PRINT_CSP = buildStrictPrintCsp({
 })
 
 /** Print the document in a hidden sandboxed window (with scripts/localhost/private-IP/dialogs blocked, public HTTPS assets allowed). */
-async function renderPrintPdf(
-  html: string,
-  docPath: string | undefined,
-): Promise<Buffer> {
+async function renderPrintPdf(html: string, docPath: string | undefined): Promise<Buffer> {
   const base = docPath ? assetBaseHref(dirname(docPath)) : null
   const printWin = new BrowserWindow({
     show: false,
@@ -1017,7 +1011,10 @@ async function renderPrintPdf(
   try {
     ;({ tempDir } = await loadPrintHtml(
       printWin,
-      injectPrintCspMeta(buildPreviewDocument(stripUnsafeSnapshotMarkup(html), base), HTML_PRINT_CSP),
+      injectPrintCspMeta(
+        buildPreviewDocument(stripUnsafeSnapshotMarkup(html), base),
+        HTML_PRINT_CSP,
+      ),
       'print.html',
       'genoffice-html-pdf-',
       guard.updateTempDir,
@@ -1060,7 +1057,10 @@ function printHtml(html: string, docPath: string | undefined): Promise<PrintDial
     allowPublicHttps: true,
   })
   return printHtmlDocument({
-    html: injectPrintCspMeta(buildPreviewDocument(stripUnsafeSnapshotMarkup(html), base), HTML_PRINT_CSP),
+    html: injectPrintCspMeta(
+      buildPreviewDocument(stripUnsafeSnapshotMarkup(html), base),
+      HTML_PRINT_CSP,
+    ),
     window: win,
     fileName: 'print.html',
     dirPrefix: 'genoffice-html-print-',
@@ -1584,28 +1584,28 @@ export function registerHtmlIpc(): void {
     },
   )
 
-const authorizedAttachmentPaths = new Map<number, Set<string>>()
+  const authorizedAttachmentPaths = new Map<number, Set<string>>()
 
-function grantAttachmentPaths(
-  sender: WebContents,
-  res: AttachmentAddResult,
-): AttachmentAddResult {
-  if (res.accepted.length > 0) {
-    let set = authorizedAttachmentPaths.get(sender.id)
-    if (!set) {
-      set = new Set<string>()
-      authorizedAttachmentPaths.set(sender.id, set)
-      sender.once('destroyed', () => authorizedAttachmentPaths.delete(sender.id))
+  function grantAttachmentPaths(
+    sender: WebContents,
+    res: AttachmentAddResult,
+  ): AttachmentAddResult {
+    if (res.accepted.length > 0) {
+      let set = authorizedAttachmentPaths.get(sender.id)
+      if (!set) {
+        set = new Set<string>()
+        authorizedAttachmentPaths.set(sender.id, set)
+        sender.once('destroyed', () => authorizedAttachmentPaths.delete(sender.id))
+      }
+      for (const item of res.accepted) set.add(resolve(item.path))
     }
-    for (const item of res.accepted) set.add(resolve(item.path))
+    return res
   }
-  return res
-}
 
-function isAuthorizedAttachmentPath(wcId: number, filePath: unknown): filePath is string {
-  if (typeof filePath !== 'string' || !filePath || filePath.includes('\0')) return false
-  return authorizedAttachmentPaths.get(wcId)?.has(resolve(filePath)) === true
-}
+  function isAuthorizedAttachmentPath(wcId: number, filePath: unknown): filePath is string {
+    if (typeof filePath !== 'string' || !filePath || filePath.includes('\0')) return false
+    return authorizedAttachmentPaths.get(wcId)?.has(resolve(filePath)) === true
+  }
 
   ipcMain.handle(HTML_CHANNELS.filesPick, async (e): Promise<AttachmentAddResult | null> => {
     const win =
@@ -2211,7 +2211,7 @@ export function createHtmlView(openPath?: string | null): WebContentsView {
   return view
 }
 
-/** Standalone window mode: `npm run dev -w @genoffice/html`, md path passed via argv */
+/** Standalone window mode: `npm run dev -w @dtoffice/html`, md path passed via argv */
 export function startHtmlStandalone(): void {
   registerPrivilegedSchemes()
   installNavigationGuard(app)

@@ -35,11 +35,11 @@ vi.mock('electron', () => ({
   },
 }))
 
-vi.mock('@genoffice/cli/agent-skills', () => {
+vi.mock('@dtoffice/cli/agent-skills', () => {
   const skillsDir = '/home/me/.claude/skills'
   return {
     LEDGER_KEY: 'agentSkillInstalls',
-    bundledSkillFrom: () => ({ name: 'genoffice', version: '1.0.0', text: 'x' }),
+    bundledSkillFrom: () => ({ name: 'dtoffice', version: '1.0.0', text: 'x' }),
     buildSkillZip: async () => Buffer.alloc(0),
     detectAgents: () => [{ id: 'claude-code', label: 'Claude Code', skillsDir }],
     agentTarget: (id: string) =>
@@ -49,14 +49,14 @@ vi.mock('@genoffice/cli/agent-skills', () => {
     },
     uninstallSkill: () => false,
     ledgerFromSettings: () => ({ version: '1.0.0', installs: {} }),
-    readInstallState: (dir: string) => ({ status: 'missing', path: `${dir}/genoffice/SKILL.md` }),
+    readInstallState: (dir: string) => ({ status: 'missing', path: `${dir}/dtoffice/SKILL.md` }),
     findLegacySkillCopies: () => [],
     sweepLegacySkillCopies: () => ({ removed: [], kept: [] }),
     currentSkillInstalled: () => false,
   }
 })
 
-vi.mock('@genoffice/cli/install', () => ({ inspectCliLink: () => ({ linked: false }) }))
+vi.mock('@dtoffice/cli/install', () => ({ inspectCliLink: () => ({ linked: false }) }))
 
 import { registerIntegrationsIpc } from '../src/main/integrations-ipc'
 import { INTEGRATIONS_CHANNELS } from '../src/shared/integrations-api'
@@ -86,7 +86,7 @@ beforeEach(() => {
   fakeHome = mkdtempSync(join(tmpdir(), 'genoffice-fakehome-'))
   realHome = process.env.HOME
   process.env.HOME = fakeHome
-  writeFileSync(join(dir, 'SKILL.md'), '---\nname: genoffice\n---\n')
+  writeFileSync(join(dir, 'SKILL.md'), '---\nname: dtoffice\n---\n')
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ version: '0.0.0' }))
   registerIntegrationsIpc({
     settingsPath: () => join(dir, 'app-settings.json'),

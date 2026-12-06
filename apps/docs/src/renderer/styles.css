@@ -1,6 +1,6 @@
 /* Per-app accent (word-blue family) + docs-only tokens.
  * Chrome tokens (surface/text/border/…, AI panel --color-*) come from
- * @genoffice/ui/tokens.css; nothing here may shadow those names. */
+ * @dtoffice/ui/tokens.css; nothing here may shadow those names. */
 :root {
   --word-blue: #185abd;
   --word-blue-dark: #124a9e;
@@ -1525,7 +1525,7 @@ html.genoffice-popover-open .ribbon-tabs {
   background: var(--hover);
 }
 
-/* Anchor positioning for the shared Word-style color panel (@genoffice/ui
+/* Anchor positioning for the shared Word-style color panel (@dtoffice/ui
    .gcp-palette draws the chrome; this only places it under its trigger). */
 .docs-color-pop {
   position: fixed;
@@ -3329,14 +3329,23 @@ th[data-rev-fmt] {
    translate transforms. */
 .editor-scroll
   .doc-page:not(.measuring-columns)
-  .doc-col-block.doc-col-x:not(.doc-col-dy):not(.doc-vert-block):not(.doc-protected-floating):not(.doc-img-float):not(.doc-protected-wrapside):not(.doc-para-frame) {
+  .doc-col-block.doc-col-x:not(.doc-col-dy):not(.doc-vert-block):not(.doc-protected-floating):not(
+    .doc-img-float
+  ):not(.doc-protected-wrapside):not(.doc-para-frame) {
   position: relative;
   left: calc(var(--col-dx, 0px) + var(--page-cx, 0px));
 }
 
 .editor-scroll
   .doc-page:not(.measuring-columns)
-  .doc-col-block:is(.doc-col-dy, .doc-vert-block, .doc-protected-floating, .doc-img-float, .doc-protected-wrapside, .doc-para-frame) {
+  .doc-col-block:is(
+    .doc-col-dy,
+    .doc-vert-block,
+    .doc-protected-floating,
+    .doc-img-float,
+    .doc-protected-wrapside,
+    .doc-para-frame
+  ) {
   transform: translate(calc(var(--col-dx, 0px) + var(--page-cx, 0px)), var(--col-dy, 0px));
 }
 
@@ -7110,7 +7119,10 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   > .box-rotator
   > .box-resize-edge,
 .doc-protected-textboxes.doc-content-editing > .box-rotator > .box-resize-handle,
-.doc-protected-textboxes.doc-content-editing > .doc-textbox-side > .box-rotator > .box-resize-handle,
+.doc-protected-textboxes.doc-content-editing
+  > .doc-textbox-side
+  > .box-rotator
+  > .box-resize-handle,
 .doc-protected-textboxes.doc-content-editing > .box-rotator > .box-resize-edge,
 .doc-protected-textboxes.doc-content-editing > .doc-textbox-side > .box-rotator > .box-resize-edge {
   opacity: 1;
@@ -10063,7 +10075,7 @@ body.docs-crop-active
   display: flex;
   flex-direction: column;
   background: var(--color-bg-page);
-  /* Same visible divider as the GenOffice Sheets panel: the editor canvas is gray, so the default border would drown */
+  /* Same visible divider as the DTOffice Sheets panel: the editor canvas is gray, so the default border would drown */
   border-left: var(--ai-panel-border-left, 1px) solid var(--color-border-strong);
   border-right: var(--ai-panel-border-right, 0px) solid var(--color-border-strong);
   font-family: var(--gs-font-sans);
@@ -12589,7 +12601,7 @@ body.docs-crop-active
   border-color: var(--word-blue);
 }
 
-/* Shared dropdown (@genoffice/ui gs-dd) app sizing: modal dialogs keep the old
+/* Shared dropdown (@dtoffice/ui gs-dd) app sizing: modal dialogs keep the old
    `.modal select` footprint; ribbon/table/page-number rows scope their own
    width/height below */
 .modal .gs-dd {

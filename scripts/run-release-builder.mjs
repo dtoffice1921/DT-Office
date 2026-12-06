@@ -13,9 +13,13 @@ const shellDir = resolve(here, '../apps/shell')
 const args = ['--config', 'electron-builder.cjs', ...process.argv.slice(2)]
 const publishing = args.some((a) => a === '--publish' || a.startsWith('--publish='))
 const buildingMac =
-  args.includes('--mac') || args.includes('-m') || (process.platform === 'darwin' && !args.includes('--win') && !args.includes('--linux'))
+  args.includes('--mac') ||
+  args.includes('-m') ||
+  (process.platform === 'darwin' && !args.includes('--win') && !args.includes('--linux'))
 const buildingWin =
-  args.includes('--win') || args.includes('-w') || (process.platform === 'win32' && !args.includes('--mac') && !args.includes('--linux'))
+  args.includes('--win') ||
+  args.includes('-w') ||
+  (process.platform === 'win32' && !args.includes('--mac') && !args.includes('--linux'))
 
 function tryCommand(bin, cmdArgs) {
   try {
@@ -45,7 +49,7 @@ function resolvePublishToken() {
   return tryCommand('gh', ['auth', 'token'])
 }
 
-const env = { ...process.env, GENOFFICE_REQUIRE_NATIVE: '1' }
+const env = { ...process.env, DTOFFICE_REQUIRE_NATIVE: '1' }
 const plaintextEnvPath = join(shellDir, 'electron-builder.env')
 
 const hasUpdateSigningKey = Boolean(
@@ -64,8 +68,8 @@ if (publishing && (buildingMac || buildingWin)) {
   } catch {
     process.exit(1)
   }
-  env.GENOFFICE_REQUIRE_UPDATE_SIG = '1'
-  env.GENOFFICE_RELEASE_PUBLISH = '1'
+  env.DTOFFICE_REQUIRE_UPDATE_SIG = '1'
+  env.DTOFFICE_RELEASE_PUBLISH = '1'
 }
 
 if (publishing) {

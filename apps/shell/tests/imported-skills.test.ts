@@ -36,7 +36,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import JSZip from 'jszip'
-import { setUiLang } from '@genoffice/i18n'
+import { setUiLang } from '@dtoffice/i18n'
 import {
   importSkillDir,
   importSkillMd,
@@ -369,10 +369,16 @@ describe('importSkillZip', () => {
     const raw = Buffer.from(await import('node:fs').then((fs) => fs.readFileSync(zip)))
     const entryName = Buffer.from('bomb/payload.bin')
     for (let i = 0; i + 30 + entryName.length <= raw.length; i += 1) {
-      if (raw.readUInt32LE(i) === 0x04034b50 && raw.subarray(i + 30, i + 30 + entryName.length).equals(entryName)) {
+      if (
+        raw.readUInt32LE(i) === 0x04034b50 &&
+        raw.subarray(i + 30, i + 30 + entryName.length).equals(entryName)
+      ) {
         raw.writeUInt32LE(16, i + 22)
       }
-      if (raw.readUInt32LE(i) === 0x02014b50 && raw.subarray(i + 46, i + 46 + entryName.length).equals(entryName)) {
+      if (
+        raw.readUInt32LE(i) === 0x02014b50 &&
+        raw.subarray(i + 46, i + 46 + entryName.length).equals(entryName)
+      ) {
         raw.writeUInt32LE(16, i + 24)
       }
     }

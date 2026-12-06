@@ -1,5 +1,5 @@
 import JSZip from 'jszip'
-import { assertZipInflatesWithinLimits, assertZipWithinLimits } from '@genoffice/docx-engine'
+import { assertZipInflatesWithinLimits, assertZipWithinLimits } from '@dtoffice/docx-engine'
 
 export interface DocxTextOptions {
   /** stop once this many characters have been collected (the caller slices anyway) */
@@ -73,7 +73,9 @@ function paragraphStyleFacts(stylesXml: string | undefined): Map<string, StyleFa
   const facts = new Map<string, StyleFacts>()
   if (!stylesXml) return facts
   const raw = new Map<string, { heading?: number; list?: boolean; basedOn?: string }>()
-  for (const m of stylesXml.matchAll(/(?:<w:style\b([^>]*?)\/>|<w:style\b([^>]*)>([\s\S]*?)<\/w:style>)/g)) {
+  for (const m of stylesXml.matchAll(
+    /(?:<w:style\b([^>]*?)\/>|<w:style\b([^>]*)>([\s\S]*?)<\/w:style>)/g,
+  )) {
     if (!m[2]) continue
     const attrs = m[2]
     if (!/w:type="paragraph"/.test(attrs)) continue

@@ -6,7 +6,7 @@
  * (Qwen-Image) and MiniMax image_generation. Understanding speaks two: OpenAI
  * chat completions (video via a video_url part where the vendor accepts one)
  * and Gemini generateContent (inline or Files API). Genspark is not here — its
- * tools go through the gsk CLI in @genoffice/ai-search.
+ * tools go through the gsk CLI in @dtoffice/ai-search.
  */
 
 import { aiFetch } from './fetch'
@@ -107,7 +107,9 @@ export function bytesToBase64(bytes: Uint8Array): string {
   const CHUNK_SIZE = 0x8000
   const chunks: string[] = []
   for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
-    chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK_SIZE) as unknown as number[]))
+    chunks.push(
+      String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK_SIZE) as unknown as number[]),
+    )
   }
   return btoa(chunks.join(''))
 }

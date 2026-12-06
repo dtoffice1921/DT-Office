@@ -2,19 +2,19 @@ import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import type { RunStyle } from '@genoffice/pptx-render'
+import type { RunStyle } from '@dtoffice/pptx-render'
 
 // Vitest turns ?asset imports into /@fs URLs, while font metrics reads the files from disk.
-vi.mock('@genoffice/ui/fonts/Carlito-Regular.ttf?asset', () => ({
+vi.mock('@dtoffice/ui/fonts/Carlito-Regular.ttf?asset', () => ({
   default: resolve(import.meta.dirname, '../../../packages/ui/src/fonts/Carlito-Regular.ttf'),
 }))
-vi.mock('@genoffice/ui/fonts/Carlito-Bold.ttf?asset', () => ({
+vi.mock('@dtoffice/ui/fonts/Carlito-Bold.ttf?asset', () => ({
   default: resolve(import.meta.dirname, '../../../packages/ui/src/fonts/Carlito-Bold.ttf'),
 }))
-vi.mock('@genoffice/ui/fonts/Carlito-Italic.ttf?asset', () => ({
+vi.mock('@dtoffice/ui/fonts/Carlito-Italic.ttf?asset', () => ({
   default: resolve(import.meta.dirname, '../../../packages/ui/src/fonts/Carlito-Italic.ttf'),
 }))
-vi.mock('@genoffice/ui/fonts/Carlito-BoldItalic.ttf?asset', () => ({
+vi.mock('@dtoffice/ui/fonts/Carlito-BoldItalic.ttf?asset', () => ({
   default: resolve(import.meta.dirname, '../../../packages/ui/src/fonts/Carlito-BoldItalic.ttf'),
 }))
 
@@ -129,11 +129,12 @@ describe.runIf(mac)(
     it.runIf(office && familyAvailable('Montserrat'))(
       'a weight-suffix request picks the matching cloud face, not Regular',
       () => {
-      const w = (fam: string) =>
-        m.measure('contract', { fontFamily: fam, fontSizePx: 100, bold: false, italic: false })
-      // Office CloudFonts carry Montserrat in every weight as numeric files
-      expect(w('Montserrat SemiBold')).toBeGreaterThan(w('Montserrat') + 5)
-    })
+        const w = (fam: string) =>
+          m.measure('contract', { fontFamily: fam, fontSizePx: 100, bold: false, italic: false })
+        // Office CloudFonts carry Montserrat in every weight as numeric files
+        expect(w('Montserrat SemiBold')).toBeGreaterThan(w('Montserrat') + 5)
+      },
+    )
 
     it('non-CJK path is unaffected', () => {
       expect(m.displayFamily!(style('Arial'))).toBe('Arial')

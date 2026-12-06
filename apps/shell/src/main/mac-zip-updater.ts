@@ -365,7 +365,7 @@ export async function prepareAndInstallMacZipUpdate(
       ok: false,
       reason: 'not-writable',
       error:
-        'DT Office does not have write permission for the installation folder. Download and replace it manually.',
+        'DTOffice does not have write permission for the installation folder. Download and replace it manually.',
     }
   }
 
@@ -387,7 +387,7 @@ export async function prepareAndInstallMacZipUpdate(
     const stagedApp = join(stagingDir, appName)
     const plist = await readStagedPlist(stagedApp, run)
     if (!plist || plist.bundleId !== MAC_BUNDLE_ID) {
-      throw new Error('Update bundle identifier does not match DT Office.')
+      throw new Error('Update bundle identifier does not match DTOffice.')
     }
     if (deps.expectedVersion && plist.version && plist.version !== deps.expectedVersion) {
       throw new Error(

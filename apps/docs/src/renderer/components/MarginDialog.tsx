@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { SectionSettings } from '@genoffice/docx-engine'
+import type { SectionSettings } from '@dtoffice/docx-engine'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { useModalKeys } from './modal-keys'
 import { LengthInput } from './LengthInput'
@@ -179,9 +179,7 @@ export function MarginDialog({
                 <select
                   value={orientation}
                   aria-label={t('ribbonOrientation')}
-                  onChange={(e) =>
-                    setOrientation(e.target.value as SectionSettings['orientation'])
-                  }
+                  onChange={(e) => setOrientation(e.target.value as SectionSettings['orientation'])}
                 >
                   <option value="portrait">{t('ribbonPortrait')}</option>
                   <option value="landscape">{t('ribbonLandscape')}</option>

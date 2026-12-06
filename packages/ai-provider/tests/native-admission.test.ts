@@ -8,11 +8,11 @@ const pass = (seconds = Math.floor(Date.now() / 1000)) => `${seconds}-${'A'.repe
 const issued = (token: string, family = 'llm') => Response.json({ data: { token, family } })
 
 beforeEach(() => {
-  delete process.env.GENOFFICE_NATIVE_WAF
+  delete process.env.DTOFFICE_NATIVE_WAF
 })
 
 afterEach(() => {
-  delete process.env.GENOFFICE_NATIVE_WAF
+  delete process.env.DTOFFICE_NATIVE_WAF
   vi.unstubAllGlobals()
 })
 
@@ -26,8 +26,8 @@ function recorder(reply: (url: string, init: RequestInit) => Response | Promise<
 }
 
 describe('native admission for Genspark provider requests', () => {
-  it('GENOFFICE_NATIVE_WAF=0: no issuer call and the init passes through untouched', async () => {
-    process.env.GENOFFICE_NATIVE_WAF = '0'
+  it('DTOFFICE_NATIVE_WAF=0: no issuer call and the init passes through untouched', async () => {
+    process.env.DTOFFICE_NATIVE_WAF = '0'
     const { fetcher } = recorder(() => issued(pass()))
     const init = { headers: { Authorization: 'Bearer gsk-k' } }
     expect(await createNativeAdmission().prepare(OPENAI, init, fetcher)).toBe(init)
@@ -36,8 +36,8 @@ describe('native admission for Genspark provider requests', () => {
 
   it('is on by default, and the legacy opt-in value still works', async () => {
     for (const value of [undefined, '1']) {
-      if (value === undefined) delete process.env.GENOFFICE_NATIVE_WAF
-      else process.env.GENOFFICE_NATIVE_WAF = value
+      if (value === undefined) delete process.env.DTOFFICE_NATIVE_WAF
+      else process.env.DTOFFICE_NATIVE_WAF = value
       const { fetcher } = recorder(() => issued(pass()))
       const prepared = await createNativeAdmission().prepare(
         OPENAI,
@@ -197,7 +197,7 @@ describe('native admission for Genspark provider requests', () => {
     const headers = new Headers(business.init.headers)
     expect(headers.get('x-genspark-token-pass')).toBe(token)
     expect(headers.get('authorization')).toBe('Bearer gsk-live')
-    expect(headers.get('user-agent')).toBe('GenOffice')
+    expect(headers.get('user-agent')).toBe('DTOffice')
     expect(business.init.body).toBe('{"a":1}')
     expect(business.init.redirect).toBe('error')
   })
@@ -212,7 +212,7 @@ describe('nativeAdmissionHosts', () => {
     ])
     expect([
       ...nativeAdmissionHosts({
-        GENOFFICE_NATIVE_WAF_HOSTS: ' Tenant.Example.com, ,second.example.com',
+        DTOFFICE_NATIVE_WAF_HOSTS: ' Tenant.Example.com, ,second.example.com',
       }),
     ]).toEqual(['www.genspark.ai', 'tenant.example.com', 'second.example.com'])
   })

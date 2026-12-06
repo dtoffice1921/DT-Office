@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { TableModel } from '@genoffice/docx-engine'
+import type { TableModel } from '@dtoffice/docx-engine'
 import {
   modelWidthInput,
   resolveTableWidth,

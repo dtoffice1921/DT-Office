@@ -1,5 +1,5 @@
 {
-  "name": "@genoffice/hwp2docx",
+  "name": "@dtoffice/hwp2docx",
   "version": "0.1.0",
   "license": "Apache-2.0",
   "private": true,
@@ -15,8 +15,8 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@genoffice/docx-engine": "*",
-    "@genoffice/zip-gate": "*",
+    "@dtoffice/docx-engine": "*",
+    "@dtoffice/zip-gate": "*",
     "@rhwp/core": "0.8.7",
     "fast-xml-parser": "^5.3.4",
     "jszip": "^3.10.1"

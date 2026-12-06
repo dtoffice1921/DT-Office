@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { presetPath, presetPolygon } from '@genoffice/pptx-render/preset-geometry'
-import { custGeomXml, parseCustGeom } from '@genoffice/pptx-engine'
-import type { ShapeRenderNode } from '@genoffice/pptx-render'
+import { presetPath, presetPolygon } from '@dtoffice/pptx-render/preset-geometry'
+import { custGeomXml, parseCustGeom } from '@dtoffice/pptx-engine'
+import type { ShapeRenderNode } from '@dtoffice/pptx-render'
 import {
   canEditPoints,
   deleteVertex,

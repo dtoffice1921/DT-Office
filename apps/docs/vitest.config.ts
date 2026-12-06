@@ -9,63 +9,59 @@ const local = (rel: string) => fileURLToPath(new URL(rel, import.meta.url))
 export default defineConfig({
   resolve: {
     alias: {
-      '@genoffice/docx-engine/lazy-media': local('../../packages/docx-engine/src/lazy-media.ts'),
-      '@genoffice/docx-engine/zip-splice': local('../../packages/docx-engine/src/zip-splice.ts'),
-      '@genoffice/docx-engine': local('../../packages/docx-engine/src/index.ts'),
-      '@genoffice/font-metrics/resolve': local('../../packages/font-metrics/src/resolve.ts'),
-      '@genoffice/font-metrics/word-faces.json': local(
+      '@dtoffice/docx-engine/lazy-media': local('../../packages/docx-engine/src/lazy-media.ts'),
+      '@dtoffice/docx-engine/zip-splice': local('../../packages/docx-engine/src/zip-splice.ts'),
+      '@dtoffice/docx-engine': local('../../packages/docx-engine/src/index.ts'),
+      '@dtoffice/font-metrics/resolve': local('../../packages/font-metrics/src/resolve.ts'),
+      '@dtoffice/font-metrics/word-faces.json': local(
         '../../packages/font-metrics/word-faces.json',
       ),
-      '@genoffice/font-metrics': local('../../packages/font-metrics/src/index.ts'),
+      '@dtoffice/font-metrics': local('../../packages/font-metrics/src/index.ts'),
       // subpath before the bare name: string aliases are prefix replacements
-      '@genoffice/electron-utils/headless-export': local(
+      '@dtoffice/electron-utils/headless-export': local(
         '../../packages/electron-utils/src/headless-export.ts',
       ),
-      '@genoffice/electron-utils/atomic-write': local(
+      '@dtoffice/electron-utils/atomic-write': local(
         '../../packages/electron-utils/src/atomic-write.ts',
       ),
-      '@genoffice/electron-utils/drop-open': local(
-        '../../packages/electron-utils/src/drop-open.ts',
-      ),
-      '@genoffice/electron-utils/safe-external-url': local(
+      '@dtoffice/electron-utils/drop-open': local('../../packages/electron-utils/src/drop-open.ts'),
+      '@dtoffice/electron-utils/safe-external-url': local(
         '../../packages/electron-utils/src/safe-external-url.ts',
       ),
-      '@genoffice/electron-utils/print-cups': local(
+      '@dtoffice/electron-utils/print-cups': local(
         '../../packages/electron-utils/src/print-cups.ts',
       ),
-      '@genoffice/electron-utils/print-job': local(
-        '../../packages/electron-utils/src/print-job.ts',
-      ),
-      '@genoffice/electron-utils/print-printers': local(
+      '@dtoffice/electron-utils/print-job': local('../../packages/electron-utils/src/print-job.ts'),
+      '@dtoffice/electron-utils/print-printers': local(
         '../../packages/electron-utils/src/print-printers.ts',
       ),
-      '@genoffice/electron-utils/printer-options': local(
+      '@dtoffice/electron-utils/printer-options': local(
         '../../packages/electron-utils/src/printer-options.ts',
       ),
-      '@genoffice/electron-utils/print-selection': local(
+      '@dtoffice/electron-utils/print-selection': local(
         '../../packages/electron-utils/src/print-selection.ts',
       ),
-      '@genoffice/electron-utils/generated-images': local(
+      '@dtoffice/electron-utils/generated-images': local(
         '../../packages/electron-utils/src/generated-images.ts',
       ),
-      '@genoffice/electron-utils/remote-image': local(
+      '@dtoffice/electron-utils/remote-image': local(
         '../../packages/electron-utils/src/remote-image.ts',
       ),
-      '@genoffice/electron-utils/safe-remote-url': local(
+      '@dtoffice/electron-utils/safe-remote-url': local(
         '../../packages/electron-utils/src/safe-remote-url.ts',
       ),
-      '@genoffice/electron-utils': local('../../packages/electron-utils/src/index.ts'),
-      '@genoffice/ai-provider/codex-app-server': local(
+      '@dtoffice/electron-utils': local('../../packages/electron-utils/src/index.ts'),
+      '@dtoffice/ai-provider/codex-app-server': local(
         '../../packages/ai-provider/src/codex-app-server.ts',
       ),
-      '@genoffice/ai-provider/trace': local('../../packages/ai-provider/src/trace.ts'),
-      '@genoffice/ai-provider/custom-models': local(
+      '@dtoffice/ai-provider/trace': local('../../packages/ai-provider/src/trace.ts'),
+      '@dtoffice/ai-provider/custom-models': local(
         '../../packages/ai-provider/src/custom-models.ts',
       ),
-      '@genoffice/ai-provider/browser': local('../../packages/ai-provider/src/browser.ts'),
-      '@genoffice/ai-provider': local('../../packages/ai-provider/src/index.ts'),
-      '@genoffice/i18n': local('../../packages/i18n/src/index.ts'),
-      '@genoffice/ui': local('../../packages/ui/src/index.ts'),
+      '@dtoffice/ai-provider/browser': local('../../packages/ai-provider/src/browser.ts'),
+      '@dtoffice/ai-provider': local('../../packages/ai-provider/src/index.ts'),
+      '@dtoffice/i18n': local('../../packages/i18n/src/index.ts'),
+      '@dtoffice/ui': local('../../packages/ui/src/index.ts'),
     },
   },
   test: {

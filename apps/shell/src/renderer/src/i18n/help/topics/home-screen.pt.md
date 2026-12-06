@@ -1,6 +1,6 @@
 # A tela Início: onde ficam os seus arquivos
 
-A tela Início é a página inicial do DT Office: uma barra de navegação à esquerda e, à direita, as listas de arquivos e os cartões de criação rápida.
+A tela Início é a página inicial do DTOffice: uma barra de navegação à esquerda e, à direita, as listas de arquivos e os cartões de criação rápida.
 
 ![A tela Início](img/home-screen.png)
 
@@ -9,7 +9,6 @@ A tela Início é a página inicial do DT Office: uma barra de navegação à es
 - **Recentes**: os arquivos que você abriu recentemente. Cada linha traz o momento — hoje, ontem ou a data.
 - **Favoritos**: os arquivos que você marcou com uma estrela. Passe o cursor sobre a linha do arquivo e clique na estrela para adicioná-lo ou removê-lo. **Mover para grupo** no menu ⋯ organiza os favoritos em grupos nomeados; a visualização Favoritos filtra por eles.
 - **Ask AI**: o painel de base de conhecimento — pergunte e receba respostas citadas dos seus arquivos favoritados (veja abaixo).
-- **Gemini Projects**: depois de entrar na sua conta Gemini, mostra os projetos que você criou com o Gemini AI na web; clique em um deles para continuar editando no navegador. Há pesquisa, ordenação por data, atualização e carregar mais.
 - **Pastas**: os diretórios que adiciona à barra lateral com **Adicionar pasta…**, ou que arrasta até lá a partir do gerenciador de arquivos. Cada um torna-se uma raiz que pode abrir, onde criar subpastas, renomear e remover; a que ficar indisponível aparece como indisponível e pode ser retirada da lista. **Nova pasta** cria outra.
 
 Não há aqui nenhuma entrada Lixeira. Os arquivos excluídos vão para a lixeira do sistema, e restaurá-los é assunto do sistema operacional.
@@ -36,7 +35,7 @@ Marque a caixa de uma linha, ou faça ⌘/ctrl-clique, para construir uma seleç
 A caixa de pesquisa no topo corresponde a duas coisas ao mesmo tempo:
 
 - **Nomes de arquivos**: filtragem rápida por nome.
-- **Conteúdo dos arquivos**: o DT Office indexa seus arquivos em segundo plano (texto dentro de docx/xlsx/pptx/pdf/md/html), por isso pesquisar no corpo do texto também encontra arquivos. O âmbito e as opções ficam nas configurações de pesquisa.
+- **Conteúdo dos arquivos**: o DTOffice indexa seus arquivos em segundo plano (texto dentro de docx/xlsx/pptx/pdf/md/html), por isso pesquisar no corpo do texto também encontra arquivos. O âmbito e as opções ficam nas configurações de pesquisa.
 
 ## Cartões de início rápido
 
@@ -63,9 +62,3 @@ O que faz cada cartão:
 - Existe entrar com a conta Gemini. A conversa vive só na memória — fechar o app a encerra.
 - A busca roda no índice local de arquivos, como a do Início; arquivos desaparecidos saem do conjunto em silêncio.
 - Grupos organizam só a lista de Favoritos — a base de conhecimento sempre abrange todos os arquivos favoritados.
-
-## Projetos na nuvem (Gemini Projects)
-
-- O primeiro uso exige entrar na sua conta Gemini (fluxo de código de dispositivo: o DT Office mostra um código e você conclui o início de sessão no navegador).
-- A lista de projetos fica sincronizada com a web; Abrir no navegador leva lá para continuar.
-- Não entrar não afeta nenhuma das funcionalidades locais.

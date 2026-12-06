@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import type { Command } from '@tiptap/pm/state'
 import { isInTable, selectedRect } from '@tiptap/pm/tables'
-import type { TableAutoFitMode } from '@genoffice/docx-engine'
+import type { TableAutoFitMode } from '@dtoffice/docx-engine'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { inTableOrSelected } from '../editor/table-ops'
 import {

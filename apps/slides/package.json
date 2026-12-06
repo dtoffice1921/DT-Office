@@ -1,6 +1,6 @@
 {
-  "name": "@genoffice/slides",
-  "productName": "GenOffice Slides",
+  "name": "@dtoffice/slides",
+  "productName": "DTOffice Slides",
   "version": "0.1.0",
   "license": "Apache-2.0",
   "private": true,
@@ -15,15 +15,15 @@
     "test:watch": "vitest"
   },
   "devDependencies": {
-    "@genoffice/ai-provider": "*",
-    "@genoffice/ai-search": "*",
-    "@genoffice/file-parse": "*",
-    "@genoffice/i18n": "*",
-    "@genoffice/pptx-engine": "*",
-    "@genoffice/pptx-ops": "*",
-    "@genoffice/pptx-render": "*",
-    "@genoffice/project-store": "*",
-    "@genoffice/ui": "*",
+    "@dtoffice/ai-provider": "*",
+    "@dtoffice/ai-search": "*",
+    "@dtoffice/file-parse": "*",
+    "@dtoffice/i18n": "*",
+    "@dtoffice/pptx-engine": "*",
+    "@dtoffice/pptx-ops": "*",
+    "@dtoffice/pptx-render": "*",
+    "@dtoffice/project-store": "*",
+    "@dtoffice/ui": "*",
     "@types/opentype.js": "^1.3.8",
     "@types/pngjs": "^6.0.5",
     "@types/react": "^19.2.14",
@@ -46,12 +46,12 @@
   },
   "author": "GenOffice",
   "dependencies": {
-    "@genoffice/electron-utils": "*",
+    "@dtoffice/electron-utils": "*",
     "acorn": "^8.18.0",
     "dotenv": "^18.0.10",
     "harfbuzzjs": "^1.4.0",
     "pngjs": "^7.0.0",
     "utif2": "^4.1.0",
-    "@genoffice/agent-core": "*"
+    "@dtoffice/agent-core": "*"
   }
 }

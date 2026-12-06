@@ -1,8 +1,8 @@
-import type { AiPanelPrefs } from '@genoffice/ui'
+import type { AiPanelPrefs } from '@dtoffice/ui'
 import { contextBridge, ipcRenderer } from 'electron'
-import type { Lang } from '@genoffice/i18n'
-import type { AiStreamChunk } from '@genoffice/ai-provider'
-import { installDropOpenBridge } from '@genoffice/electron-utils/drop-open'
+import type { Lang } from '@dtoffice/i18n'
+import type { AiStreamChunk } from '@dtoffice/ai-provider'
+import { installDropOpenBridge } from '@dtoffice/electron-utils/drop-open'
 import { AI_CHANNELS, PDF_CHANNELS } from '../shared/ipc'
 import type { PdfApi, UiTheme } from '../shared/ipc'
 
@@ -92,7 +92,8 @@ const api: PdfApi = {
   print: (job) => ipcRenderer.invoke(PDF_CHANNELS.print, job),
   printFile: (job) => ipcRenderer.invoke(PDF_CHANNELS.printFile, job),
   printerOptions: (queue: string) => ipcRenderer.invoke(PDF_CHANNELS.printerOptions, queue),
-  printerCapabilities: (queue: string) => ipcRenderer.invoke(PDF_CHANNELS.printerCapabilities, queue),
+  printerCapabilities: (queue: string) =>
+    ipcRenderer.invoke(PDF_CHANNELS.printerCapabilities, queue),
   listPrinters: () => ipcRenderer.invoke(PDF_CHANNELS.printers),
   onPrintRequest: (handler) => {
     const listener = () => handler()

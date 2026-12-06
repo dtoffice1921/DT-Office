@@ -10,7 +10,7 @@ test.describe('first-run onboarding', () => {
     try {
       const overlay = page.locator('.onb-overlay')
       await expect(overlay).toBeVisible()
-      await expect(page.locator('.onb-slide.active .onb-title')).toHaveText('Welcome to DT Office')
+      await expect(page.locator('.onb-slide.active .onb-title')).toHaveText('Welcome to DTOffice')
       await page.screenshot({ path: screenshotPath('onboarding-slide-1') })
 
       // slide 2 (last slide) explains free usage and analytics

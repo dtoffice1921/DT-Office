@@ -11,16 +11,19 @@ const { version } = JSON.parse(await readFile(join(here, 'package.json'), 'utf8'
 
 /**
  * A packaged build overrides the app version through electron-builder
- * extraMetadata, which never reaches this file; GENOFFICE_APP_VERSION carries
- * it in, so the bundled `genoffice --version` cannot drift from the app that
+ * extraMetadata, which never reaches this file; DTOFFICE_APP_VERSION carries
+ * it in, so the bundled `dtoffice --version` cannot drift from the app that
  * shipped it. Unset (a plain workspace build) keeps the CLI package version.
  */
-export const CLI_VERSION_ENV = 'GENOFFICE_APP_VERSION'
-export const CLI_BUNDLE = join(here, 'dist/genoffice.cjs')
+export const CLI_VERSION_ENV = 'DTOFFICE_APP_VERSION'
+export const CLI_BUNDLE = join(here, 'dist/dtoffice.cjs')
 export const CLI_VERSION_BANNER_PREFIX = 'const __cliAppVersion = '
 
 export function resolveCliVersion(env, packageVersion) {
-  const injected = typeof env[CLI_VERSION_ENV] === 'string' ? env[CLI_VERSION_ENV].trim() : ''
+  const injected =
+    typeof (env[CLI_VERSION_ENV] ?? env.GENOFFICE_APP_VERSION) === 'string'
+      ? (env[CLI_VERSION_ENV] ?? env.GENOFFICE_APP_VERSION).trim()
+      : ''
   return injected || packageVersion
 }
 

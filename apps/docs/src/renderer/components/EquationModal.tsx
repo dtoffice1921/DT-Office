@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
-import { latexToOmml, ommlToMathML, type FormulaDisplay } from '@genoffice/docx-engine'
+import { latexToOmml, ommlToMathML, type FormulaDisplay } from '@dtoffice/docx-engine'
 import { MathfieldElement } from 'mathlive'
 import 'mathlive/fonts.css'
 import 'mathlive/static.css'
@@ -117,7 +117,11 @@ export const MATHTYPE_TOOLBAR_CATEGORIES: ToolbarCategory[] = [
       { label: 'lim', title: 'Giới hạn (Limit)', latex: '\\lim_{#? \\to #?} {#0}' },
       { label: 'lim→∞', title: 'Giới hạn khi x → ∞', latex: '\\lim_{x \\to \\infty} {#0}' },
       { label: 'lim→0', title: 'Giới hạn khi x → 0', latex: '\\lim_{x \\to 0} {#0}' },
-      { label: 'ᵈʸ⁄ᵈˣ', title: 'Đạo hàm (Derivative)', latex: '\\frac{\\mathrm{d}#0}{\\mathrm{d}x}' },
+      {
+        label: 'ᵈʸ⁄ᵈˣ',
+        title: 'Đạo hàm (Derivative)',
+        latex: '\\frac{\\mathrm{d}#0}{\\mathrm{d}x}',
+      },
       {
         label: '∂f⁄∂x',
         title: 'Đạo hàm riêng (Partial Derivative)',
@@ -150,14 +154,12 @@ export const MATHTYPE_TOOLBAR_CATEGORIES: ToolbarCategory[] = [
       {
         label: '(3×3)',
         title: 'Ma trận ngoặc tròn 3×3',
-        latex:
-          '\\begin{pmatrix} #0 & #? & #? \\\\ #? & #? & #? \\\\ #? & #? & #? \\end{pmatrix}',
+        latex: '\\begin{pmatrix} #0 & #? & #? \\\\ #? & #? & #? \\\\ #? & #? & #? \\end{pmatrix}',
       },
       {
         label: '[3×3]',
         title: 'Ma trận ngoặc vuông 3×3',
-        latex:
-          '\\begin{bmatrix} #0 & #? & #? \\\\ #? & #? & #? \\\\ #? & #? & #? \\end{bmatrix}',
+        latex: '\\begin{bmatrix} #0 & #? & #? \\\\ #? & #? & #? \\\\ #? & #? & #? \\end{bmatrix}',
       },
       {
         label: '(2×1)',
@@ -662,7 +664,9 @@ export function EquationModal({
       <div className="modal equation-modal dt-mathlive-modal">
         <div className="dt-mathlive-header">
           <div>
-            <h2>{editTarget ? 'Chỉnh sửa công thức toán học (MathLive)' : t('appInsertEquation')}</h2>
+            <h2>
+              {editTarget ? 'Chỉnh sửa công thức toán học (MathLive)' : t('appInsertEquation')}
+            </h2>
             <p className="dt-mathlive-subtitle">
               Soạn thảo trực quan chuẩn MathType • Hoạt động ngoại tuyến 100% • Xuất chuẩn m:oMath
             </p>
@@ -726,7 +730,9 @@ export function EquationModal({
         {/* Visual MathLive Editor Surface */}
         <div className="dt-mathlive-editor-wrap">
           <div className="dt-mathlive-editor-label">
-            <span>Khung soạn thảo trực quan (Nhấn Enter để {editTarget ? 'cập nhật' : 'chèn'})</span>
+            <span>
+              Khung soạn thảo trực quan (Nhấn Enter để {editTarget ? 'cập nhật' : 'chèn'})
+            </span>
             <div className="dt-mathlive-quick-actions">
               <button
                 type="button"
@@ -831,9 +837,7 @@ export function EquationModal({
               {t('appInlineEquationToggle')}
             </label>
           ) : (
-            <span className="dt-mathlive-omath-badge">
-              ✓ Chuẩn Microsoft Word XML (m:oMath)
-            </span>
+            <span className="dt-mathlive-omath-badge">✓ Chuẩn Microsoft Word XML (m:oMath)</span>
           )}
           <div className="modal-actions">
             <button type="button" className="btn-ghost" onClick={onClose}>

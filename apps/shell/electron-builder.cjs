@@ -3,7 +3,7 @@
  * auto-update feed URL can be injected at build time instead of living in
  * the repo).
  *
- * GENOFFICE_UPDATE_URL — public base URL of the update channel (the generic
+ * DTOFFICE_UPDATE_URL — public base URL of the update channel (the generic
  * provider prefix that serves latest.yml / latest-mac.yml). Required for
  * release builds; CI provides it as a repository secret and local releases
  * inject GH_TOKEN via environment variables or the OS credential store
@@ -13,14 +13,14 @@
  * the publish config is omitted: electron-builder then bakes no
  * app-update.yml into the app and in-app auto-update stays disabled.
  *
- * GENOFFICE_GA4_MEASUREMENT_ID / GENOFFICE_GA4_API_SECRET — GA4 Measurement
+ * DTOFFICE_GA4_MEASUREMENT_ID / DTOFFICE_GA4_API_SECRET — GA4 Measurement
  * Protocol credentials for anonymous usage analytics, injected via CI secrets
  * or release environment variables. They are written into the packaged app's
  * package.json via extraMetadata and read back by src/main/analytics.ts.
  * When either is unset — every source/fork build — nothing is injected and
  * the app runs with analytics fully disabled.
  *
- * GENOFFICE_FONT_CDN_URL — base URL for the curated downloadable-font catalog.
+ * DTOFFICE_FONT_CDN_URL — base URL for the curated downloadable-font catalog.
  * Official release jobs inject it through extraMetadata so the endpoint stays
  * out of source. Without it, font download prompts/catalog entries are hidden;
  * users can still install local font files.
@@ -30,7 +30,15 @@
 // inside a vm sandbox (the packaging tests) that has no Buffer global.
 const { Buffer } = require('node:buffer')
 const { execFileSync } = require('node:child_process')
-const { closeSync, existsSync, openSync, readFileSync, readSync, renameSync, rmSync } = require('node:fs')
+const {
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  readSync,
+  renameSync,
+  rmSync,
+} = require('node:fs')
 const { join } = require('node:path')
 
 function normalizeHttpsBaseUrl(name, value) {
@@ -46,33 +54,34 @@ function normalizeHttpsBaseUrl(name, value) {
   }
 }
 
-const updateUrl = process.env.GENOFFICE_UPDATE_URL
-const ga4MeasurementId = process.env.GENOFFICE_GA4_MEASUREMENT_ID
-const ga4ApiSecret = process.env.GENOFFICE_GA4_API_SECRET
+const updateUrl = process.env.DTOFFICE_UPDATE_URL ?? process.env.GENOFFICE_UPDATE_URL
+const ga4MeasurementId =
+  process.env.DTOFFICE_GA4_MEASUREMENT_ID ?? process.env.GENOFFICE_GA4_MEASUREMENT_ID
+const ga4ApiSecret = process.env.DTOFFICE_GA4_API_SECRET ?? process.env.GENOFFICE_GA4_API_SECRET
 const fontCdnUrl = normalizeHttpsBaseUrl(
-  'GENOFFICE_FONT_CDN_URL',
-  process.env.GENOFFICE_FONT_CDN_URL,
+  'DTOFFICE_FONT_CDN_URL',
+  process.env.DTOFFICE_FONT_CDN_URL ?? process.env.GENOFFICE_FONT_CDN_URL,
 )
 
-// GENOFFICE_MAC_X64=1 — opt into packaging the Intel (x64) dmg/zip alongside
+// DTOFFICE_MAC_X64=1 — opt into packaging the Intel (x64) dmg/zip alongside
 // arm64. Off by default: Intel packages must only ever ship signed with the
 // company certificate (planned dual-track pipeline), so the current release
 // pipeline stays arm64-only and never produces a personally-signed Intel
-// artifact. The downstream layout (feed archive name, GenOffice-intel.dmg
+// artifact. The downstream layout (feed archive name, DTOffice-intel.dmg
 // alias) keys off which dmgs exist, so flipping this flag is the single
 // switch.
-const includeMacX64 = process.env.GENOFFICE_MAC_X64 === '1'
+const includeMacX64 = (process.env.DTOFFICE_MAC_X64 ?? process.env.GENOFFICE_MAC_X64) === '1'
 
-// GENOFFICE_WIN_ARM64=1 — package the Windows ARM64 installer instead of x64.
+// DTOFFICE_WIN_ARM64=1 — package the Windows ARM64 installer instead of x64.
 // CI runs it as a second electron-builder pass (own BUILD_DIR) after the
 // unchanged x64 pass, so the two never share an output dir or a sidecar path:
 // the sidecar comes from the matching cargo target dir and is checked to
 // exist at beforePack because electron-builder exits 0 on a missing
 // extraResources source (Sheets would ship dead on every ARM install).
-const winArm64 = process.env.GENOFFICE_WIN_ARM64 === '1'
+const winArm64 = (process.env.DTOFFICE_WIN_ARM64 ?? process.env.GENOFFICE_WIN_ARM64) === '1'
 // 7-Zip packs ARM64 executables with its ARM64 branch filter, which the NSIS
 // install-time extractor (Nsis7z) cannot decode: it silently skips
-// GenOffice.exe and every dll (electron-builder#9983). BCJ it can decode.
+// DTOffice.exe and every dll (electron-builder#9983). BCJ it can decode.
 if (winArm64 && !process.env.ELECTRON_BUILDER_7Z_FILTER) {
   process.env.ELECTRON_BUILDER_7Z_FILTER = 'BCJ'
 }
@@ -94,7 +103,7 @@ const winSidecarCandidates = [
 const WIN_SIDECAR =
   winSidecarCandidates.find((rel) => existsSync(join(__dirname, rel))) ?? winSidecarCandidates[0]
 
-// GENOFFICE_LINUX_ARM64=1 — package the arm64 Linux artifacts instead of x64.
+// DTOFFICE_LINUX_ARM64=1 — package the arm64 Linux artifacts instead of x64.
 // Config support only: no CI job runs a second Linux pass yet, and whether
 // Linux arm64 joins the release matrix is decided on the maintainers' side.
 // With the flag set the AppImage/deb/rpm targets switch to arm64, and the
@@ -104,7 +113,7 @@ const WIN_SIDECAR =
 // beforePack checks the ELF machine type either way, because
 // electron-builder exits 0 on a missing/odd extraResources source and would
 // otherwise ship Sheets dead on every install.
-const linuxArm64 = process.env.GENOFFICE_LINUX_ARM64 === '1'
+const linuxArm64 = (process.env.DTOFFICE_LINUX_ARM64 ?? process.env.GENOFFICE_LINUX_ARM64) === '1'
 const linuxSidecarTarget = linuxArm64 ? 'aarch64-unknown-linux-gnu' : 'x86_64-unknown-linux-gnu'
 // Mirrors the Windows candidate list above: the explicit triple first, then
 // cargo's plain host-native output — but only when the host really is the
@@ -123,9 +132,6 @@ const LINUX_SIDECAR =
 
 function assertExtraResourceSources() {
   for (const rel of [
-    '../../node_modules/@genspark/cli',
-    '../../node_modules/@genspark/cli/node_modules/commander',
-    '../../node_modules/ws',
     '../../node_modules/electron/dist/LICENSES.chromium.html',
     '../../node_modules/@embedpdf/pdfium/dist/pdfium.wasm',
     '../pdf/node_modules/harfbuzzjs/hb-subset.wasm',
@@ -261,7 +267,7 @@ function assertUniversalVisionOcr() {
 // Runs from the beforePack hook, not at module load: gen-third-party-notices
 // requires this config to read extraResources, and the dist:* scripts run
 // notices before build:all, when the out dirs legitimately don't exist yet.
-// When the mac build packages BOTH arches (GENOFFICE_MAC_X64=1) its
+// When the mac build packages BOTH arches (DTOFFICE_MAC_X64=1) its
 // extraResources entry is a single path shared by the two packs, so the
 // sidecar there must be a lipo fat binary — a host-arch-only build (the plain
 // `native:build` dev path) would silently ship an arm64 sidecar inside the
@@ -271,7 +277,7 @@ function assertUniversalSidecar() {
   const sidecar = join(__dirname, '../sheets/native/xlsx-engine/target/release/xlsx-sidecar')
   if (!existsSync(sidecar)) {
     throw new Error(
-      `mac extraResources source missing: ${sidecar} (run "npm run native:build:universal -w @genoffice/sheets" first)`,
+      `mac extraResources source missing: ${sidecar} (run "npm run native:build:universal -w @dtoffice/sheets" first)`,
     )
   }
   const archs = execFileSync('lipo', ['-archs', sidecar], { encoding: 'utf8' }).trim().split(/\s+/)
@@ -279,7 +285,7 @@ function assertUniversalSidecar() {
     if (!archs.includes(want)) {
       throw new Error(
         `xlsx-sidecar is [${archs.join(', ')}] but both mac arch packages ship it — ` +
-          'run "npm run native:build:universal -w @genoffice/sheets" before packaging mac',
+          'run "npm run native:build:universal -w @dtoffice/sheets" before packaging mac',
       )
     }
   }
@@ -299,7 +305,7 @@ function assertModuleTreesPresent() {
     '../markdown/out/renderer',
     '../html/out/preload',
     '../html/out/renderer',
-    '../../packages/cli/dist/genoffice.cjs',
+    '../../packages/cli/dist/dtoffice.cjs',
     '../../packages/cli/dist/node_modules/jsdom',
   ]) {
     if (!existsSync(join(__dirname, rel))) {
@@ -310,9 +316,9 @@ function assertModuleTreesPresent() {
   }
 }
 
-const CLI_BUNDLE_REL = '../../packages/cli/dist/genoffice.cjs'
+const CLI_BUNDLE_REL = '../../packages/cli/dist/dtoffice.cjs'
 const CLI_BUILD_REL = '../../packages/cli/build.mjs'
-const CLI_VERSION_ENV = 'GENOFFICE_APP_VERSION'
+const CLI_VERSION_ENV = 'DTOFFICE_APP_VERSION'
 const CLI_VERSION_BANNER = /^const __cliAppVersion = ("(?:[^"\\]|\\.)*");$/m
 
 /**
@@ -336,7 +342,7 @@ function bundledCliVersion(bundlePath) {
 }
 
 /**
- * `genoffice --version` is baked into the CLI bundle, which is built before
+ * `dtoffice --version` is baked into the CLI bundle, which is built before
  * electron-builder runs and therefore before a release version is known. Rebuild
  * it here with the app version whenever the two disagree, so the packaged
  * command line can never answer with the workspace CLI version.
@@ -352,7 +358,7 @@ function ensureCliBundleCarriesAppVersion() {
   const baked = bundledCliVersion(bundlePath)
   if (baked !== appVersion) {
     throw new Error(
-      `packaged genoffice CLI reports ${baked ?? 'no version'} but the app ships ${appVersion} ` +
+      `packaged dtoffice CLI reports ${baked ?? 'no version'} but the app ships ${appVersion} ` +
         `(rebuild it with ${CLI_VERSION_ENV}=${appVersion})`,
     )
   }
@@ -386,7 +392,7 @@ function ensureThirdPartyNotices() {
 // NSIS makes every declared ProgId the extension's default opener; for the
 // office types that is the point, for plain text/JSON and the legacy Word
 // 97-2003 .doc/.dot it would hijack the system editor, so Windows leaves those
-// out (mac/Linux still declare them for Open With). GenOffice opens .doc/.dot
+// out (mac/Linux still declare them for Open With). DTOffice opens .doc/.dot
 // through its own Open dialog on every platform.
 const WIN_OPEN_WITH_ONLY_EXTS = new Set(['txt', 'json', 'doc', 'dot'])
 const FILE_ASSOCIATIONS = [
@@ -399,7 +405,7 @@ const FILE_ASSOCIATIONS = [
     mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   },
   {
-    // import-only: opens as a converted .docx copy, GenOffice never writes .doc
+    // import-only: opens as a converted .docx copy, DTOffice never writes .doc
     ext: 'doc',
     name: 'Word 97-2003 Document',
     role: 'Editor',
@@ -460,7 +466,7 @@ const FILE_ASSOCIATIONS = [
     mimeType: 'text/tab-separated-values',
   },
   {
-    // import-only: opens as a converted .xlsx copy, GenOffice never writes ODF
+    // import-only: opens as a converted .xlsx copy, DTOffice never writes ODF
     ext: 'ods',
     name: 'OpenDocument Spreadsheet',
     role: 'Editor',
@@ -475,7 +481,7 @@ const FILE_ASSOCIATIONS = [
     mimeType: 'application/vnd.oasis.opendocument.spreadsheet-template',
   },
   {
-    // import-only: opens as a converted .docx copy, GenOffice never writes ODF
+    // import-only: opens as a converted .docx copy, DTOffice never writes ODF
     ext: 'odt',
     name: 'OpenDocument Text',
     role: 'Editor',
@@ -490,7 +496,7 @@ const FILE_ASSOCIATIONS = [
     mimeType: 'application/vnd.oasis.opendocument.text-template',
   },
   {
-    // import-only: opens as a converted .docx copy, GenOffice never writes HWPX
+    // import-only: opens as a converted .docx copy, DTOffice never writes HWPX
     ext: 'hwpx',
     name: 'Hancom HWPX Document',
     role: 'Editor',
@@ -506,7 +512,7 @@ const FILE_ASSOCIATIONS = [
     mimeType: 'application/x-hwp',
   },
   {
-    // import-only: opens as a converted .pptx copy, GenOffice never writes ODF
+    // import-only: opens as a converted .pptx copy, DTOffice never writes ODF
     ext: 'odp',
     name: 'OpenDocument Presentation',
     role: 'Editor',
@@ -613,8 +619,9 @@ const VALID_BUILD_COMPRESSIONS = ['store', 'normal', 'maximum']
 const VALID_DMG_FORMATS = ['UDRW', 'UDRO', 'UDCO', 'UDZO', 'UDBZ', 'ULFO']
 
 const config = {
+  // Preserve signed-update, NSIS and OS association identity.
   appId: 'com.genoffice.app',
-  productName: 'DT Office',
+  productName: 'DTOffice',
   icon: 'build/dt-office.png',
   // Resolved from the installed electron package so dependency bumps can
   // never leave a stale hard-coded pin behind (packaging would silently ship
@@ -669,17 +676,21 @@ const config = {
       from: '../../node_modules/@rhwp/core/rhwp_bg.wasm',
       to: 'wasm/rhwp_bg.wasm',
     },
-    {
-      from: '../../node_modules/@genspark/cli',
-      to: 'gsk/node_modules/@genspark/cli',
-    },
-    // genoffice command line: runs on the app binary with ELECTRON_RUN_AS_NODE (as
-    // the gsk CLI above already does), so the RunAsNode fuse must stay enabled.
+    // dtoffice command line: runs on the app binary with ELECTRON_RUN_AS_NODE,
+    // so the RunAsNode fuse must stay enabled.
     // Layout (Resources/cli next to wasm/, native/, ocr/) is what
     // packages/cli/src/resources.ts expects.
     {
-      from: '../../packages/cli/dist/genoffice.cjs',
-      to: 'cli/genoffice.cjs',
+      from: '../../packages/cli/dist/dtoffice.cjs',
+      to: 'cli/dtoffice.cjs',
+    },
+    {
+      from: '../../packages/cli/bin/dtoffice',
+      to: 'cli/dtoffice',
+    },
+    {
+      from: '../../packages/cli/bin/dtoffice.cmd',
+      to: 'cli/dtoffice.cmd',
     },
     {
       from: '../../packages/cli/bin/genoffice',
@@ -689,6 +700,11 @@ const config = {
       from: '../../packages/cli/bin/genoffice.cmd',
       to: 'cli/genoffice.cmd',
     },
+    // Prior Windows MCP configs invoke the old JS path directly through Electron.
+    {
+      from: '../../packages/cli/bin/genoffice.cjs',
+      to: 'cli/genoffice.cjs',
+    },
     // the CLI's version (Settings → Integrations shows it) and the agent skill
     // the same pane installs into Claude Code / Codex / …; bytes identical to the repo file
     {
@@ -696,26 +712,18 @@ const config = {
       to: 'cli/package.json',
     },
     {
-      from: '../../skills/genoffice/SKILL.md',
-      to: 'cli/skills/genoffice/SKILL.md',
+      from: '../../skills/dtoffice/SKILL.md',
+      to: 'cli/skills/dtoffice/SKILL.md',
     },
     {
       from: '../../skills/recommended',
       to: 'cli/skills/recommended',
     },
-    // runtime deps the genoffice bundle leaves external (jsdom for the Word/Markdown
+    // runtime deps the dtoffice bundle leaves external (jsdom for the Word/Markdown
     // paths); collected by packages/cli/collect-deps.mjs during its build
     {
       from: '../../packages/cli/dist/node_modules',
       to: 'cli/node_modules',
-    },
-    {
-      from: '../../node_modules/@genspark/cli/node_modules/commander',
-      to: 'gsk/node_modules/commander',
-    },
-    {
-      from: '../../node_modules/ws',
-      to: 'gsk/node_modules/ws',
     },
   ],
   // `mimeType` is read only by the Linux target, where it becomes the
@@ -726,7 +734,7 @@ const config = {
   // build/ as <icon>.icns for the mac CFBundleDocumentTypes entry and
   // <icon>.ico for the NSIS DefaultIcon registry value. Without it both
   // platforms fall back to the app icon, so every associated file shows the
-  // bare GenOffice logo instead of a per-type document icon. The icns/ico
+  // bare DTOffice logo instead of a per-type document icon. The icns/ico
   // pairs are generated from the shell renderer's file-type tiles by
   // tools/gen-file-association-icons.mjs.
   fileAssociations: FILE_ASSOCIATIONS,
@@ -735,9 +743,9 @@ const config = {
     icon: 'build/dt-office.icns',
     // Two separate arch packages (NOT universal): arm64 keeps the exact
     // artifact names and update-feed entries it always had, x64 (opt-in via
-    // GENOFFICE_MAC_X64=1, see includeMacX64 above) adds Intel support with
-    // electron-builder's default arch-less names (GenOffice-<v>.dmg /
-    // GenOffice-<v>-mac.zip). Both zips land in one latest-mac.yml and
+    // DTOFFICE_MAC_X64=1, see includeMacX64 above) adds Intel support with
+    // electron-builder's default arch-less names (DTOffice-<v>.dmg /
+    // DTOffice-<v>-mac.zip). Both zips land in one latest-mac.yml and
     // electron-updater picks by process.arch. Dual-arch packs ship the same
     // lipo fat xlsx-sidecar (see assertUniversalSidecar above).
     target: [
@@ -752,16 +760,15 @@ const config = {
     // Slides' Slide Show > Record: the hardened runtime refuses the microphone without the
     // audio-input entitlement, and macOS asks for it with this text
     extendInfo: {
-      CFBundleDisplayName: 'DT Office',
-      CFBundleName: 'DT Office',
-      NSMicrophoneUsageDescription:
-        'DT Office records your narration when you record a slide show.',
+      CFBundleDisplayName: 'DTOffice',
+      CFBundleName: 'DTOffice',
+      NSMicrophoneUsageDescription: 'DTOffice records your narration when you record a slide show.',
       NSDownloadsFolderUsageDescription:
-        'DT Office needs access to your Downloads folder to open and save documents.',
+        'DTOffice needs access to your Downloads folder to open and save documents.',
       NSDocumentsFolderUsageDescription:
-        'DT Office needs access to your Documents folder to open and save documents.',
+        'DTOffice needs access to your Documents folder to open and save documents.',
       NSDesktopFolderUsageDescription:
-        'DT Office needs access to your Desktop folder to open and save documents.',
+        'DTOffice needs access to your Desktop folder to open and save documents.',
     },
     notarize: true,
     extraResources: [
@@ -804,7 +811,7 @@ const config = {
   // triple), linux takes it from cargo's host-native target/release/ — the
   // same source mac uses. So no `arch` is pinned here beyond the flag below:
   // electron-builder defaults to the build host's architecture, which is the
-  // only one the sidecar was actually built for — and GENOFFICE_LINUX_ARM64=1
+  // only one the sidecar was actually built for — and DTOFFICE_LINUX_ARM64=1
   // switches every target to arm64, where the sidecar must come from a native
   // arm64 host or an explicit cross build (see linuxSidecarCandidates and the
   // ELF check). That flag is config support only: no second Linux pass runs
@@ -813,7 +820,7 @@ const config = {
     // AppImage (self-contained, any distro) + deb (apt install, pulls in the
     // GTK/NSS runtime deps) + rpm (dnf/zypper install on Fedora / RHEL /
     // openSUSE). Default artifact names are kept on purpose —
-    // GenOffice-<v>.AppImage / genoffice_<v>_amd64.deb — because the public
+    // DTOffice-<v>.AppImage / genoffice_<v>_amd64.deb — because the public
     // README download links and the already-published linux-v0.5.149 release
     // use them. The arm64 targets reuse the ${arch}-templated deb/rpm names
     // (genoffice_<v>_arm64.deb).
@@ -836,7 +843,7 @@ const config = {
     // (genspark-ai/genoffice#90). The set ships every standard raster size.
     icon: 'build/icons',
     // mac and win name the binary from productName; linux instead derives it
-    // from package.json "name", and "@genoffice/shell" sanitizes to the
+    // from package.json "name", and "@dtoffice/shell" sanitizes to the
     // invalid "@genofficeshell". Setting it explicitly also makes the
     // generated genoffice.desktop match the WM_CLASS Electron reports (it
     // takes that from the executable basename), so the running window links
@@ -845,7 +852,7 @@ const config = {
     // Electron takes its X11 app_id from package.json "desktopName"
     // (genoffice.desktop); syncDesktopName makes electron-builder name the
     // .desktop file and its StartupWMClass from the same value. Without it
-    // StartupWMClass falls back to productName ("GenOffice"), which does not
+    // StartupWMClass falls back to productName ("DTOffice"), which does not
     // match the "genoffice" WM_CLASS the window actually reports — and X11
     // compares case-sensitively, so the taskbar shows an unlinked window.
     syncDesktopName: true,
@@ -866,22 +873,22 @@ const config = {
       },
     ],
   },
-  // Same "@genoffice/shell" problem as executableName above: the default deb
+  // Same "@dtoffice/shell" problem as executableName above: the default deb
   // artifact name derives from package.json "name", and the scope's "/" makes
-  // fpm treat "@genoffice" as a directory. Spell the published name out
+  // fpm treat "@dtoffice" as a directory. Spell the published name out
   // (genoffice_<version>_amd64.deb, matching the linux-v0.5.149 release).
   // packageName pins the control Package field to the same value the 0.5.149
   // deb shipped with — apt treats a different Package name as an unrelated
   // install, breaking upgrades. Without it, fpm receives productName
-  // "GenOffice" and only happens to downcase it to the right value.
+  // "DTOffice" and only happens to downcase it to the right value.
   deb: {
     artifactName: 'genoffice_${version}_${arch}.deb',
     packageName: 'genoffice',
-    // expose the genoffice command line shipped inside the app
+    // expose the dtoffice command line shipped inside the app
     afterInstall: 'build/linux-after-install.sh',
     afterRemove: 'build/linux-after-remove.sh',
   },
-  // Same "@genoffice/shell" naming problem as deb: spell the artifact name
+  // Same "@dtoffice/shell" naming problem as deb: spell the artifact name
   // out (${arch} expands to the rpm arch string, x86_64) and pin the rpm
   // Package name so dnf/zypper treat successive releases as upgrades of the
   // same package. Like deb, rpm installs run no in-app updater — users
@@ -921,10 +928,13 @@ const config = {
         assertUniversalSidecar()
         assertUniversalVisionOcr()
       } else {
-        const macSidecar = join(__dirname, '../sheets/native/xlsx-engine/target/release/xlsx-sidecar')
+        const macSidecar = join(
+          __dirname,
+          '../sheets/native/xlsx-engine/target/release/xlsx-sidecar',
+        )
         if (!existsSync(macSidecar)) {
           throw new Error(
-            `darwin extraResources source missing: ${macSidecar} (run "npm run native:build -w @genoffice/sheets" with Rust/cargo installed)`,
+            `darwin extraResources source missing: ${macSidecar} (run "npm run native:build -w @dtoffice/sheets" with Rust/cargo installed)`,
           )
         }
       }
@@ -932,7 +942,7 @@ const config = {
     if (context.electronPlatformName === 'win32' && !existsSync(join(__dirname, WIN_SIDECAR))) {
       throw new Error(
         `win extraResources source missing: ${winSidecarCandidates.join(' or ')} ` +
-          `(run "npm run native:build -w @genoffice/sheets", or cargo build --target ${winSidecarTarget})`,
+          `(run "npm run native:build -w @dtoffice/sheets", or cargo build --target ${winSidecarTarget})`,
       )
     }
     if (context.electronPlatformName === 'linux') {
@@ -943,7 +953,7 @@ const config = {
         const hint = linuxArm64
           ? 'cross-build with "cargo zigbuild --release --target aarch64-unknown-linux-gnu", ' +
             'or build natively on an arm64 Linux host'
-          : 'run "npm run native:build -w @genoffice/sheets" on an x64 Linux host, ' +
+          : 'run "npm run native:build -w @dtoffice/sheets" on an x64 Linux host, ' +
             'or cross-build with "cargo zigbuild --release --target x86_64-unknown-linux-gnu"'
         throw new Error(
           `linux extraResources source missing: ${linuxSidecarCandidates.join(' or ')} (${hint})`,
@@ -1007,21 +1017,22 @@ function thinMacSidecarIfArm64Only(context) {
   execFileSync('codesign', ['--verify', '--strict', packedSidecar], { stdio: 'inherit' })
 }
 
-// Windows code signing: if GENOFFICE_WIN_SIGN_MODE is explicitly requested, fail
+// Windows code signing: if DTOFFICE_WIN_SIGN_MODE is explicitly requested, fail
 // cleanly instead of invoking an absent scripts/win-sign.cjs helper. Standard
 // electron-builder CSC_LINK / CSC_KEY_PASSWORD / Azure Trusted Signing remain
 // supported natively; unsigned builds leave win signing unset and rely on
 // detached Ed25519 .exe.sig verification (without setting publisherName).
-const winSignMode = process.env.GENOFFICE_WIN_SIGN_MODE
+const winSignMode = process.env.DTOFFICE_WIN_SIGN_MODE ?? process.env.GENOFFICE_WIN_SIGN_MODE
 if (winSignMode) {
   throw new Error(
-    `GENOFFICE_WIN_SIGN_MODE="${winSignMode}" is not configured (scripts/win-sign.cjs is absent). Use CSC_LINK / CSC_KEY_PASSWORD or unset GENOFFICE_WIN_SIGN_MODE — see docs/updater-signing.md.`,
+    `DTOFFICE_WIN_SIGN_MODE="${winSignMode}" is not configured (scripts/win-sign.cjs is absent). Use CSC_LINK / CSC_KEY_PASSWORD or unset DTOFFICE_WIN_SIGN_MODE — see docs/updater-signing.md.`,
   )
 }
 
 let pkgPublish
 try {
-  pkgPublish = JSON.parse(readFileSync(join(__dirname, 'package.json'), 'utf8')).build?.publish ?? null
+  pkgPublish =
+    JSON.parse(readFileSync(join(__dirname, 'package.json'), 'utf8')).build?.publish ?? null
 } catch {
   pkgPublish = null
 }
@@ -1049,21 +1060,25 @@ if (ga4MeasurementId && ga4ApiSecret) {
 if (fontCdnUrl) extraMetadata.genofficeFontCdn = { baseUrl: fontCdnUrl }
 if (Object.keys(extraMetadata).length) config.extraMetadata = extraMetadata
 
-const requestedCompression = process.env.GENOFFICE_BUILD_COMPRESSION?.trim()
+const requestedCompression = (
+  process.env.DTOFFICE_BUILD_COMPRESSION ?? process.env.GENOFFICE_BUILD_COMPRESSION
+)?.trim()
 if (requestedCompression) {
   if (!VALID_BUILD_COMPRESSIONS.includes(requestedCompression)) {
     throw new Error(
-      `Invalid GENOFFICE_BUILD_COMPRESSION="${requestedCompression}" (expected one of: ${VALID_BUILD_COMPRESSIONS.join(', ')})`,
+      `Invalid DTOFFICE_BUILD_COMPRESSION="${requestedCompression}" (expected one of: ${VALID_BUILD_COMPRESSIONS.join(', ')})`,
     )
   }
   config.compression = requestedCompression
 }
 
-const requestedDmgFormat = process.env.GENOFFICE_DMG_FORMAT?.trim()
+const requestedDmgFormat = (
+  process.env.DTOFFICE_DMG_FORMAT ?? process.env.GENOFFICE_DMG_FORMAT
+)?.trim()
 if (requestedDmgFormat) {
   if (!VALID_DMG_FORMATS.includes(requestedDmgFormat)) {
     throw new Error(
-      `Invalid GENOFFICE_DMG_FORMAT="${requestedDmgFormat}" (app-builder-lib schema supports: ${VALID_DMG_FORMATS.join(', ')}; ULMO is not supported by electron-builder)`,
+      `Invalid DTOFFICE_DMG_FORMAT="${requestedDmgFormat}" (app-builder-lib schema supports: ${VALID_DMG_FORMATS.join(', ')}; ULMO is not supported by electron-builder)`,
     )
   }
   config.dmg.format = requestedDmgFormat

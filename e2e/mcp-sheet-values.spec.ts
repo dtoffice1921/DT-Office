@@ -121,7 +121,7 @@ test.describe('MCP sheet values and addressing', () => {
     execFileSync(
       process.execPath,
       [
-        join(APP_ROOT, 'packages', 'cli', 'dist', 'genoffice.cjs'),
+        join(APP_ROOT, 'packages', 'cli', 'dist', 'dtoffice.cjs'),
         'create',
         '--type',
         'xlsx',
@@ -142,7 +142,7 @@ test.describe('MCP sheet values and addressing', () => {
     const launched = await launchShell({
       videoDir: 'mcp-sheet-names',
       userDataDir,
-      env: { GENOFFICE_DEBUG_HOOKS: '1' },
+      env: { DTOFFICE_DEBUG_HOOKS: '1' },
     })
     const { app, page } = launched
     try {

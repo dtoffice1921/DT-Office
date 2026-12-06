@@ -26,7 +26,7 @@ afterEach(() => {
 function makeFakeMacApp(opts?: { withMainModule?: string; omitRendererIndexFor?: string }): string {
   const root = mkdtempSync(join(tmpdir(), 'release-verify-'))
   tempDirs.push(root)
-  const appPath = join(root, 'mac-arm64', 'DT Office.app')
+  const appPath = join(root, 'mac-arm64', 'DTOffice.app')
   const resources = join(appPath, 'Contents', 'Resources')
   mkdirSync(join(resources, 'native'), { recursive: true })
   writeFileSync(join(resources, 'native', 'xlsx-sidecar'), 'macho-placeholder')
@@ -163,7 +163,7 @@ function makeFakeWinRelease(opts?: {
   }
 
   const exeBytes = Buffer.from('fake-nsis-installer-payload')
-  const installerExePath = join(root, 'DT Office Setup 1.0.8.exe')
+  const installerExePath = join(root, 'DTOffice Setup 1.0.8.exe')
   if (!opts?.omitExe) {
     writeFileSync(installerExePath, exeBytes)
   }
@@ -283,28 +283,43 @@ describe('scripts/release-verify.mjs (verifyWinUnpacked)', () => {
 })
 
 describe('build/notarize-dmg.js release* / --publish always guard', () => {
-  it('never passes --allow-unsigned when releasing (--publish always / GENOFFICE_RELEASE_PUBLISH / GENOFFICE_REQUIRE_UPDATE_SIG)', () => {
+  it('never passes --allow-unsigned when releasing (--publish always / DTOFFICE_RELEASE_PUBLISH / DTOFFICE_REQUIRE_UPDATE_SIG)', () => {
     const outDir = '/tmp/release-out'
-    const exePath = `${outDir}/DT Office Setup 1.0.7.exe`
-    const macAppPath = `${outDir}/mac-arm64/DT Office.app`
+    const exePath = `${outDir}/DTOffice Setup 1.0.7.exe`
+    const macAppPath = `${outDir}/mac-arm64/DTOffice.app`
     const winUnpacked = `${outDir}/win-unpacked`
-    const dmgPath = `${outDir}/DT Office-1.0.7-arm64.dmg`
+    const dmgPath = `${outDir}/DTOffice-1.0.7-arm64.dmg`
     const existing = new Set([winUnpacked, macAppPath, '/verify.mjs'])
     const existsFn = (p: string) => existing.has(p)
 
     const releaseSignals = [
-      { env: { GENOFFICE_REQUIRE_UPDATE_SIG: '1' }, argv: [], packager: undefined },
-      { env: { GENOFFICE_RELEASE_PUBLISH: '1' }, argv: [], packager: undefined },
-      { env: {}, argv: ['node', 'electron-builder', '--mac', '--publish', 'always'], packager: undefined },
-      { env: {}, argv: ['node', 'electron-builder', '--win', '--publish=always'], packager: undefined },
-      { env: {}, argv: [], packager: { packagerOptions: { publish: 'always' }, appInfo: { version: '1.0.7', productFilename: 'DT Office' } } },
+      { env: { DTOFFICE_REQUIRE_UPDATE_SIG: '1' }, argv: [], packager: undefined },
+      { env: { DTOFFICE_RELEASE_PUBLISH: '1' }, argv: [], packager: undefined },
+      {
+        env: {},
+        argv: ['node', 'electron-builder', '--mac', '--publish', 'always'],
+        packager: undefined,
+      },
+      {
+        env: {},
+        argv: ['node', 'electron-builder', '--win', '--publish=always'],
+        packager: undefined,
+      },
+      {
+        env: {},
+        argv: [],
+        packager: {
+          packagerOptions: { publish: 'always' },
+          appInfo: { version: '1.0.7', productFilename: 'DTOffice' },
+        },
+      },
     ]
 
     for (const sig of releaseSignals) {
       const result = {
         outDir,
         artifactPaths: [dmgPath, exePath],
-        packager: sig.packager ?? { appInfo: { version: '1.0.7', productFilename: 'DT Office' } },
+        packager: sig.packager ?? { appInfo: { version: '1.0.7', productFilename: 'DTOffice' } },
       }
       expect(isReleasePublishBuild(result, sig.env, sig.argv)).toBe(true)
       const invocations = buildReleaseVerifyInvocations({
@@ -325,16 +340,16 @@ describe('build/notarize-dmg.js release* / --publish always guard', () => {
 
   it('passes --allow-unsigned only for unsigned local contributor builds (dist:mac / dist:win)', () => {
     const outDir = '/tmp/dist-out'
-    const exePath = `${outDir}/DT Office Setup 1.0.7.exe`
-    const macAppPath = `${outDir}/mac-arm64/DT Office.app`
+    const exePath = `${outDir}/DTOffice Setup 1.0.7.exe`
+    const macAppPath = `${outDir}/mac-arm64/DTOffice.app`
     const winUnpacked = `${outDir}/win-unpacked`
     const existing = new Set([winUnpacked, macAppPath, '/verify.mjs'])
     const existsFn = (p: string) => existing.has(p)
 
     const result = {
       outDir,
-      artifactPaths: [`${outDir}/DT Office-1.0.7-arm64.dmg`, exePath],
-      packager: { appInfo: { version: '1.0.7', productFilename: 'DT Office' } },
+      artifactPaths: [`${outDir}/DTOffice-1.0.7-arm64.dmg`, exePath],
+      packager: { appInfo: { version: '1.0.7', productFilename: 'DTOffice' } },
     }
     expect(isReleasePublishBuild(result, {}, ['node', 'electron-builder', '--mac'])).toBe(false)
     const invocations = buildReleaseVerifyInvocations({

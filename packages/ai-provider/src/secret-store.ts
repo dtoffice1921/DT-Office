@@ -1,4 +1,12 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { dirname, join } from 'node:path'
 
 import { sanitizeAiSettings } from './ai-settings-guard'
@@ -45,7 +53,7 @@ export interface DecryptSecretResult {
 }
 
 export const CLI_ENCRYPTED_KEY_HINT =
-  'khóa API được mã hóa bởi DT Office; hãy đặt biến môi trường GEMINI_API_KEY hoặc chạy qua DT Office'
+  'khóa API được mã hóa bởi DTOffice; hãy đặt biến môi trường GEMINI_API_KEY hoặc chạy qua DTOffice'
 
 let registeredCipher: SafeStorageLike | null = null
 let warnedFallback = false
@@ -491,7 +499,11 @@ export function prepareKeyRecordForSave(
 ): Record<string, string> {
   const cipher = normalizeCipher(storage)
   const next = encryptKeyRecord(incomingKeys, cipher).next
-  if (!existingOnDiskKeys || typeof existingOnDiskKeys !== 'object' || Array.isArray(existingOnDiskKeys)) {
+  if (
+    !existingOnDiskKeys ||
+    typeof existingOnDiskKeys !== 'object' ||
+    Array.isArray(existingOnDiskKeys)
+  ) {
     return next
   }
   for (const [k, rawVal] of Object.entries(existingOnDiskKeys as Record<string, unknown>)) {
@@ -514,10 +526,7 @@ function parseSimpleEnvValue(content: string, keyName: string): string {
     if (eqIdx === -1) continue
     if (trimmed.slice(0, eqIdx).trim() !== keyName) continue
     let val = trimmed.slice(eqIdx + 1).trim()
-    if (
-      (val.startsWith('"') && val.endsWith('"')) ||
-      (val.startsWith("'") && val.endsWith("'"))
-    ) {
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
       val = val.slice(1, -1)
     }
     if (val) return val
@@ -531,7 +540,12 @@ function stripEnvKey(content: string, keyName: string): { next: string; hadKey: 
   for (const line of content.split(/\r?\n/)) {
     const trimmed = line.trim()
     const eqIdx = trimmed.indexOf('=')
-    if (trimmed && !trimmed.startsWith('#') && eqIdx !== -1 && trimmed.slice(0, eqIdx).trim() === keyName) {
+    if (
+      trimmed &&
+      !trimmed.startsWith('#') &&
+      eqIdx !== -1 &&
+      trimmed.slice(0, eqIdx).trim() === keyName
+    ) {
       hadKey = true
       continue
     }
@@ -566,7 +580,9 @@ export interface MigrateSecretsSummary {
 export function migrateLegacyPlaintextSecrets(
   options: MigrateSecretsOptions,
 ): MigrateSecretsSummary {
-  const storage = normalizeCipher(options.storage !== undefined ? options.storage : registeredCipher)
+  const storage = normalizeCipher(
+    options.storage !== undefined ? options.storage : registeredCipher,
+  )
   const summary: MigrateSecretsSummary = {
     encryptedAvailable: Boolean(storage?.isEncryptionAvailable()),
     migratedAiSettings: 0,
@@ -599,7 +615,10 @@ export function migrateLegacyPlaintextSecrets(
         // Read back from disk and verify decryption succeeds
         const readBack = JSON.parse(readFileSync(p, 'utf8')) as unknown
         const decryptedBack = decryptAiSettingsSecrets(readBack, storage)
-        if (JSON.stringify(decryptedBack) !== JSON.stringify(decryptAiSettingsSecrets(original, storage))) {
+        if (
+          JSON.stringify(decryptedBack) !==
+          JSON.stringify(decryptAiSettingsSecrets(original, storage))
+        ) {
           writeRestrictedJsonAtomic(p, original)
           continue
         }
@@ -659,7 +678,9 @@ export function migrateLegacyPlaintextSecrets(
         >
       }
       const providers =
-        existing.providers && typeof existing.providers === 'object' && !Array.isArray(existing.providers)
+        existing.providers &&
+        typeof existing.providers === 'object' &&
+        !Array.isArray(existing.providers)
           ? { ...(existing.providers as Record<string, unknown>) }
           : {}
       const gemini =
@@ -832,7 +853,10 @@ export function saveSanitizedAiSettingsToFile(
   return { ok: true, settings: sanitized }
 }
 
-export function defaultUserConfigRoots(homeDir: string, platform = process.platform): {
+export function defaultUserConfigRoots(
+  homeDir: string,
+  platform = process.platform,
+): {
   appDataBase: string
   aiSettingsPaths: string[]
   appSettingsPaths: string[]
@@ -845,12 +869,21 @@ export function defaultUserConfigRoots(homeDir: string, platform = process.platf
       : platform === 'linux'
         ? process.env.XDG_CONFIG_HOME || join(homeDir, '.config')
         : join(homeDir, 'Library', 'Application Support')
-  const appDirs = ['DT Office', 'GenOffice', 'GenOffice-Dev']
+  const appDirs = [
+    'DTOffice',
+    'DT Office',
+    'GenOffice',
+    'AI Office',
+    'DTOffice-Dev',
+    'GenOffice-Dev',
+    'GenOffice Dev',
+    'DT Office-Dev',
+  ]
   return {
     appDataBase,
     aiSettingsPaths: appDirs.map((d) => join(appDataBase, d, 'ai-settings.json')),
     appSettingsPaths: appDirs.map((d) => join(appDataBase, d, 'app-settings.json')),
-    primaryAiSettingsPath: join(appDataBase, 'DT Office', 'ai-settings.json'),
+    primaryAiSettingsPath: join(appDataBase, 'DTOffice', 'ai-settings.json'),
     legacyConfigPath: join(homeDir, '.pdf2word_config.json'),
   }
 }

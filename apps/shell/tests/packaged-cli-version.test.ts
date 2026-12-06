@@ -9,7 +9,7 @@ const shellRoot = resolve(import.meta.dirname, '..')
 const shellPackage = JSON.parse(readFileSync(resolve(shellRoot, 'package.json'), 'utf-8')) as {
   version: string
 }
-const CLI_BUNDLE_REL = '../../packages/cli/dist/genoffice.cjs'
+const CLI_BUNDLE_REL = '../../packages/cli/dist/dtoffice.cjs'
 
 // ELF e_machine values the linux packaging guard reads out of the sidecar.
 const ELF_X86_64 = 0x3e
@@ -31,7 +31,7 @@ function elfHeader(machine: number): Buffer {
 /**
  * Loads the real packaging config and drives its beforePack hook with a stand-in
  * CLI bundle: `rebuiltWith` is the version the fake rebuild bakes in, so the hook
- * sees exactly what a real GENOFFICE_APP_VERSION rebuild would leave behind.
+ * sees exactly what a real DTOFFICE_APP_VERSION rebuild would leave behind.
  */
 interface ExecCall {
   file: string
@@ -46,7 +46,7 @@ function loadConfig(opts: {
   sidecarMachine?: number
   /** Architecture list `lipo -archs` returns for packed darwin sidecar. */
   sidecarArchs?: string
-  /** Extra env for the packaged config, e.g. GENOFFICE_LINUX_ARM64=1. */
+  /** Extra env for the packaged config, e.g. DTOFFICE_LINUX_ARM64=1. */
   env?: Record<string, string>
   /** Whether the fake linux sidecar exists at all (false → missing source). */
   sidecarExists?: boolean
@@ -92,8 +92,8 @@ function loadConfig(opts: {
               return opts.sidecarArchs ?? 'x86_64 arm64\n'
             }
             if (file === 'node' || String(args[0] ?? '').endsWith('build.mjs')) {
-              rebuilds.push({ script: args[0], appVersion: runOpts.env?.GENOFFICE_APP_VERSION })
-              if (opts.rebuildApplies !== false) baked = runOpts.env?.GENOFFICE_APP_VERSION ?? baked
+              rebuilds.push({ script: args[0], appVersion: runOpts.env?.DTOFFICE_APP_VERSION })
+              if (opts.rebuildApplies !== false) baked = runOpts.env?.DTOFFICE_APP_VERSION ?? baked
             }
             return Buffer.from('')
           },
@@ -108,7 +108,7 @@ function loadConfig(opts: {
               ? opts.sidecarExists !== false
               : true,
           readFileSync: (path: string, encoding: string) => {
-            if (String(path).endsWith('genoffice.cjs')) {
+            if (String(path).endsWith('dtoffice.cjs')) {
               return `const __cliAppVersion = ${JSON.stringify(baked)};\n`
             }
             // Packaging also gates on a generated third-party notice. Serve a
@@ -208,7 +208,7 @@ describe('linux sidecar architecture guard', () => {
     const { config } = loadConfig({
       baked: shellPackage.version,
       sidecarMachine: ELF_AARCH64,
-      env: { GENOFFICE_LINUX_ARM64: '1' },
+      env: { DTOFFICE_LINUX_ARM64: '1' },
     })
     await config.beforePack({ electronPlatformName: 'linux' })
     const targets = config.linux?.target ?? []
@@ -227,7 +227,7 @@ describe('linux sidecar architecture guard', () => {
     const { config } = loadConfig({
       baked: shellPackage.version,
       sidecarMachine: ELF_X86_64,
-      env: { GENOFFICE_LINUX_ARM64: '1' },
+      env: { DTOFFICE_LINUX_ARM64: '1' },
     })
     await expect(config.beforePack({ electronPlatformName: 'linux' })).rejects.toThrow(
       /linux sidecar is x86_64 but this package ships aarch64/,
@@ -248,7 +248,7 @@ describe('linux sidecar architecture guard', () => {
     const { config } = loadConfig({
       baked: shellPackage.version,
       sidecarExists: false,
-      env: { GENOFFICE_LINUX_ARM64: '1' },
+      env: { DTOFFICE_LINUX_ARM64: '1' },
     })
     const message = await config.beforePack({ electronPlatformName: 'linux' }).then(
       () => '',
@@ -267,7 +267,7 @@ describe('linux sidecar architecture guard', () => {
     const { config: arm64Config } = loadConfig({
       baked: shellPackage.version,
       sidecarExists: false,
-      env: { GENOFFICE_WIN_ARM64: '1' },
+      env: { DTOFFICE_WIN_ARM64: '1' },
     })
     await expect(arm64Config.beforePack({ electronPlatformName: 'win32' })).rejects.toThrow(
       /win extraResources source missing:.*aarch64-pc-windows-msvc/,
@@ -289,21 +289,21 @@ describe('linux sidecar architecture guard', () => {
     await config.afterPack({
       electronPlatformName: 'darwin',
       appOutDir: '/tmp/mac-arm64',
-      packager: { appInfo: { productFilename: 'DT Office' } },
+      packager: { appInfo: { productFilename: 'DTOffice' } },
     })
     expect(execCalls).toEqual([
       {
         file: 'lipo',
-        args: ['-archs', '/tmp/mac-arm64/DT Office.app/Contents/Resources/native/xlsx-sidecar'],
+        args: ['-archs', '/tmp/mac-arm64/DTOffice.app/Contents/Resources/native/xlsx-sidecar'],
       },
       {
         file: 'lipo',
         args: [
           '-thin',
           'arm64',
-          '/tmp/mac-arm64/DT Office.app/Contents/Resources/native/xlsx-sidecar',
+          '/tmp/mac-arm64/DTOffice.app/Contents/Resources/native/xlsx-sidecar',
           '-output',
-          '/tmp/mac-arm64/DT Office.app/Contents/Resources/native/xlsx-sidecar.arm64',
+          '/tmp/mac-arm64/DTOffice.app/Contents/Resources/native/xlsx-sidecar.arm64',
         ],
       },
       {
@@ -312,7 +312,7 @@ describe('linux sidecar architecture guard', () => {
           '--force',
           '--sign',
           '-',
-          '/tmp/mac-arm64/DT Office.app/Contents/Resources/native/xlsx-sidecar',
+          '/tmp/mac-arm64/DTOffice.app/Contents/Resources/native/xlsx-sidecar',
         ],
       },
       {
@@ -320,21 +320,21 @@ describe('linux sidecar architecture guard', () => {
         args: [
           '--verify',
           '--strict',
-          '/tmp/mac-arm64/DT Office.app/Contents/Resources/native/xlsx-sidecar',
+          '/tmp/mac-arm64/DTOffice.app/Contents/Resources/native/xlsx-sidecar',
         ],
       },
     ])
 
-    // Universal mac builds (GENOFFICE_MAC_X64=1) must NOT run lipo -thin
+    // Universal mac builds (DTOFFICE_MAC_X64=1) must NOT run lipo -thin
     const universal = loadConfig({
       baked: shellPackage.version,
       sidecarArchs: 'x86_64 arm64',
-      env: { GENOFFICE_MAC_X64: '1' },
+      env: { DTOFFICE_MAC_X64: '1' },
     })
     await universal.config.afterPack({
       electronPlatformName: 'darwin',
       appOutDir: '/tmp/mac-universal',
-      packager: { appInfo: { productFilename: 'DT Office' } },
+      packager: { appInfo: { productFilename: 'DTOffice' } },
     })
     expect(universal.execCalls).toEqual([])
   })
@@ -358,7 +358,7 @@ describe('linux sidecar architecture guard', () => {
   })
 
   it('trims Electron locales to supported i18n languages (with regional variants and en-US fallback)', async () => {
-    const { LANGS } = await import('@genoffice/i18n')
+    const { LANGS } = await import('@dtoffice/i18n')
     const { config } = loadConfig({ baked: shellPackage.version })
     const langs = config.electronLanguages ?? []
     expect(langs).toContain('en-US')
@@ -393,7 +393,9 @@ describe('linux sidecar architecture guard', () => {
     const exclusions = files.filter((p) => p.startsWith('!'))
     expect(exclusions.length).toBe(4)
     for (const pat of exclusions) {
-      expect(pat).toMatch(/^!\*\*\/node_modules\/(?:electron-updater|builder-util-runtime)\/\*\*\/\*\.(?:map|md)$/)
+      expect(pat).toMatch(
+        /^!\*\*\/node_modules\/(?:electron-updater|builder-util-runtime)\/\*\*\/\*\.(?:map|md)$/,
+      )
     }
     expect(files).toContain('**/node_modules/electron-updater/{LICENSE,LICENCE,NOTICE}*')
     expect(files).toContain('**/node_modules/builder-util-runtime/{LICENSE,LICENCE,NOTICE}*')
@@ -406,7 +408,7 @@ describe('linux sidecar architecture guard', () => {
 
     const optedIn = loadConfig({
       baked: shellPackage.version,
-      env: { GENOFFICE_BUILD_COMPRESSION: 'maximum', GENOFFICE_DMG_FORMAT: 'ULFO' },
+      env: { DTOFFICE_BUILD_COMPRESSION: 'maximum', DTOFFICE_DMG_FORMAT: 'ULFO' },
     })
     expect(optedIn.config.compression).toBe('maximum')
     expect(optedIn.config.dmg?.format).toBe('ULFO')
@@ -414,7 +416,7 @@ describe('linux sidecar architecture guard', () => {
     expect(() =>
       loadConfig({
         baked: shellPackage.version,
-        env: { GENOFFICE_DMG_FORMAT: 'ULMO' },
+        env: { DTOFFICE_DMG_FORMAT: 'ULMO' },
       }),
     ).toThrow(/ULMO is not supported by electron-builder/i)
   })

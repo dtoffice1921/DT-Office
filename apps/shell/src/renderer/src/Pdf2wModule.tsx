@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import JSZip from 'jszip'
 import { latexToOmml } from '../../../../../packages/docx-engine/src/math'
 import { escapeXmlAttr, escapeXmlText } from '../../../../../packages/docx-engine/src/xml-utils'
-import { resolveEditorDefaultPrefs } from '@genoffice/ui'
+import { resolveEditorDefaultPrefs } from '@dtoffice/ui'
 import type {
   Pdf2wChatSession,
   Pdf2wDataTable,
@@ -135,34 +135,33 @@ export function cleanLatex(latexStr: string): string {
     '⇒': ' \\Rightarrow ',
     '⇔': ' \\Leftrightarrow ',
     '∆': ' \\Delta ',
-    'Δ': ' \\Delta ',
-    'π': ' \\pi ',
-    'α': ' \\alpha ',
-    'β': ' \\beta ',
-    'γ': ' \\gamma ',
-    'δ': ' \\delta ',
-    'ε': ' \\epsilon ',
-    'θ': ' \\theta ',
-    'λ': ' \\lambda ',
-    'μ': ' \\mu ',
-    'ω': ' \\omega ',
-    'Ω': ' \\Omega ',
-    'φ': ' \\phi ',
-    'Φ': ' \\Phi ',
+    Δ: ' \\Delta ',
+    π: ' \\pi ',
+    α: ' \\alpha ',
+    β: ' \\beta ',
+    γ: ' \\gamma ',
+    δ: ' \\delta ',
+    ε: ' \\epsilon ',
+    θ: ' \\theta ',
+    λ: ' \\lambda ',
+    μ: ' \\mu ',
+    ω: ' \\omega ',
+    Ω: ' \\Omega ',
+    φ: ' \\phi ',
+    Φ: ' \\Phi ',
     '°': '^\\circ ',
   }
   for (const [k, v] of Object.entries(unicodeMap)) {
     s = s.split(k).join(v)
   }
+  s = s.replace(/\\(displaystyle|textstyle|scriptstyle|scriptscriptstyle|limits|nolimits)\b/g, '')
   s = s.replace(
-    /\\(displaystyle|textstyle|scriptstyle|scriptscriptstyle|limits|nolimits)\b/g,
-    '',
+    /\\left\s*(\.|[()[\]|]|\\\{|\\\}|\\langle|\\rangle|\\lfloor|\\lceil)/g,
+    (_m, d: string) => (d === '.' ? '' : d),
   )
-  s = s.replace(/\\left\s*(\.|[()[\]|]|\\\{|\\\}|\\langle|\\rangle|\\lfloor|\\lceil)/g, (_m, d: string) =>
-    d === '.' ? '' : d,
-  )
-  s = s.replace(/\\right\s*(\.|[()[\]|]|\\\{|\\\}|\\langle|\\rangle|\\lfloor|\\rceil)/g, (_m, d: string) =>
-    d === '.' ? '' : d,
+  s = s.replace(
+    /\\right\s*(\.|[()[\]|]|\\\{|\\\}|\\langle|\\rangle|\\lfloor|\\rceil)/g,
+    (_m, d: string) => (d === '.' ? '' : d),
   )
   s = s.replace(/\\(text|mathrm|mbox|textbf|textit|operatorname)\s*\{([^{}]*)\}/g, '$2')
   s = s.replace(/\\(d|t)?frac\s*([0-9a-zA-Z])\s*([0-9a-zA-Z])(?![0-9a-zA-Z{])/g, '\\frac{$2}{$3}')
@@ -330,7 +329,9 @@ export function renderMixedRunsXml(text: string, baseOpts: RunStyleOpts): string
   return out.join('')
 }
 
-function mapJcVal(align: 'left' | 'right' | 'center' | 'justify'): 'left' | 'right' | 'center' | 'both' {
+function mapJcVal(
+  align: 'left' | 'right' | 'center' | 'justify',
+): 'left' | 'right' | 'center' | 'both' {
   return align === 'justify' ? 'both' : align
 }
 
@@ -455,10 +456,7 @@ function isMarkdownTableSeparator(rowStr: string): boolean {
   return cells.every((c) => /^:?-{2,}:?$/.test(c.trim()))
 }
 
-function buildMarkdownTableXml(
-  tableLines: string[],
-  config: Pdf2wFormatConfig,
-): string {
+function buildMarkdownTableXml(tableLines: string[], config: Pdf2wFormatConfig): string {
   const parsedRows: string[][] = []
   const alignments: Array<'left' | 'center' | 'right'> = []
 
@@ -498,11 +496,7 @@ function buildMarkdownTableXml(
       const cellsXml = Array.from({ length: numCols })
         .map((_, cIdx) => {
           const cellText = cIdx < rowData.length ? rowData[cIdx]! : ''
-          const align = isHeader
-            ? 'center'
-            : cIdx < alignments.length
-              ? alignments[cIdx]!
-              : 'left'
+          const align = isHeader ? 'center' : cIdx < alignments.length ? alignments[cIdx]! : 'left'
           const runs = renderMixedRunsXml(cellText, {
             fontName: config.fontName,
             fontSizePt: Math.max(9.5, config.fontSizePt - 0.5),
@@ -581,7 +575,9 @@ export function detectHierarchicalHeading(line: string): HierarchicalHeadingMatc
   if (cleanLine.endsWith('?')) return null
 
   // 1. Level 1: Roman Numerals (I., II., III., IV., V., etc., with optional prefix Phần/Mục/Chương)
-  const romanMatch = cleanLine.match(/^(?:(?:Phần|Mục|Chương)\s+)?([IVXLCDM]+)\s*([.:)///-]|\s+-)\s+(.+)$/i)
+  const romanMatch = cleanLine.match(
+    /^(?:(?:Phần|Mục|Chương)\s+)?([IVXLCDM]+)\s*([.:)///-]|\s+-)\s+(.+)$/i,
+  )
   if (romanMatch) {
     const romanStr = romanMatch[1]!
     const rest = romanMatch[3]!.trim()
@@ -610,7 +606,9 @@ export function detectHierarchicalHeading(line: string): HierarchicalHeadingMatc
   }
 
   // 3. Level 2: Arabic numbers (e.g. 1., 2., 3., 1), 2), 1:, 1/, (1))
-  const arabicMatch = cleanLine.match(/^(?:(?:\(\s*(\d+)\s*\)\s*([.:/-])?)|(?:(\d+)\s*([.:)///-]|\s+-)))\s+(.+)$/)
+  const arabicMatch = cleanLine.match(
+    /^(?:(?:\(\s*(\d+)\s*\)\s*([.:/-])?)|(?:(\d+)\s*([.:)///-]|\s+-)))\s+(.+)$/,
+  )
   if (arabicMatch) {
     const rest = arabicMatch[5]!.trim()
     if (rest.length > 0 && !rest.endsWith('?') && /[a-zA-ZÀ-ỹ]/.test(rest)) {
@@ -626,7 +624,9 @@ export function detectHierarchicalHeading(line: string): HierarchicalHeadingMatc
   }
 
   // 4. Level 3: Letter headings (e.g. a., b., c., a), b), (a), (b))
-  const letterMatch = cleanLine.match(/^(?:(?:\(\s*([a-zA-Z])\s*\)\s*([.:/-])?)|(?:([a-zA-Z])\s*([.:)///-]|\s+-)))\s+(.+)$/)
+  const letterMatch = cleanLine.match(
+    /^(?:(?:\(\s*([a-zA-Z])\s*\)\s*([.:/-])?)|(?:([a-zA-Z])\s*([.:)///-]|\s+-)))\s+(.+)$/,
+  )
   if (letterMatch) {
     const letter = letterMatch[1] || letterMatch[3]!
     const rest = letterMatch[5]!.trim()
@@ -779,7 +779,10 @@ export function tryParseTwoColumnHeader(
     if (/^(?:BÀI|Bài|TIẾT|Tiết|CHỦ ĐỀ|Chủ đề|MÔN|Môn|KẾ HOẠCH|GIÁO ÁN|I\.|#)/i.test(raw)) {
       break
     }
-    const parts = raw.split(/\t|\s{3,}/).map((p) => p.trim()).filter(Boolean)
+    const parts = raw
+      .split(/\t|\s{3,}/)
+      .map((p) => p.trim())
+      .filter(Boolean)
     if (parts.length >= 2) {
       const pLeft = parts[0]!
       const pRight = parts.slice(1).join(' ')
@@ -1178,10 +1181,15 @@ export async function parseAndConvertToDocxBytes(
       const isSub = kind === 'sub-title'
       const runs = renderMixedRunsXml(text, {
         fontName: config.fontName,
-        fontSizePt: isMain ? config.fontSizePt + 2 : isSub ? config.fontSizePt + 0.5 : config.fontSizePt,
+        fontSizePt: isMain
+          ? config.fontSizePt + 2
+          : isSub
+            ? config.fontSizePt + 0.5
+            : config.fontSizePt,
         bold: isMain || isSub,
         italic: kind === 'duration',
-        colorHex: config.highlightHeadings && (isMain || isSub) ? (isMain ? '4C1D95' : '5B21B6') : '000000',
+        colorHex:
+          config.highlightHeadings && (isMain || isSub) ? (isMain ? '4C1D95' : '5B21B6') : '000000',
       })
       bodyBlocks.push(
         buildParagraphXml(runs, {
@@ -1341,8 +1349,11 @@ export async function parseAndConvertToDocxBytes(
     // Regular paragraph
     // Body paragraphs beneath headings use a standard first-line indent of ~0.5 inch (1.27 cm / 720 twips)
     // Subsequent lines return to content margin.
-    const isDateLine = /^(?:[A-ZÀ-Ỹa-zà-ỹ\s]+,?\s+)?ngày\s+\d+\s+tháng\s+\d+\s+năm\s+\d+/i.test(stripped)
-    const isSignatureLine = /^(?:GIÁO VIÊN|HIỆU TRƯỞNG|TỔ TRƯỞNG|NGƯỜI SOẠN|NGƯỜI RA ĐỀ|XÁC NHẬN)\b/i.test(stripped)
+    const isDateLine = /^(?:[A-ZÀ-Ỹa-zà-ỹ\s]+,?\s+)?ngày\s+\d+\s+tháng\s+\d+\s+năm\s+\d+/i.test(
+      stripped,
+    )
+    const isSignatureLine =
+      /^(?:GIÁO VIÊN|HIỆU TRƯỞNG|TỔ TRƯỞNG|NGƯỜI SOẠN|NGƯỜI RA ĐỀ|XÁC NHẬN)\b/i.test(stripped)
 
     const runs = renderMixedRunsXml(stripped, {
       fontName: config.fontName,
@@ -1518,10 +1529,7 @@ function renderMcqOptionsXml(
   }
 }
 
-function renderTrueFalseStatementsXml(
-  subStatements: string[],
-  config: Pdf2wFormatConfig,
-): string {
+function renderTrueFalseStatementsXml(subStatements: string[], config: Pdf2wFormatConfig): string {
   if (!subStatements || subStatements.length === 0) return ''
   const labels = ['a)', 'b)', 'c)', 'd)']
 
@@ -1645,7 +1653,14 @@ function renderEditableDataTableXml(
 
   // Track rowspan continuations across the 2D grid
   type GridSlot =
-    | { kind: 'origin'; text: string; colspan: number; rowspan: number; isHeader: boolean; align: 'left' | 'center' | 'right' }
+    | {
+        kind: 'origin'
+        text: string
+        colspan: number
+        rowspan: number
+        isHeader: boolean
+        align: 'left' | 'center' | 'right'
+      }
     | { kind: 'vmerge-continue'; colspan: number; isHeader: boolean }
     | { kind: 'covered-by-colspan' }
 
@@ -1720,9 +1735,7 @@ function renderEditableDataTableXml(
         // Origin slot
         const gridSpanXml = slot.colspan > 1 ? `<w:gridSpan w:val="${slot.colspan}"/>` : ''
         const vMergeXml = slot.rowspan > 1 ? '<w:vMerge w:val="restart"/>' : ''
-        const shdXml = slot.isHeader
-          ? '<w:shd w:val="clear" w:color="auto" w:fill="F3E8FF"/>'
-          : ''
+        const shdXml = slot.isHeader ? '<w:shd w:val="clear" w:color="auto" w:fill="F3E8FF"/>' : ''
         const lines = (slot.text || '').split(/\r?\n/)
         const cellParagraphs = (lines.length > 0 ? lines : [''])
           .map((lineText) =>
@@ -1802,7 +1815,10 @@ export async function buildExamDocxBytes(
     const qLabel = (q.question_label || '').trim()
     let stem = (q.stem_text || '').trim()
     if (qLabel && stem.toLowerCase().startsWith(qLabel.toLowerCase())) {
-      stem = stem.slice(qLabel.length).replace(/^[.:]\s*/, '').trim()
+      stem = stem
+        .slice(qLabel.length)
+        .replace(/^[.:]\s*/, '')
+        .trim()
     }
     const stemLines = stem.split(/\r?\n/).filter((l) => l.trim().length > 0)
     if (stemLines.length === 0) stemLines.push('')
@@ -2167,19 +2183,15 @@ export interface Pdf2wModuleProps {
   onOpenAiSettings: () => void
 }
 
-export function Pdf2wModule({
-  onOpenDocxPath,
-  onRevealPath,
-  onOpenAiSettings,
-}: Pdf2wModuleProps) {
+export function Pdf2wModule({ onOpenDocxPath, onRevealPath, onOpenAiSettings }: Pdf2wModuleProps) {
   const [activeTab, setActiveTab] = useState<'chat' | 'pdf'>('pdf')
 
-  // Shared Google Gemini AI config from DT Office Settings
+  // Shared Google Gemini AI config from DTOffice Settings
   const [geminiConfigured, setGeminiConfigured] = useState<boolean>(true)
   const [geminiModel, setGeminiModel] = useState<string>('gemini-3.5-flash-lite')
   const [pdfEngineMode, setPdfEngineMode] = useState<'local' | 'cloud'>('local')
 
-  // Formatting settings initialized from DT Office Editor Defaults (LocalStorage)
+  // Formatting settings initialized from DTOffice Editor Defaults (LocalStorage)
   const initialEditorPrefs = useMemo(() => resolveEditorDefaultPrefs(), [])
   const [fontName, setFontName] = useState<string>(initialEditorPrefs.defaultFont)
   const [fontSizePt, setFontSizePt] = useState<number>(initialEditorPrefs.defaultFontSize)
@@ -2215,7 +2227,7 @@ export function Pdf2wModule({
   const [isConverting, setIsConverting] = useState<boolean>(false)
   const [progressPercent, setProgressPercent] = useState<number>(0)
   const [statusMessage, setStatusMessage] = useState<string>(
-    'Sẵn sàng! Sử dụng chung cấu hình Google Gemini AI từ Cài đặt DT Office.',
+    'Sẵn sàng! Sử dụng chung cấu hình Google Gemini AI từ Cài đặt DTOffice.',
   )
   const [statusTone, setStatusTone] = useState<'info' | 'success' | 'error'>('info')
   const abortControllerRef = useRef<AbortController | null>(null)
@@ -2358,7 +2370,11 @@ export function Pdf2wModule({
     const res = await window.aiOffice.pdf2wReadFile(filePath)
     if (res.ok && res.content !== undefined) {
       setMarkdownInput(res.content)
-      const base = filePath.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, '') || 'Tai_lieu_Word'
+      const base =
+        filePath
+          .split(/[\\/]/)
+          .pop()
+          ?.replace(/\.[^.]+$/, '') || 'Tai_lieu_Word'
       setOutputFileName(`${base}_Word`)
       setStatusMessage(`Đã tải tệp văn bản: ${filePath.split(/[\\/]/).pop()}`)
       setStatusTone('success')
@@ -2411,7 +2427,9 @@ export function Pdf2wModule({
 
     if (activeTab === 'chat') {
       if (!markdownInput.trim()) {
-        setStatusMessage('Vui lòng nhập hoặc nạp nội dung văn bản / trò chuyện trước khi xuất Word!')
+        setStatusMessage(
+          'Vui lòng nhập hoặc nạp nội dung văn bản / trò chuyện trước khi xuất Word!',
+        )
         setStatusTone('error')
         abortControllerRef.current = null
         return
@@ -2507,7 +2525,12 @@ export function Pdf2wModule({
 
       const defaultBase =
         outputFileName ||
-        (selectedPdfPath ? selectedPdfPath.split(/[\\/]/).pop()?.replace(/\.pdf$/i, '') : '') ||
+        (selectedPdfPath
+          ? selectedPdfPath
+              .split(/[\\/]/)
+              .pop()
+              ?.replace(/\.pdf$/i, '')
+          : '') ||
         'Tai_lieu_PDF_Chuyen_Doi'
 
       const saved = await window.aiOffice.pdf2wSaveDocx({
@@ -2568,7 +2591,7 @@ export function Pdf2wModule({
             type="button"
             className="pdf2w-btn"
             onClick={onOpenAiSettings}
-            title="Mở Cài đặt Mô hình AI của DT Office"
+            title="Mở Cài đặt Mô hình AI của DTOffice"
           >
             ⚙️ Cấu hình AI
           </button>
@@ -2664,11 +2687,7 @@ export function Pdf2wModule({
                           </option>
                         ))}
                       </select>
-                      <button
-                        type="button"
-                        className="pdf2w-btn"
-                        onClick={handleLoadRecentPdf}
-                      >
+                      <button type="button" className="pdf2w-btn" onClick={handleLoadRecentPdf}>
                         Nạp
                       </button>
                       <button
@@ -2688,10 +2707,7 @@ export function Pdf2wModule({
                     <div className="pdf2w-selected-card-main">
                       <span className="pdf2w-selected-file-icon">📄</span>
                       <div className="pdf2w-selected-file-info">
-                        <div
-                          className="pdf2w-selected-file-name"
-                          title={selectedPdfPath}
-                        >
+                        <div className="pdf2w-selected-file-name" title={selectedPdfPath}>
                           {selectedPdfPath.split(/[\\/]/).pop()}
                         </div>
                         <div className="pdf2w-selected-file-meta">
@@ -2756,7 +2772,10 @@ export function Pdf2wModule({
                           checked={pdfEngineMode === 'local'}
                           onChange={() => setPdfEngineMode('local')}
                         />
-                        <span>⚡ Cục bộ &amp; OCR tiếng Việt (Apple Vision / Windows - Ngoại tuyến 100%, bảo mật)</span>
+                        <span>
+                          ⚡ Cục bộ &amp; OCR tiếng Việt (Apple Vision / Windows - Ngoại tuyến 100%,
+                          bảo mật)
+                        </span>
                       </label>
                       <label
                         style={{
@@ -2774,7 +2793,9 @@ export function Pdf2wModule({
                           checked={pdfEngineMode === 'cloud'}
                           onChange={() => setPdfEngineMode('cloud')}
                         />
-                        <span>☁️ Google Gemini AI (Chuyên biệt đề thi chuẩn hóa THPT phân loại câu hỏi)</span>
+                        <span>
+                          ☁️ Google Gemini AI (Chuyên biệt đề thi chuẩn hóa THPT phân loại câu hỏi)
+                        </span>
                       </label>
                     </div>
                   </div>
@@ -3047,7 +3068,7 @@ export function Pdf2wModule({
                 if (lastCreatedPath) onOpenDocxPath(lastCreatedPath)
               }}
             >
-              📄 Mở trực tiếp trong DT Office
+              📄 Mở trực tiếp trong DTOffice
             </button>
             <button
               type="button"

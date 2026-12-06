@@ -17,7 +17,7 @@ import {
   type StyleUpsert,
   type TocEntry,
   type TocFieldOptions,
-} from '@genoffice/docx-engine'
+} from '@dtoffice/docx-engine'
 import { defaultParaDisplay } from '../doc-style-css'
 import type { HfVariantsState } from '../doc-state'
 import { editKey, type HfKind } from '../hf-sections'
@@ -281,7 +281,7 @@ function isTocHeadingBlock(node: PmNode, styles?: StyleMap): boolean {
   const txt = node.textContent.trim()
   if (TOC_TITLE_LINE_RE.test(txt)) return true
   const sid = typeof node.attrs?.styleId === 'string' ? node.attrs.styleId : ''
-  const name = sid ? styles?.get(sid)?.name ?? '' : ''
+  const name = sid ? (styles?.get(sid)?.name ?? '') : ''
   return sid === 'TOCHeading' || /^toc\s*heading$/i.test(name)
 }
 
@@ -291,7 +291,7 @@ function isStaticOrStyledTocLine(node: PmNode, styles?: StyleMap): boolean {
   const txt = node.textContent.trim()
   if (!txt || txt.length > 260) return false
   const sid = typeof node.attrs?.styleId === 'string' ? node.attrs.styleId : ''
-  const sName = sid ? styles?.get(sid)?.name ?? '' : ''
+  const sName = sid ? (styles?.get(sid)?.name ?? '') : ''
   if (/^toc\s*[1-9]$/i.test(sid) || /^toc\s*[1-9]$/i.test(sName)) return true
   if (sid && styles && tocLevelOf(sid, styles as Map<string, StyleInfo>) !== null) return true
   return STATIC_TOC_ENTRY_RE.test(txt)
@@ -388,7 +388,10 @@ interface BodyTextNodeEntry {
   tableRowCols: number
 }
 
-function collectBodyTextNodes(doc: PmNode, excludeRanges: readonly TocRange[]): BodyTextNodeEntry[] {
+function collectBodyTextNodes(
+  doc: PmNode,
+  excludeRanges: readonly TocRange[],
+): BodyTextNodeEntry[] {
   const out: BodyTextNodeEntry[] = []
   doc.descendants((node, pos, parent) => {
     if (posInTocRanges(pos, excludeRanges)) return false
@@ -493,9 +496,7 @@ function inspectParaCues(
   const hasLetters = /\p{L}/u.test(raw)
   const caps = hasLetters && raw === raw.toUpperCase() && raw !== raw.toLowerCase()
   const align =
-    (typeof node.attrs?.align === 'string' ? node.attrs.align : null) ??
-    styleDisplay?.align ??
-    null
+    (typeof node.attrs?.align === 'string' ? node.attrs.align : null) ?? styleDisplay?.align ?? null
   const bold = totalChars > 0 && boldChars / totalChars >= 0.7
   const leadingBold = bold || leadingBoldRunChars >= 2
   return {
@@ -1232,7 +1233,10 @@ export function auditAndRecoverSequenceContinuity(
 
   let working = [...initialItems].sort((a, b) => a.pos - b.pos)
   let nextSyntheticId =
-    working.reduce((max, it) => Math.max(max, it.id), candidates.reduce((m, c) => Math.max(m, c.id), 0)) + 100
+    working.reduce(
+      (max, it) => Math.max(max, it.id),
+      candidates.reduce((m, c) => Math.max(m, c.id), 0),
+    ) + 100
 
   const recoverInRange = (
     fromExclusivePos: number,
@@ -1328,7 +1332,13 @@ export function auditAndRecoverSequenceContinuity(
           if (!parentState || parentState.lastNum < parentNum) {
             const searchFrom = parentState?.lastPos ?? activeScopeStart
             const parentLevel = Math.max(1, item.level - 1)
-            const recParent = recoverInRange(searchFrom, item.pos, parentMarker, parentNum, parentLevel)
+            const recParent = recoverInRange(
+              searchFrom,
+              item.pos,
+              parentMarker,
+              parentNum,
+              parentLevel,
+            )
             if (recParent) addedAny = true
           }
         }
@@ -1512,24 +1522,32 @@ export function resolveDocTocTypography(
   })
 
   const dominantFont =
-    totalBodyWeight > 0 && (fontWeights.get(pickDominant(fontWeights) ?? '') ?? 0) >= totalBodyWeight * 0.4
+    totalBodyWeight > 0 &&
+    (fontWeights.get(pickDominant(fontWeights) ?? '') ?? 0) >= totalBodyWeight * 0.4
       ? pickDominant(fontWeights)
       : undefined
   const dominantSize =
-    totalBodyWeight > 0 && (sizeWeights.get(pickDominant(sizeWeights) ?? -1) ?? 0) >= totalBodyWeight * 0.4
+    totalBodyWeight > 0 &&
+    (sizeWeights.get(pickDominant(sizeWeights) ?? -1) ?? 0) >= totalBodyWeight * 0.4
       ? pickDominant(sizeWeights)
       : undefined
   const dominantColor =
-    totalBodyWeight > 0 && (colorWeights.get(pickDominant(colorWeights) ?? '') ?? 0) >= totalBodyWeight * 0.4
+    totalBodyWeight > 0 &&
+    (colorWeights.get(pickDominant(colorWeights) ?? '') ?? 0) >= totalBodyWeight * 0.4
       ? pickDominant(colorWeights)
       : undefined
   const domLineKey = pickDominant(lineWeights)
   const dominantLine =
     domLineKey && (lineWeights.get(domLineKey) ?? 0) >= totalBodyWeight * 0.4
-      ? (JSON.parse(domLineKey) as { ls?: number; lr?: 'auto' | 'atLeast' | 'exact'; lRaw?: number })
+      ? (JSON.parse(domLineKey) as {
+          ls?: number
+          lr?: 'auto' | 'atLeast' | 'exact'
+          lRaw?: number
+        })
       : undefined
 
-  const fontFamily = dominantFont ?? normal?.fontAscii ?? dd?.asciiFont ?? normal?.font ?? dd?.eastAsiaFont
+  const fontFamily =
+    dominantFont ?? normal?.fontAscii ?? dd?.asciiFont ?? normal?.font ?? dd?.eastAsiaFont
   const eaFontFamily = normal?.font ?? dd?.eastAsiaFont ?? dominantFont
   const sizeHalfPoints = dominantSize ?? normal?.sizeHalfPoints ?? dd?.sizeHalfPoints ?? 22
   const rawColor = dominantColor ?? normal?.color ?? dd?.color
@@ -1703,7 +1721,8 @@ export function applyTocHeadingSelections(
     if (node.type.name === 'docListItem' || insideTableCell) {
       const curStyleId = typeof node.attrs.styleId === 'string' ? node.attrs.styleId : null
       const curStyleHasHeading = curStyleId
-        ? !!docStyles?.get(curStyleId)?.headingLevel && !docStyles?.get(curStyleId)?.headingOutlineOff
+        ? !!docStyles?.get(curStyleId)?.headingLevel &&
+          !docStyles?.get(curStyleId)?.headingOutlineOff
         : false
       if (curStyleHasHeading && docStyles?.get(curStyleId!)?.headingLevel === level) {
         if (node.attrs.outlineLevel !== null) {
@@ -1729,7 +1748,10 @@ export function applyTocHeadingSelections(
         !curStyleInfo.headingOutlineOff &&
         curStyleInfo.headingLevel === level
       if (keepsExistingHeadingStyle) continue
-      if (Number(node.attrs.level) !== level || (!keepsExistingHeadingStyle && !node.attrs.outlineOnly)) {
+      if (
+        Number(node.attrs.level) !== level ||
+        (!keepsExistingHeadingStyle && !node.attrs.outlineOnly)
+      ) {
         tr.setNodeMarkup(item.pos, headingType, {
           ...node.attrs,
           level,
@@ -1951,10 +1973,14 @@ export function buildCleanTocSectPrXml(
   sourceSectPrXml: string | undefined,
   settings: SectionSettings,
 ): string {
-  let xml = sourceSectPrXml && sourceSectPrXml.includes('<w:sectPr') ? sourceSectPrXml : BASE_SECTPR_XML
+  let xml =
+    sourceSectPrXml && sourceSectPrXml.includes('<w:sectPr') ? sourceSectPrXml : BASE_SECTPR_XML
   xml = xml
     .replace(/<w:(?:headerReference|footerReference)\b[^>]*\/>/g, '')
-    .replace(/<w:(?:headerReference|footerReference)\b[^>]*>[\s\S]*?<\/w:(?:headerReference|footerReference)>/g, '')
+    .replace(
+      /<w:(?:headerReference|footerReference)\b[^>]*>[\s\S]*?<\/w:(?:headerReference|footerReference)>/g,
+      '',
+    )
     .replace(/<w:titlePg\b[^>]*\/>/g, '')
     .replace(/<w:titlePg\b[^>]*>[\s\S]*?<\/w:titlePg>/g, '')
     .replace(/<w:pgNumType\b[^>]*\/>/g, '')
@@ -2004,12 +2030,7 @@ export interface SplitSectionsForLeadingTocResult {
 
 function emptyToUndefined(hf: HeaderFooter | null | undefined): HeaderFooter | undefined {
   if (!hf) return undefined
-  if (
-    !hf.text &&
-    !hf.pageNumber &&
-    !hf.paras?.length &&
-    !hf.pictureEdits
-  ) {
+  if (!hf.text && !hf.pageNumber && !hf.paras?.length && !hf.pictureEdits) {
     return undefined
   }
   return hf
@@ -2065,9 +2086,12 @@ export function buildSplitSectionsForLeadingToc(
       nextSections,
       nextSectionHfEdits: sectionHfEdits,
       nextHfLinks: hfLinks,
-      nextSectionsDirty: bodyIsLast || sectionsDirty.includes(1) ? sectionsDirty : [...sectionsDirty, 1],
+      nextSectionsDirty:
+        bodyIsLast || sectionsDirty.includes(1) ? sectionsDirty : [...sectionsDirty, 1],
       nextPgNumDirtySections:
-        bodyIsLast || pgNumDirtySections.includes(1) ? pgNumDirtySections : [...pgNumDirtySections, 1],
+        bodyIsLast || pgNumDirtySections.includes(1)
+          ? pgNumDirtySections
+          : [...pgNumDirtySections, 1],
       nextTrailingStartType: bodyIsLast ? 'nextPage' : trailingStartType,
       nextPgNumEdit: bodyIsLast
         ? { fmt: pgNumEdit?.fmt ?? body.pageNumberFmt, start: 1 }
@@ -2125,12 +2149,42 @@ export function buildSplitSectionsForLeadingToc(
       strip: HeaderFooter | undefined
       ref?: string
     }> = [
-      { kind: 'header', variant: 'default', strip: emptyToUndefined(header), ref: bodyFirstSec.headerRefs.default },
-      { kind: 'footer', variant: 'default', strip: emptyToUndefined(footer), ref: bodyFirstSec.footerRefs.default },
-      { kind: 'header', variant: 'first', strip: emptyToUndefined(hfVariants.headerFirst), ref: bodyFirstSec.headerRefs.first },
-      { kind: 'footer', variant: 'first', strip: emptyToUndefined(hfVariants.footerFirst), ref: bodyFirstSec.footerRefs.first },
-      { kind: 'header', variant: 'even', strip: emptyToUndefined(hfVariants.headerEven), ref: bodyFirstSec.headerRefs.even },
-      { kind: 'footer', variant: 'even', strip: emptyToUndefined(hfVariants.footerEven), ref: bodyFirstSec.footerRefs.even },
+      {
+        kind: 'header',
+        variant: 'default',
+        strip: emptyToUndefined(header),
+        ref: bodyFirstSec.headerRefs.default,
+      },
+      {
+        kind: 'footer',
+        variant: 'default',
+        strip: emptyToUndefined(footer),
+        ref: bodyFirstSec.footerRefs.default,
+      },
+      {
+        kind: 'header',
+        variant: 'first',
+        strip: emptyToUndefined(hfVariants.headerFirst),
+        ref: bodyFirstSec.headerRefs.first,
+      },
+      {
+        kind: 'footer',
+        variant: 'first',
+        strip: emptyToUndefined(hfVariants.footerFirst),
+        ref: bodyFirstSec.footerRefs.first,
+      },
+      {
+        kind: 'header',
+        variant: 'even',
+        strip: emptyToUndefined(hfVariants.headerEven),
+        ref: bodyFirstSec.headerRefs.even,
+      },
+      {
+        kind: 'footer',
+        variant: 'even',
+        strip: emptyToUndefined(hfVariants.footerEven),
+        ref: bodyFirstSec.footerRefs.even,
+      },
     ]
     for (const slot of stripTable) {
       const k = editKey(bodyFirstSec.lastBlockIndex, slot.kind, slot.variant)
@@ -2185,9 +2239,7 @@ export function writeLeadingAiTocTransaction(
   },
 ): { inserted: boolean; updated: boolean; entryCount: number; maxLevel: number } {
   const region =
-    options?.targetRegion !== undefined
-      ? options.targetRegion
-      : findAiTocRegion(tr.doc, blocks)
+    options?.targetRegion !== undefined ? options.targetRegion : findAiTocRegion(tr.doc, blocks)
   const isAiToc = region ? region.isAiToc : true
   const flatLevel1 = options?.flatLevel1 ?? isAiToc
 

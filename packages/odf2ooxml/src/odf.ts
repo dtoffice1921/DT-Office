@@ -9,7 +9,7 @@
 
 import JSZip from 'jszip'
 import type { JSZipObject } from 'jszip'
-import { assertZipInflatesWithinLimits } from '@genoffice/zip-gate'
+import { assertZipInflatesWithinLimits } from '@dtoffice/zip-gate'
 import { XNode, firstChild, nodeChildren, nodeName, parseOdfXml } from './xml'
 
 /** why a conversion gave up; the app maps every code to a message */

@@ -1,5 +1,5 @@
 // one definition, in the package both carriers and both apps can reach
-export { REDACT_EL, REDACT_NS, REDACT_PREFIX } from '@genoffice/agent-core/redact-range'
+export { REDACT_EL, REDACT_NS, REDACT_PREFIX } from '@dtoffice/agent-core/redact-range'
 export * from './types'
 export {
   deobfuscateOdttf,
@@ -27,15 +27,8 @@ export {
   type ParseExtras,
   type ParseOptions,
 } from './parse'
-export {
-  extractMtefFromOle,
-  mtefToLatex,
-  oleEquationToLatex,
-} from './mtef'
-export {
-  escapeXmlAttr,
-  escapeXmlText,
-} from './xml-utils'
+export { extractMtefFromOle, mtefToLatex, oleEquationToLatex } from './mtef'
+export { escapeXmlAttr, escapeXmlText } from './xml-utils'
 export {
   compareOperands,
   conditionHolds,

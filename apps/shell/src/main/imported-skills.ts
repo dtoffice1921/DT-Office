@@ -15,13 +15,13 @@ import {
 import { readFile, readdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import JSZip from 'jszip'
-import { assertZipInflatesWithinLimits } from '@genoffice/zip-gate'
-import { classifySkill, parseSkillFrontmatter } from '@genoffice/agent-core'
-import { getUiLang } from '@genoffice/i18n'
+import { assertZipInflatesWithinLimits } from '@dtoffice/zip-gate'
+import { classifySkill, parseSkillFrontmatter } from '@dtoffice/agent-core'
+import { getUiLang } from '@dtoffice/i18n'
 import type { FoundSkill, RecommendedSkill } from '../shared/found-skill'
 
 /**
- * The skills a user installed into GenOffice.
+ * The skills a user installed into DTOffice.
  *
  * Only `<userData>/skills/<name>/SKILL.md` counts. Nothing is scanned from a
  * coding agent's directories: a developer's `.claude` holds git, test and
@@ -408,7 +408,7 @@ export function isKnownSkillPath(path: unknown, root: string): path is string {
   return resolve(root) === dirname(dirname(file))
 }
 
-/** `metadata:\n  version: x` in the frontmatter, the same shape skills/genoffice uses */
+/** `metadata:\n  version: x` in the frontmatter, the same shape skills/dtoffice uses */
 export function skillVersion(path: string): string {
   try {
     const fm = parseSkillFrontmatter(readFileSync(path, 'utf8'))

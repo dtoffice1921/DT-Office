@@ -1,5 +1,5 @@
 {
-  "name": "@genoffice/docx-engine",
+  "name": "@dtoffice/docx-engine",
   "version": "0.1.0",
   "license": "Apache-2.0",
   "private": true,
@@ -19,13 +19,13 @@
     "fixtures": "tsx scripts/generate-fixtures.ts"
   },
   "dependencies": {
-    "@genoffice/pptx-engine": "*",
-    "@genoffice/zip-gate": "*",
+    "@dtoffice/pptx-engine": "*",
+    "@dtoffice/zip-gate": "*",
     "fast-xml-parser": "^5.3.4",
     "jszip": "^3.10.1",
     "cfb": "^1.2.2",
     "utif2": "^4.1.0",
-    "@genoffice/agent-core": "*"
+    "@dtoffice/agent-core": "*"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",

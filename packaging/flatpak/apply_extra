@@ -64,9 +64,12 @@ def main():
         tar.extractall(OUT, filter="data")
     os.remove(tar_path)
     os.remove(DEB)
-    binary = os.path.join(OUT, "opt/GenOffice/genoffice")
-    if not os.path.isfile(binary):
-        die(f"deb payload lacks {binary}")
+    for product in ("DTOffice", "DT Office", "GenOffice"):
+        binary = os.path.join(OUT, "opt", product, "genoffice")
+        if os.path.isfile(binary):
+            break
+    else:
+        die("deb payload lacks the app executable")
     os.chmod(binary, os.stat(binary).st_mode | stat.S_IXUSR)
     print("apply_extra: GenOffice unpacked to", OUT)
 

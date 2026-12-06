@@ -181,7 +181,8 @@ export function preserveTempOrCacheFile(filePath: string, userDataDir?: string):
   const fileName = basename(decoded).normalize('NFC')
   const isAppleNotes = decoded.includes('group.com.apple.notes') || decoded.includes('/Notes/')
   if (
-    process.env.GENOFFICE_SKIP_EXTERNAL_CACHE === '1' &&
+    (process.env.DTOFFICE_SKIP_EXTERNAL_CACHE ?? process.env.GENOFFICE_SKIP_EXTERNAL_CACHE) ===
+      '1' &&
     !isAppleNotes &&
     isReadableFile(decoded)
   ) {

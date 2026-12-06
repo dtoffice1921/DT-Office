@@ -102,10 +102,10 @@ async function main(): Promise<void> {
       env: {
         ...hostEnv,
         HOME: home,
-        GENOFFICE_USER_DATA: userData,
-        GENOFFICE_AUTH_DIR: join(home, '.genoffice'),
-        GENOFFICE_NO_SPARE_VIEW: '1',
-        GENOFFICE_LANG: lang,
+        DTOFFICE_USER_DATA: userData,
+        DTOFFICE_AUTH_DIR: join(home, '.genoffice'),
+        DTOFFICE_NO_SPARE_VIEW: '1',
+        DTOFFICE_LANG: lang,
       },
     })
 

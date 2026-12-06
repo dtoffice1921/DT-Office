@@ -11,7 +11,7 @@ import type {
   AiStreamChunk,
   AiStreamRequest,
   CodexModelCatalog,
-} from '@genoffice/ai-provider'
+} from '@dtoffice/ai-provider'
 import type { UpdateChannel, UpdateCheckResult, UpdateUiState } from './update-api'
 import type {
   AttachmentInfo,
@@ -21,8 +21,8 @@ import type {
   KbFileInfo,
   KbReadPage,
   KbSearchHit,
-} from '@genoffice/agent-core'
-import type { AiPanelPrefs } from '@genoffice/ui/ai-panel-prefs'
+} from '@dtoffice/agent-core'
+import type { AiPanelPrefs } from '@dtoffice/ui/ai-panel-prefs'
 
 export interface AttachmentAddResult {
   accepted: AttachmentInfo[]
@@ -46,7 +46,7 @@ export interface AttachmentImageResult {
   error?: string
 }
 
-/** UI language; kept self-contained here (mirrors Lang in @genoffice/i18n) */
+/** UI language; kept self-contained here (mirrors Lang in @dtoffice/i18n) */
 
 export type UiLanguage =
   | 'zh'
@@ -83,7 +83,7 @@ export type UiTheme = 'light' | 'dark' | 'system'
 export type DocTheme = 'follow' | 'light' | 'dark'
 
 /** shell-wide AutoSave default for every editor; updatedAt is 0 until first set */
-/** mirrors AUTHOR_NAME_MAX in @genoffice/electron-utils (the renderer cannot import it) */
+/** mirrors AUTHOR_NAME_MAX in @dtoffice/electron-utils (the renderer cannot import it) */
 export const AUTHOR_NAME_MAX = 120
 
 export interface AuthorNameSetting {
@@ -106,7 +106,7 @@ export interface AutoSaveDefault {
 export {
   CSV_IMPORT_DEFAULT_LIMIT_MB,
   CSV_IMPORT_LIMIT_CHOICES_MB,
-} from '@genoffice/xlsx-gateway/gateway/csv-limits'
+} from '@dtoffice/xlsx-gateway/gateway/csv-limits'
 
 /** local MCP server state (persisted in userData/app-settings.json) */
 export interface McpStatus {
@@ -295,7 +295,7 @@ export interface HomeApi {
   // ---- knowledge-base ask panel: the reader's starred corpus, askable ----
   /** the starred corpus as the AI's knowledge base */
   kbList(): Promise<KbFileInfo[]>
-  /** the skills the user installed into GenOffice */
+  /** the skills the user installed into DTOffice */
   skillsList(): Promise<UserSkillEntry[]>
   /** one installed skill's body, by name */
   skillText(name: string): Promise<string>
@@ -313,7 +313,7 @@ export interface HomeApi {
   }): Promise<{ path: string }>
   /** the work and output directories the Ask AI CLI tools use for one conversation */
   kbCliContext(sessionId: string): Promise<CliContext>
-  /** run the bundled genoffice CLI for one conversation (confined; see main/home-cli.ts);
+  /** run the bundled dtoffice CLI for one conversation (confined; see main/home-cli.ts);
    *  `sources` are the attached files whose folders the CLI may read */
   kbRunCli(
     sessionId: string,
@@ -483,7 +483,7 @@ export interface HomeApi {
   getAiPanelPrefs(): Promise<AiPanelPrefs>
   /** merge + persist; broadcasts 'app:ai-panel-prefs-changed' to all web contents */
   setAiPanelPrefs(patch: Partial<AiPanelPrefs>): Promise<AiPanelPrefs>
-  /** effective default save folder for new/untitled files (configured in userData/app-settings.json, falls back to <Documents>/GenOffice) */
+  /** effective default save folder for new/untitled files (configured in userData/app-settings.json, falls back to <Documents>/DTOffice) */
   getDefaultSaveDir(): Promise<string>
   /** directory picker to change the default save folder; resolves to the new folder, or null when canceled or the pick was unusable */
   pickDefaultSaveDir(): Promise<string | null>

@@ -2,7 +2,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Editor } from '@tiptap/core'
-import type { SectionSettings, TabStop } from '@genoffice/docx-engine'
+import type { SectionSettings, TabStop } from '@dtoffice/docx-engine'
 import { Ruler } from '../src/renderer/components/Ruler'
 import { docStyleCss } from '../src/renderer/doc-style-css'
 import { setModuleLang } from '../src/renderer/i18n/locale'
@@ -160,7 +160,9 @@ describe('Ruler zoom handling', () => {
 
     const onMarginsChange = vi.fn()
     const m = mountRuler([], {}, vi.fn(), vi.fn(), onMarginsChange)
-    const leftHandle = m.container.querySelector('.ruler-margin-handle[data-side="left"]') as HTMLElement
+    const leftHandle = m.container.querySelector(
+      '.ruler-margin-handle[data-side="left"]',
+    ) as HTMLElement
     expect(leftHandle).not.toBeNull()
 
     act(() => {
@@ -217,7 +219,9 @@ describe('Paragraph indent resolution via domAtPos fallback', () => {
       vi.fn(),
     )
 
-    const firstLineMarker = m.container.querySelector('[aria-label="First Line Indent"]') as HTMLElement
+    const firstLineMarker = m.container.querySelector(
+      '[aria-label="First Line Indent"]',
+    ) as HTMLElement
     const leftMarker = m.container.querySelector('[aria-label="Left Indent"]') as HTMLElement
 
     // body.left = 1440, left = 48px * 15 = 720 twips, firstLine = 24px * 15 = 360 twips

@@ -1,7 +1,7 @@
 // Copies the runtime dependencies the bundle leaves external (jsdom and its
 // tree) into dist/node_modules, mirroring their layout under the checkout's
 // node_modules so nested versions keep resolving. The packaged app ships the
-// result beside genoffice.cjs (Resources/cli/node_modules); src/dom.ts resolves
+// result beside dtoffice.cjs (Resources/cli/node_modules); src/dom.ts resolves
 // jsdom from there.
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
@@ -63,7 +63,7 @@ export function collectRuntimeDeps(here = dirname(fileURLToPath(import.meta.url)
   const seen = new Set()
   function walk(name, from) {
     const dir = resolvePkg(name, from)
-    if (!dir) throw new Error(`genoffice deps: cannot resolve ${name} from ${from}`)
+    if (!dir) throw new Error(`dtoffice deps: cannot resolve ${name} from ${from}`)
     if (seen.has(dir)) return
     seen.add(dir)
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
@@ -79,7 +79,7 @@ export function collectRuntimeDeps(here = dirname(fileURLToPath(import.meta.url)
   for (const dir of seen) {
     const rel = relative(rootModules, dir)
     if (rel.startsWith('..'))
-      throw new Error(`genoffice deps: ${dir} is outside the root node_modules`)
+      throw new Error(`dtoffice deps: ${dir} is outside the root node_modules`)
     cpSync(dir, join(out, rel), {
       recursive: true,
       dereference: true,
@@ -91,7 +91,7 @@ export function collectRuntimeDeps(here = dirname(fileURLToPath(import.meta.url)
       },
     })
   }
-  console.log(`genoffice deps: ${seen.size} packages → ${relative(here, out)}`)
+  console.log(`dtoffice deps: ${seen.size} packages → ${relative(here, out)}`)
   return { count: seen.size, outDir: out }
 }
 

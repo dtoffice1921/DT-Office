@@ -96,9 +96,7 @@ export function parsePpdDuplexConstraints(ppdText: string): DuplexConstraints {
       continue
     }
     // Canon CAPT PPD conflict syntax: *%CNUIConflict: *PageSize(A5):*CNDuplex(True)
-    const cnMatch = /^\*%CNUIConflict:\s*\*([^(:\s]+)\(([^)]+)\):\*([^(:\s]+)\(([^)]+)\)/.exec(
-      line,
-    )
+    const cnMatch = /^\*%CNUIConflict:\s*\*([^(:\s]+)\(([^)]+)\):\*([^(:\s]+)\(([^)]+)\)/.exec(line)
     if (cnMatch?.[1] && cnMatch[2] && cnMatch[3] && cnMatch[4]) {
       recordConstraint(cnMatch[1], cnMatch[2], cnMatch[3], cnMatch[4])
     }
@@ -267,7 +265,7 @@ export async function queryPrinterCapabilities(
     const script =
       'Add-Type -AssemblyName System.Drawing; ' +
       '$ps = [System.Drawing.Printing.PrinterSettings]::new(); ' +
-      '$ps.PrinterName = $env:GENOFFICE_PRINTER_NAME; ' +
+      '$ps.PrinterName = $env:DTOFFICE_PRINTER_NAME; ' +
       '$sizes = @($ps.PaperSizes | ForEach-Object { $_.PaperName }); ' +
       '@{ valid = $ps.IsValid; canDuplex = $ps.CanDuplex; paperSizes = $sizes } | ConvertTo-Json -Compress'
     const res = await execText(
@@ -277,7 +275,7 @@ export async function queryPrinterCapabilities(
       {
         timeout: 3_500,
         windowsHide: true,
-        env: { ...process.env, GENOFFICE_PRINTER_NAME: queue },
+        env: { ...process.env, DTOFFICE_PRINTER_NAME: queue },
       },
     )
     const parsed = res.ok ? parseWindowsPrinterCapabilitiesJson(res.stdout) : null
@@ -313,7 +311,11 @@ export async function queryPrinterCapabilities(
     const ippRes = await execText(
       execFileFn,
       ipptoolCmd,
-      ['-tv', `ipp://localhost/printers/${encodeURIComponent(queue)}`, 'get-printer-attributes.test'],
+      [
+        '-tv',
+        `ipp://localhost/printers/${encodeURIComponent(queue)}`,
+        'get-printer-attributes.test',
+      ],
       { timeout: 3_000, env },
     )
     if (ippRes.ok) ippSides = parseIppSidesSupported(ippRes.stdout)

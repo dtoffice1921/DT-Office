@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from 'react'
 
-import { isMetafileMime, metafileToDataUrl } from '@genoffice/docx-engine/metafile'
+import { isMetafileMime, metafileToDataUrl } from '@dtoffice/docx-engine/metafile'
 
 function base64ToBytes(base64: string): Uint8Array {
   const binary = atob(base64)
@@ -70,7 +70,10 @@ export function clearWorkbookMediaCache(sessionId?: string): void {
   }
 }
 
-export function loadWorkbookMediaCached(sessionId: string, visualId: string): Promise<string | null> {
+export function loadWorkbookMediaCached(
+  sessionId: string,
+  visualId: string,
+): Promise<string | null> {
   const key = `${sessionId}:${visualId}`
   const existing = mediaUrlCache.get(key)
   if (existing) {

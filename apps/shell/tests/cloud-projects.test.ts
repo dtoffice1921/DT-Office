@@ -81,7 +81,7 @@ describe('cloud projects store account binding', () => {
   })
 })
 
-describe('cloud projects sync (disabled locally in DT Office)', () => {
+describe('cloud projects sync (disabled locally in DTOffice)', () => {
   it('returns an unavailable empty snapshot without writing a store', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'cloud-sync-'))
     const storePath = join(dir, 'cloud-projects.json')

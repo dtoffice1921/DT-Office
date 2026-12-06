@@ -2,12 +2,12 @@
   <a href="https://genoffice.ai/">
     <picture>
       <source srcset="../assets/readme/hero-dark.webp" media="(prefers-color-scheme: dark)">
-      <img src="../assets/readme/hero.webp" alt="GenOffice — la suite Office AI open source: Docs, Sheets, Slides, PDF, Markdown e HTML con un pannello AI integrato" width="100%">
+      <img src="../assets/readme/hero.webp" alt="DTOffice — la suite Office AI open source: Docs, Sheets, Slides, PDF, Markdown e HTML con un pannello AI integrato" width="100%">
     </picture>
   </a>
 </p>
 
-<h1 align="center">GenOffice</h1>
+<h1 align="center">DTOffice</h1>
 
 <p align="center"><b>La prima suite office AI open source e completa al mondo.</b><br>
 File Word, Excel, PowerPoint e PDF, modificati da te e dalla tua AI, salvati negli stessi formati reali.</p>
@@ -31,7 +31,7 @@ File Word, Excel, PowerPoint e PDF, modificati da te e dalla tua AI, salvati neg
   <a href="../../PRIVACY.md"><b>Privacy</b></a>
 </p>
 
-GenOffice è un'alternativa gratuita e open source a Microsoft Office per
+DTOffice è un'alternativa gratuita e open source a Microsoft Office per
 macOS, Windows e Linux. Apre e salva file nativi `.docx`, `.xlsx` e `.pptx`,
 permette di modificare PDF, Markdown e HTML, e affianca un agente AI a ogni
 documento — non una chat incollata a fianco, ma un editor che legge il file,
@@ -61,7 +61,7 @@ OOXML, mai ODF.
   GLM, Qwen, Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty o qualsiasi endpoint
   compatibile con OpenAI, inclusi i server locali.
 - **Scriptabile e pronto per gli agenti.** L'app include una riga di comando
-  `genoffice` e uno skill per Claude Code, Codex, Cursor, Gemini CLI, GitHub
+  `dtoffice` e uno skill per Claude Code, Codex, Cursor, Gemini CLI, GitHub
   Copilot, OpenCode e Windsurf, così un agente di coding può creare,
   convertire, leggere e modificare file Office reali sul tuo computer senza
   aprire una finestra.
@@ -81,8 +81,8 @@ prompt che puoi leggere nel pannello.
 
 <table>
 <tr>
-<td width="50%"><img src="../assets/readme/docs-report.webp" alt="GenOffice Docs visualizza una pagina di relazione annuale a due colonne con un'immagine di copertina a piena larghezza, una tabella KPI con sfondo colorato, intestazione e piè di pagina, a zoom 80% con il pannello AI ridotto a icona"></td>
-<td width="50%"><img src="../assets/readme/docs-ai.webp" alt="GenOffice Docs: una panoramica aziendale con un'immagine banner; l'AI ha reso più conciso il paragrafo Overview e inserito una nuova sezione a elenco puntato, e il pannello offre un ripristino a un clic"></td>
+<td width="50%"><img src="../assets/readme/docs-report.webp" alt="DTOffice Docs visualizza una pagina di relazione annuale a due colonne con un'immagine di copertina a piena larghezza, una tabella KPI con sfondo colorato, intestazione e piè di pagina, a zoom 80% con il pannello AI ridotto a icona"></td>
+<td width="50%"><img src="../assets/readme/docs-ai.webp" alt="DTOffice Docs: una panoramica aziendale con un'immagine banner; l'AI ha reso più conciso il paragrafo Overview e inserito una nuova sezione a elenco puntato, e il pannello offre un ripristino a un clic"></td>
 </tr>
 <tr>
 <td><b>Apre il file esattamente come lo impagina Word</b> — sezioni a due colonne, immagini a piena pagina, tabelle con sfondo colorato, intestazioni e piè di pagina, impaginazione sulle stesse metriche di riga di Word. Stili, commenti, revisioni tracciate, equazioni, input a penna e content controls vengono preservati senza alterazioni. Una scheda <b>Mailings</b> trasforma il documento in un modello di stampa unione: scegli un elenco di destinatari <code>.xlsx</code> o <code>.csv</code>, inserisci veri <code>MERGEFIELD</code>, mostra l'anteprima record per record e unisci tutto in un unico documento o in un <code>.docx</code> per record.</td>
@@ -94,8 +94,8 @@ prompt che puoi leggere nel pannello.
 
 <table>
 <tr>
-<td width="50%"><img src="../assets/readme/sheets-ai.webp" alt="GenOffice Sheets: l'AI ha aggiunto un foglio Summary con i ricavi per area e categoria usando formule SUMIF, più un grafico a colonne, e segnala 43 modifiche applicate con un pulsante Annulla"></td>
-<td width="50%"><img src="../assets/readme/sheets-qa.webp" alt="GenOffice Sheets: alla domanda su quale area ha guidato i ricavi del Q2, l'AI risponde Europa con la suddivisione per categoria e cita come link le celle utilizzate, accanto al foglio Orders"></td>
+<td width="50%"><img src="../assets/readme/sheets-ai.webp" alt="DTOffice Sheets: l'AI ha aggiunto un foglio Summary con i ricavi per area e categoria usando formule SUMIF, più un grafico a colonne, e segnala 43 modifiche applicate con un pulsante Annulla"></td>
+<td width="50%"><img src="../assets/readme/sheets-qa.webp" alt="DTOffice Sheets: alla domanda su quale area ha guidato i ricavi del Q2, l'AI risponde Europa con la suddivisione per categoria e cita come link le celle utilizzate, accanto al foglio Orders"></td>
 </tr>
 <tr>
 <td><b>Costruiscilo</b> — da una singola frase l'agente aggiunge un foglio Summary con vere <code>SUMIF</code> per area e categoria, inserisce un grafico a colonne e applica le 43 modifiche come un unico batch annullabile.</td>
@@ -105,15 +105,15 @@ prompt che puoi leggere nel pannello.
 
 ### 3 · Slides — da un prompt a una presentazione `.pptx`
 
-<img src="../assets/readme/slides-generate.webp" alt="Time-lapse di GenOffice Slides che genera il deck per investitori Aurora Home: l'IA pianifica la narrazione nel pannello, le diapositive appaiono sulla tela una dopo l'altra e il deck finito si conclude con la richiesta finale" width="100%">
+<img src="../assets/readme/slides-generate.webp" alt="Time-lapse di DTOffice Slides che genera il deck per investitori Aurora Home: l'IA pianifica la narrazione nel pannello, le diapositive appaiono sulla tela una dopo l'altra e il deck finito si conclude con la richiesta finale" width="100%">
 
 <table>
 <tr>
-<td width="50%"><img src="../assets/readme/slides-cover.webp" alt="GenOffice Slides: la slide di copertina di una presentazione per investitori Aurora Home generata dall'AI sulla canvas, con il prompt originale di una riga e il riepilogo dell'AI su cosa ha creato, nel pannello"></td>
-<td width="50%"><img src="../assets/readme/slides-ai.webp" alt="GenOffice Slides: la slide di chiusura progettata della stessa presentazione di 11 slide, con la striscia di miniature a sinistra e il pannello AI che riassume la storyline"></td>
+<td width="50%"><img src="../assets/readme/slides-cover.webp" alt="DTOffice Slides: la slide di copertina di una presentazione per investitori Aurora Home generata dall'AI sulla canvas, con il prompt originale di una riga e il riepilogo dell'AI su cosa ha creato, nel pannello"></td>
+<td width="50%"><img src="../assets/readme/slides-ai.webp" alt="DTOffice Slides: la slide di chiusura progettata della stessa presentazione di 11 slide, con la striscia di miniature a sinistra e il pannello AI che riassume la storyline"></td>
 </tr>
 <tr>
-<td><b>Una riga in ingresso</b> — "Crea una presentazione per investitori di 10 slide per Aurora Home…". GenOffice pianifica la storyline, ricerca i numeri e disegna ogni slide sulla canvas come una vera <code>.pptx</code>.</td>
+<td><b>Una riga in ingresso</b> — "Crea una presentazione per investitori di 10 slide per Aurora Home…". DTOffice pianifica la storyline, ricerca i numeri e disegna ogni slide sulla canvas come una vera <code>.pptx</code>.</td>
 <td><b>Una presentazione finita in uscita</b> — undici slide progettate con tipografia e immagini coerenti e una call to action di chiusura; continua a modificare con master, layout, guide intelligenti e ritaglio non distruttivo, oppure chiedi al pannello di cambiare stile, riscrivere e riordinare. Inserisci un <code>.glb</code> ed è un vero modello 3D: si fa girare trascinandolo nell'editor, viene salvato nel modo in cui PowerPoint salva i 3D e resta 3D in PowerPoint.</td>
 </tr>
 </table>
@@ -126,8 +126,8 @@ salvati nel `.pptx`, e PowerPoint li riproduce allo stesso modo.
 
 <table>
 <tr>
-<td width="50%"><img src="../assets/readme/pdf-edit.webp" alt="GenOffice PDF: la modalità Modifica testo delimita ogni blocco di testo della pagina per la modifica sul posto, mentre il pannello AI risponde a una domanda sul report con citazioni di pagina"></td>
-<td width="50%"><img src="../assets/readme/pdf-convert.webp" alt="GenOffice Docs mostra un documento Word convertito in locale dal PDF Helios quarterly review, aperto in una seconda scheda accanto al PDF originale"></td>
+<td width="50%"><img src="../assets/readme/pdf-edit.webp" alt="DTOffice PDF: la modalità Modifica testo delimita ogni blocco di testo della pagina per la modifica sul posto, mentre il pannello AI risponde a una domanda sul report con citazioni di pagina"></td>
+<td width="50%"><img src="../assets/readme/pdf-convert.webp" alt="DTOffice Docs mostra un documento Word convertito in locale dal PDF Helios quarterly review, aperto in una seconda scheda accanto al PDF originale"></td>
 </tr>
 <tr>
 <td><b>Modifica direttamente nella pagina</b> — la modalità Modifica testo delimita ogni blocco di testo per riscriverlo sul posto; il content stream viene riscritto tramite PDFium con i font originali, non con un'annotazione che copre il testo. Chiedi all'AI informazioni su un report lungo e ottieni risposte con citazioni di pagina.</td>
@@ -141,11 +141,11 @@ Descrivi a cosa serve la pagina e a chi è destinata. L'AI propone prima un
 **design brief** — hook, palette, tipografia e direzioni di stile — poi
 costruisce un unico file `.html` autosufficiente basato su quei token.
 
-<img src="../assets/readme/html-restyle-motion.webp" alt="Time-lapse di GenOffice HTML che ristilizza la landing page Lumen: una richiesta di Restyle nel pannello trasforma la pagina scura Midnight Studio nella calda versione Solar Daybreak, mantenendo invariate tutte le sezioni e tutti i testi" width="100%">
+<img src="../assets/readme/html-restyle-motion.webp" alt="Time-lapse di DTOffice HTML che ristilizza la landing page Lumen: una richiesta di Restyle nel pannello trasforma la pagina scura Midnight Studio nella calda versione Solar Daybreak, mantenendo invariate tutte le sezioni e tutti i testi" width="100%">
 
 <table>
 <tr>
-<td width="50%"><img src="../assets/readme/html-ai.webp" alt="GenOffice HTML: una landing page generata per una lampada da scrivania solare nella direzione scura Midnight Studio, mostrata nella live preview con il pannello AI che riassume la pagina appena creata"></td>
+<td width="50%"><img src="../assets/readme/html-ai.webp" alt="DTOffice HTML: una landing page generata per una lampada da scrivania solare nella direzione scura Midnight Studio, mostrata nella live preview con il pannello AI che riassume la pagina appena creata"></td>
 <td width="50%"><img src="../assets/readme/html-restyle.webp" alt="La stessa landing page Lumen ristilizzata dall'AI nella calda direzione Solar Daybreak: sfondo carta, titoli serif e un accento arancione, con tutte le sezioni e tutti i testi mantenuti"></td>
 </tr>
 <tr>
@@ -155,8 +155,8 @@ costruisce un unico file `.html` autosufficiente basato su quei token.
 </table>
 <table>
 <tr>
-<td width="50%"><img src="../assets/readme/html-dashboard.webp" alt="GenOffice HTML: un'interfaccia dashboard personale generata per un designer freelance in stile lino caldo, con una barra laterale sinistra, un saluto in serif e quattro card di metriche"></td>
-<td width="50%"><img src="../assets/readme/html-report.webp" alt="GenOffice HTML: un report dati generato sul mercato dei veicoli elettrici in stile broadsheet, con una testata serif, una cifra principale di 17,3 milioni e una riga di statistiche"></td>
+<td width="50%"><img src="../assets/readme/html-dashboard.webp" alt="DTOffice HTML: un'interfaccia dashboard personale generata per un designer freelance in stile lino caldo, con una barra laterale sinistra, un saluto in serif e quattro card di metriche"></td>
+<td width="50%"><img src="../assets/readme/html-report.webp" alt="DTOffice HTML: un report dati generato sul mercato dei veicoli elettrici in stile broadsheet, con una testata serif, una cifra principale di 17,3 milioni e una riga di statistiche"></td>
 </tr>
 <tr>
 <td><b>Mockup UI</b> — lo starter "personal dashboard" trasforma una persona in un layout funzionante: barra laterale, saluto, sparkline delle ore fatturabili, card di fatture e utilizzo, tutto HTML reale che puoi consegnare a un developer.</td>
@@ -168,8 +168,8 @@ costruisce un unico file `.html` autosufficiente basato su quei token.
 
 <table>
 <tr>
-<td width="50%"><img src="../assets/readme/markdown-ai.webp" alt="GenOffice Markdown: un paragrafo selezionato mostra un popover Ask AI con un'istruzione digitata e chip di suggerimento come Migliora, Rendi più conciso, Espandi e Correggi la grammatica, più i pulsanti Invia ora e Aggiungi alla coda"></td>
-<td width="50%"><img src="../assets/readme/markdown-render.webp" alt="GenOffice Markdown visualizza un documento di note di lancio con una tabella, un diagramma di flusso Mermaid e un elenco di attività, con i prompt di partenza del pannello AI a sinistra"></td>
+<td width="50%"><img src="../assets/readme/markdown-ai.webp" alt="DTOffice Markdown: un paragrafo selezionato mostra un popover Ask AI con un'istruzione digitata e chip di suggerimento come Migliora, Rendi più conciso, Espandi e Correggi la grammatica, più i pulsanti Invia ora e Aggiungi alla coda"></td>
+<td width="50%"><img src="../assets/readme/markdown-render.webp" alt="DTOffice Markdown visualizza un documento di note di lancio con una tabella, un diagramma di flusso Mermaid e un elenco di attività, con i prompt di partenza del pannello AI a sinistra"></td>
 </tr>
 <tr>
 <td><b>Ask AI su una selezione</b> — seleziona qualsiasi passaggio e appare un chip <b>Ask AI</b>: digita un'istruzione o scegli un suggerimento, invia subito, oppure accoda diverse modifiche ancorate ed eseguile in un'unica passata. Lo stesso punto di accesso esiste in ogni app.</td>
@@ -183,41 +183,41 @@ della nota, e `![[…]]` incorpora una nota o un'immagine inline. Un pannello
 **Backlinks** elenca ogni nota che rimanda a quella aperta, e la vista
 **Graph** mappa i collegamenti dell'intero vault.
 
-### 7 · CLI — il tuo agente di coding guida GenOffice, sul tuo computer
+### 7 · CLI — il tuo agente di coding guida DTOffice, sul tuo computer
 
-GenOffice include una riga di comando `genoffice` e uno skill per agenti.
+DTOffice include una riga di comando `dtoffice` e uno skill per agenti.
 Installa lo skill e Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot,
 OpenCode o Windsurf potranno creare, convertire, leggere e modificare file
 Office reali con gli stessi motori delle app, senza aprire una finestra.
 
-<img src="../assets/readme/cli-deck-in-app.webp" alt="GenOffice Slides mostra una presentazione di otto slide sul Sistema Solare creata da un agente di coding tramite la riga di comando genoffice: la slide di copertina sulla canvas, otto miniature a sinistra e il pannello AI aperto" width="100%">
+<img src="../assets/readme/cli-deck-in-app.webp" alt="DTOffice Slides mostra una presentazione di otto slide sul Sistema Solare creata da un agente di coding tramite la riga di comando dtoffice: la slide di copertina sulla canvas, otto miniature a sinistra e il pannello AI aperto" width="100%">
 
 <table>
 <tr>
 <td width="50%"><img src="../assets/readme/cli-slides-grid.webp" alt="Le otto slide renderizzate della presentazione sul Sistema Solare una accanto all'altra: copertina, cronologia dell'esplorazione, quattro numeri chiave, grafico a barre dei diametri dei pianeti, mondi rocciosi contro giganti, il numero in evidenza del 99,8% del Sole, la griglia dei quattro giganti e le conclusioni"></td>
-<td width="50%"><img src="../assets/readme/cli-integrations.webp" alt="Impostazioni di GenOffice, pagina Integrazioni: lo skill genoffice installato in Claude Code, con pulsanti Installa accanto a Codex e Cursor"></td>
+<td width="50%"><img src="../assets/readme/cli-integrations.webp" alt="Impostazioni di DTOffice, pagina Integrazioni: lo skill dtoffice installato in Claude Code, con pulsanti Installa accanto a Codex e Cursor"></td>
 </tr>
 <tr>
-<td><b>Un solo prompt al tuo agente</b> — "Crea una presentazione di otto slide sul Sistema Solare." L'agente legge lo skill, scrive un foglio di stile, una scaletta e una specifica di pagina per ogni slide, genera le due foto con <code>genoffice image</code> e lascia che <code>genoffice slides check</code> respinga tutto ciò che sborda o si sovrappone prima che <code>genoffice create</code> assembli il <code>.pptx</code> e <code>slides render</code> restituisca un PNG per slide da controllare.</td>
-<td><b>Installa una volta sola, da Impostazioni → Integrazioni</b> — GenOffice elenca gli agenti di coding che trova su questo computer e scrive lo skill in ognuno di quelli che scegli. Oppure scarica lo skill come zip, o esegui <code>npx skills add genspark-ai/genoffice</code>. I comandi e il flusso di lavoro completo sono in <a href="#command-line-and-agent-skill">Riga di comando e skill per agenti</a>.</td>
+<td><b>Un solo prompt al tuo agente</b> — "Crea una presentazione di otto slide sul Sistema Solare." L'agente legge lo skill, scrive un foglio di stile, una scaletta e una specifica di pagina per ogni slide, genera le due foto con <code>dtoffice image</code> e lascia che <code>dtoffice slides check</code> respinga tutto ciò che sborda o si sovrappone prima che <code>dtoffice create</code> assembli il <code>.pptx</code> e <code>slides render</code> restituisca un PNG per slide da controllare.</td>
+<td><b>Installa una volta sola, da Impostazioni → Integrazioni</b> — DTOffice elenca gli agenti di coding che trova su questo computer e scrive lo skill in ognuno di quelli che scegli. Oppure scarica lo skill come zip, o esegui <code>npx skills add dtoffice1921/DT-Office --skill dtoffice</code>. I comandi e il flusso di lavoro completo sono in <a href="#command-line-and-agent-skill">Riga di comando e skill per agenti</a>.</td>
 </tr>
 </table>
 
 ### 8 · MCP — gli stessi strumenti tramite il Model Context Protocol
 
-Ogni comando `genoffice` è anche uno strumento MCP. Claude Code, Claude
-Desktop, Cursor e qualsiasi altro client MCP possono avviare `genoffice mcp`
+Ogni comando `dtoffice` è anche uno strumento MCP. Claude Code, Claude
+Desktop, Cursor e qualsiasi altro client MCP possono avviare `dtoffice mcp`
 da soli, senza alcuno skill da installare né finestre aperte, e ottengono 29
 strumenti più i riferimenti delle operazioni come risorse. Un secondo
 server HTTP dentro l'app permette a un agente di costruire un documento
 Word in una scheda dell'editor visibile mentre osservi.
 
-<img src="../assets/readme/mcp-deck-motion.webp" alt="Time-lapse di Claude Code che costruisce una presentazione per investitori di otto slide sulle energie rinnovabili tramite il server MCP di genoffice: cerca figure e foto, verifica ogni immagine candidata con media, deck_start scrive il foglio di stile e la scaletta, deck_page aggiunge una pagina controllata alla volta, deck_build assembla il .pptx e slides_render restituisce un'immagine di ogni slide; la presentazione finita si apre poi in GenOffice Slides" width="100%">
+<img src="../assets/readme/mcp-deck-motion.webp" alt="Time-lapse di Claude Code che costruisce una presentazione per investitori di otto slide sulle energie rinnovabili tramite il server MCP di dtoffice: cerca figure e foto, verifica ogni immagine candidata con media, deck_start scrive il foglio di stile e la scaletta, deck_page aggiunge una pagina controllata alla volta, deck_build assembla il .pptx e slides_render restituisce un'immagine di ogni slide; la presentazione finita si apre poi in DTOffice Slides" width="100%">
 
 <table>
 <tr>
-<td width="50%"><img src="../assets/readme/mcp-deck-in-app.webp" alt="GenOffice Slides mostra la presentazione Renewable Energy 2026 di otto slide che Claude Code ha costruito tramite il server MCP di genoffice: la slide di copertina con una fotografia di un parco eolico sulla canvas e otto miniature a sinistra"></td>
-<td width="50%"><img src="../assets/readme/mcp-integrations.webp" alt="Impostazioni di GenOffice, pagina Integrazioni, parte MCP: il comando in una riga claude mcp add per Claude Code, il blocco JSON per Cursor, Claude Desktop e altri client MCP, e l'opzione del server HTTP locale sotto"></td>
+<td width="50%"><img src="../assets/readme/mcp-deck-in-app.webp" alt="DTOffice Slides mostra la presentazione Renewable Energy 2026 di otto slide che Claude Code ha costruito tramite il server MCP di dtoffice: la slide di copertina con una fotografia di un parco eolico sulla canvas e otto miniature a sinistra"></td>
+<td width="50%"><img src="../assets/readme/mcp-integrations.webp" alt="Impostazioni di DTOffice, pagina Integrazioni, parte MCP: il comando in una riga claude mcp add per Claude Code, il blocco JSON per Cursor, Claude Desktop e altri client MCP, e l'opzione del server HTTP locale sotto"></td>
 </tr>
 <tr>
 <td><b>Un prompt, 38 chiamate a strumenti, nessun terminale</b> — "Crea una presentazione per investitori di otto slide sulle energie rinnovabili nel 2026, con una foto reale in copertina e ovunque una foto sia utile." L'agente recupera le figure e le foto con <code>search</code>, chiede a <code>media</code> se ogni immagine candidata è una fotografia reale, chiama <code>deck_start</code> con un foglio di stile e una scaletta, poi <code>deck_page</code> una volta per slide; ogni pagina viene controllata rispetto alla scaletta e alla palette prima di essere conservata, <code>deck_build</code> assembla il <code>.pptx</code>, <code>slides_audit</code> cerca sbordamenti, <code>slides_render</code> restituisce un PNG per slide come contenuto immagine che il modello può guardare, e <code>deck_replace</code> corregge le tre pagine che non gli erano piaciute.</td>
@@ -225,7 +225,7 @@ Word in una scheda dell'editor visibile mentre osservi.
 </tr>
 </table>
 
-## Perché GenOffice
+## Perché DTOffice
 
 - **Open source**, Apache-2.0, sviluppato in modo aperto su GitHub.
 - **Tuo da eseguire.** App native per macOS, Windows e Linux; i file restano
@@ -246,7 +246,7 @@ Word in una scheda dell'editor visibile mentre osservi.
 - **Anche Markdown e HTML**, con lo stesso pannello AI e l'esportazione locale
   in Word.
 - **Skills.** Skill pronti all’uso o il tuo `SKILL.md`, allegati dal menu **+** di qualsiasi pannello IA.
-- **Scriptabile.** Una riga di comando `genoffice`, uno skill per agenti e
+- **Scriptabile.** Una riga di comando `dtoffice`, uno skill per agenti e
   un server MCP mettono ogni motore al servizio di Claude Code, Claude
   Desktop, Codex, Cursor e altri agenti, sempre in locale.
 - **Gratuito**, per singoli utenti e team.
@@ -277,7 +277,7 @@ sempre i colori originali del documento.
 ## Skills
 
 Uno skill è un `SKILL.md` che spiega all’IA come svolgere bene un compito: un report settimanale, un NDA, un piano di lezione.
-GenOffice ne include una raccolta e accetta i tuoi, nello stesso formato usato dagli agenti di codifica.
+DTOffice ne include una raccolta e accetta i tuoi, nello stesso formato usato dagli agenti di codifica.
 
 - **Impostazioni → Skills.** **Installa** uno skill consigliato oppure **Importa** una cartella, uno zip o un singolo `SKILL.md`. All’importazione non viene eseguito nulla. La scheda **Tutto** elenca l’intero catalogo consigliato in un unico posto, con descrizioni nella lingua dell’app.
 - **In chat.** Apri il menu **+** accanto alla casella di testo di un pannello IA, scegli **Skills**, spuntane uno e invia. Lo skill accompagna solo quel messaggio.
@@ -288,10 +288,10 @@ GenOffice ne include una raccolta e accetta i tuoi, nello stesso formato usato d
 
 ## Riga di comando e skill per agenti
 
-Tutto ciò che le app possono fare a un file, la riga di comando `genoffice`
+Tutto ciò che le app possono fare a un file, la riga di comando `dtoffice`
 può farlo da un terminale: ispezionare, convertire, creare, leggere e
 modificare Word, Excel, PowerPoint, PDF, Markdown e HTML con gli stessi
-motori, senza interfaccia grafica. Si installa insieme a GenOffice, non ha
+motori, senza interfaccia grafica. Si installa insieme a DTOffice, non ha
 bisogno di un runtime proprio e non invia mai un documento da nessuna parte.
 Abbinata allo **skill per agenti** incluso, trasforma un agente di coding in
 un operaio dei documenti che produce file Office reali invece di
@@ -304,33 +304,33 @@ qualsiasi client MCP.
 
 ### Installare lo skill
 
-| Come                                     | Cosa succede                                                                                                                                                                                        |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Impostazioni → Integrazioni** nell'app | Elenca gli agenti trovati su questo computer; un clic scrive lo skill in ognuno di quelli che scegli. Un pulsante **Aggiorna** compare quando una release di GenOffice porta uno skill più recente. |
-| **Scarica come zip** nella stessa pagina | Il formato che claude.ai, le app desktop di Claude e altri assistenti accettano come skill caricato.                                                                                                |
-| `npx skills add genspark-ai/genoffice`   | Installa da questo repository in qualsiasi agente compatibile con gli skill.                                                                                                                        |
+| Come                                                     | Cosa succede                                                                                                                                                                                       |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Impostazioni → Integrazioni** nell'app                 | Elenca gli agenti trovati su questo computer; un clic scrive lo skill in ognuno di quelli che scegli. Un pulsante **Aggiorna** compare quando una release di DTOffice porta uno skill più recente. |
+| **Scarica come zip** nella stessa pagina                 | Il formato che claude.ai, le app desktop di Claude e altri assistenti accettano come skill caricato.                                                                                               |
+| `npx skills add dtoffice1921/DT-Office --skill dtoffice` | Installa da questo repository in qualsiasi agente compatibile con gli skill.                                                                                                                       |
 
 Poi apri una nuova chat e chiedi un documento. Lo skill insegna all'agente
-quando ricorrere a `genoffice`, come leggere un file prima di modificarlo e
+quando ricorrere a `dtoffice`, come leggere un file prima di modificarlo e
 come controllare il proprio lavoro.
 
 ### Avvio rapido dal terminale
 
 ```bash
-genoffice --version
-genoffice info report.docx --json                  # headings and blocks; or sheets, slides, pages
-genoffice convert report.md --to pdf               # md/html/docx/xlsx/pptx → pdf, pdf → docx/xlsx/pptx/md/html, odt/ods/odp → docx/xlsx/pptx, doc/dot → docx, …
-genoffice create --type docx --from notes.md --out notes.docx
-genoffice create --type xlsx --from table.json --out sales.xlsx   # "=SUM(B2:B9)" cells stay live formulas
-genoffice docs read report.docx --range 0-9 --json # then `docs apply --ops edits.json` edits in place
-genoffice docs compare original.docx revised.docx --out redline.docx   # the differences as tracked Word revisions
-genoffice render report.docx --out shots/          # one PNG per page, to look at what you made
-genoffice open sales.xlsx                          # hand the result to the editor
+dtoffice --version
+dtoffice info report.docx --json                  # headings and blocks; or sheets, slides, pages
+dtoffice convert report.md --to pdf               # md/html/docx/xlsx/pptx → pdf, pdf → docx/xlsx/pptx/md/html, odt/ods/odp → docx/xlsx/pptx, doc/dot → docx, …
+dtoffice create --type docx --from notes.md --out notes.docx
+dtoffice create --type xlsx --from table.json --out sales.xlsx   # "=SUM(B2:B9)" cells stay live formulas
+dtoffice docs read report.docx --range 0-9 --json # then `docs apply --ops edits.json` edits in place
+dtoffice docs compare original.docx revised.docx --out redline.docx   # the differences as tracked Word revisions
+dtoffice render report.docx --out shots/          # one PNG per page, to look at what you made
+dtoffice open sales.xlsx                          # hand the result to the editor
 ```
 
 Ogni comando stampa un riepilogo di una riga, oppure un singolo oggetto JSON
 con `--json`. Le modifiche sono atomiche: un'operazione respinta lascia il
-file intatto e restituisce un errore guidato. `genoffice help` elenca i
+file intatto e restituisce un errore guidato. `dtoffice help` elenca i
 comandi attualmente disponibili; il riferimento completo è in
 [packages/cli/README.md](../../packages/cli/README.md).
 
@@ -342,21 +342,21 @@ di lavoro a fasi dello skill e la CLI ha controllato ogni fase prima di
 avviare la successiva:
 
 ```bash
-genoffice capabilities --json                        # which cloud tools GenOffice has configured
-genoffice guide slides design                        # the deck workflow and layout library
-genoffice image "the eight planets in a row …" --aspect 16:9 --out deck/assets/cover.jpg
-genoffice slides check deck/outline.json --json      # 8 pages, no findings
-genoffice slides check deck/pages/01.json --json     # builds one slide, audits overflow and overlap
+dtoffice capabilities --json                        # which cloud tools DTOffice has configured
+dtoffice guide slides design                        # the deck workflow and layout library
+dtoffice image "the eight planets in a row …" --aspect 16:9 --out deck/assets/cover.jpg
+dtoffice slides check deck/outline.json --json      # 8 pages, no findings
+dtoffice slides check deck/pages/01.json --json     # builds one slide, audits overflow and overlap
 …                                                    # one page file per slide, fixed until each check is clean
-genoffice create --type pptx --spec deck/pages --outline deck/outline.json --out deck/solar-system.pptx --json
-genoffice slides render deck/solar-system.pptx --out deck/shots --json
-genoffice slides audit deck/solar-system.pptx --json    # 8 slides, no layout issues
-genoffice slides replace deck/solar-system.pptx --slide 4 --spec deck/pages/05.json --json
-genoffice open deck/solar-system.pptx
+dtoffice create --type pptx --spec deck/pages --outline deck/outline.json --out deck/solar-system.pptx --json
+dtoffice slides render deck/solar-system.pptx --out deck/shots --json
+dtoffice slides audit deck/solar-system.pptx --json    # 8 slides, no layout issues
+dtoffice slides replace deck/solar-system.pptx --slide 4 --spec deck/pages/05.json --json
+dtoffice open deck/solar-system.pptx
 ```
 
-Nessuna chiamata a un modello avviene dentro `genoffice`: l'agente pensa, la
-CLI costruisce e controlla, e il risultato si apre in GenOffice o PowerPoint
+Nessuna chiamata a un modello avviene dentro `dtoffice`: l'agente pensa, la
+CLI costruisce e controlla, e il risultato si apre in DTOffice o PowerPoint
 come un normale `.pptx`.
 
 <a id="mcp-server"></a>
@@ -369,35 +369,35 @@ assistenti che non possono eseguire un terminale o a cui preferisci non
 darne uno. Ci sono due modi per collegarsi, entrambi mostrati con frammenti
 pronti da copiare in **Impostazioni → Integrazioni → MCP**:
 
-| Modo                                  | Cos'è                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **A · `genoffice mcp`** (consigliato) | Un server stdio che l'assistente avvia da sé; GenOffice non deve essere aperto. Uno strumento per comando (`info`, `convert`, `create_docx`, `create_xlsx`, `create_pptx`, `create_pdf`, `docs_read` / `docs_apply` / `docs_check`, `sheet_*`, `slides_*`, `render`, `guide`, `search`, `image`, `media`, `open`) più il flusso di presentazione a fasi `deck_start` → `deck_page` → `deck_build` → `deck_replace`. Operazioni, specifiche e Markdown vengono passati inline, quindi funziona anche un client senza file system. |
-| **B · Server HTTP locale**            | Gira dentro l'app GenOffice su `http://127.0.0.1:3093/mcp` (Streamable HTTP, con SSE legacy). I suoi strumenti guidano una scheda dell'editor Word visibile: `create_session`, `insert_content`, `replace_blocks`, `apply_ops`, `read_document`, `save_session`, e osservi il documento prendere forma. Disattivato di default; attivalo nello stesso pannello delle impostazioni.                                                                                                                                               |
+| Modo                                 | Cos'è                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A · `dtoffice mcp`** (consigliato) | Un server stdio che l'assistente avvia da sé; DTOffice non deve essere aperto. Uno strumento per comando (`info`, `convert`, `create_docx`, `create_xlsx`, `create_pptx`, `create_pdf`, `docs_read` / `docs_apply` / `docs_check`, `sheet_*`, `slides_*`, `render`, `guide`, `search`, `image`, `media`, `open`) più il flusso di presentazione a fasi `deck_start` → `deck_page` → `deck_build` → `deck_replace`. Operazioni, specifiche e Markdown vengono passati inline, quindi funziona anche un client senza file system. |
+| **B · Server HTTP locale**           | Gira dentro l'app DTOffice su `http://127.0.0.1:3093/mcp` (Streamable HTTP, con SSE legacy). I suoi strumenti guidano una scheda dell'editor Word visibile: `create_session`, `insert_content`, `replace_blocks`, `apply_ops`, `read_document`, `save_session`, e osservi il documento prendere forma. Disattivato di default; attivalo nello stesso pannello delle impostazioni.                                                                                                                                               |
 
 ```bash
 # Claude Code
-claude mcp add --transport stdio genoffice -- genoffice mcp
+claude mcp add --transport stdio dtoffice -- dtoffice mcp
 ```
 
 ```jsonc
 // Cursor, Claude Desktop o qualsiasi altro client MCP
-{ "mcpServers": { "genoffice": { "command": "genoffice", "args": ["mcp"] } } }
+{ "mcpServers": { "dtoffice": { "command": "dtoffice", "args": ["mcp"] } } }
 ```
 
-Qui `genoffice` è la CLI inclusa nell'app (su macOS
-`/Applications/GenOffice.app/Contents/Resources/cli/genoffice`; il pannello
+Qui `dtoffice` è la CLI inclusa nell'app (su macOS
+`/Applications/DTOffice.app/Contents/Resources/cli/dtoffice`; il pannello
 delle impostazioni mostra il percorso esatto della tua installazione). Il
 server porta con sé le proprie istruzioni di workflow ed espone i
-riferimenti delle operazioni come risorse `genoffice://guide/*`, quindi non
+riferimenti delle operazioni come risorse `dtoffice://guide/*`, quindi non
 serve alcuno skill; lo skill e il server MCP possono coesistere e
 l'assistente ne sceglie uno. Le funzionalità cloud (`search`, `image`,
-`media`) passano comunque dal provider configurato in GenOffice; tutto il
-resto gira in locale, e `GENOFFICE_ALLOWED_ROOTS` limita ogni strumento
+`media`) passano comunque dal provider configurato in DTOffice; tutto il
+resto gira in locale, e `DTOFFICE_ALLOWED_ROOTS` limita ogni strumento
 alle cartelle che indichi.
 
 La presentazione sulle energie rinnovabili della demo qui sopra è come
 appare, dal lato del protocollo, un solo prompt in Claude Code con
-collegato solo il server MCP di `genoffice`:
+collegato solo il server MCP di `dtoffice`:
 
 ```text
 capabilities · guide(slides, spec) · guide(slides, design)
@@ -418,7 +418,7 @@ Trentotto chiamate, circa tredici minuti, e l'assistente non ha mai
 toccato un terminale: le figure, le foto, le guide, i controlli e i render
 sono arrivati tutti come risultati di strumenti MCP. Solo `search` e
 `media` hanno lasciato la macchina, verso il provider configurato in
-GenOffice.
+DTOffice.
 
 <a id="download"></a>
 
@@ -441,7 +441,7 @@ firmati. Le versioni precedenti sono disponibili nella pagina
 <details>
 <summary><b>Installazione su Linux</b></summary>
 
-Il deb si installa con apt — scarica le dipendenze e aggiunge GenOffice al
+Il deb si installa con apt — scarica le dipendenze e aggiunge DTOffice al
 menu delle applicazioni:
 
 ```bash
@@ -460,8 +460,8 @@ L'AppImage viene eseguito così com'è: installa il runtime FUSE 2
 rendi il file eseguibile, poi eseguilo:
 
 ```bash
-chmod +x GenOffice-<version>.AppImage
-./GenOffice-<version>.AppImage
+chmod +x DTOffice-<version>.AppImage
+./DTOffice-<version>.AppImage
 ```
 
 Su un Chromebook, gli stessi pacchetti girano nell’ambiente Linux (Crostini) — i dettagli sono in [docs/platforms/chromeos.md](../platforms/chromeos.md).
@@ -505,37 +505,37 @@ npm run dist:linux   # package Linux AppImage + deb + rpm
 ```
 
 L'app sheets richiede inoltre una toolchain Rust per il suo sidecar xlsx
-(`cargo` nel PATH); `npm run build -w @genoffice/sheets` la compila
+(`cargo` nel PATH); `npm run build -w @dtoffice/sheets` la compila
 automaticamente. Consulta [CONTRIBUTING.md](../../CONTRIBUTING.md) per i
 controlli che ogni modifica deve superare e per come vengono accettate le
 pull request.
 
 ## Community
 
-GenOffice è in sviluppo attivo e il tuo feedback lo plasma.
+DTOffice è in sviluppo attivo e il tuo feedback lo plasma.
 
 - **Segnala un bug o richiedi una funzionalità** su
   [GitHub Issues](https://github.com/genspark-ai/genoffice/issues).
-- **Unisciti alla chat di gruppo di GenOffice** su
+- **Unisciti alla chat di gruppo di DTOffice** su
   [GenTeam](https://genoffice.ai/join) per parlare con il team e con altri
   utenti.
-- **Metti una stella al repo** se GenOffice ti è utile — è il modo migliore
+- **Metti una stella al repo** se DTOffice ti è utile — è il modo migliore
   per supportare il progetto.
 
 ## FAQ
 
 <details>
-<summary><b>GenOffice è gratuito?</b></summary>
+<summary><b>DTOffice è gratuito?</b></summary>
 
-Sì. GenOffice è gratuito e open source sotto licenza Apache-2.0 — nessuna
+Sì. DTOffice è gratuito e open source sotto licenza Apache-2.0 — nessuna
 prova, nessun piano a pagamento per le app in sé.
 
 </details>
 
 <details>
-<summary><b>GenOffice può aprire file Microsoft Word, Excel e PowerPoint?</b></summary>
+<summary><b>DTOffice può aprire file Microsoft Word, Excel e PowerPoint?</b></summary>
 
-Sì. GenOffice apre e salva file nativi `.docx`, `.xlsx` e `.pptx`. Il
+Sì. DTOffice apre e salva file nativi `.docx`, `.xlsx` e `.pptx`. Il
 salvataggio preserva i byte: le parti del file che non hai toccato vengono
 riscritte byte per byte, così i documenti continuano a funzionare in
 Microsoft Office.
@@ -543,7 +543,7 @@ Microsoft Office.
 </details>
 
 <details>
-<summary><b>GenOffice funziona offline?</b></summary>
+<summary><b>DTOffice funziona offline?</b></summary>
 
 La modifica dei documenti è completamente locale — i file non lasciano mai
 il tuo computer per essere aperti, modificati, salvati o convertiti. Le
@@ -554,7 +554,7 @@ per il modello.
 </details>
 
 <details>
-<summary><b>GenOffice può modificare file PDF?</b></summary>
+<summary><b>DTOffice può modificare file PDF?</b></summary>
 
 Sì — una vera modifica di testo e immagini nel PDF, che riscrive il content
 stream della pagina preservando i font originali, non con annotazioni che
@@ -563,7 +563,7 @@ coprono il testo.
 </details>
 
 <details>
-<summary><b>GenOffice può convertire PDF in Word, Excel o PowerPoint?</b></summary>
+<summary><b>DTOffice può convertire PDF in Word, Excel o PowerPoint?</b></summary>
 
 Sì — completamente in locale: estrazione a livello di carattere con PDFium
 più un'analisi del layout basata sulla geometria, nessun servizio cloud,
@@ -576,7 +576,7 @@ invece che in un'immagine di pagina.
 <details>
 <summary><b>Posso usare un mio modello AI o una mia chiave API?</b></summary>
 
-Sì. Oltre all'accesso Genspark senza chiavi, GenOffice supporta l'uso della
+Sì. Oltre all'accesso Genspark senza chiavi, DTOffice supporta l'uso della
 tua chiave per Claude, OpenAI, Gemini, DeepSeek, Kimi, GLM, Qwen, Doubao,
 MiniMax, Grok, Mistral, OpenRouter, Requesty e OpenCode Zen/Go, più qualsiasi endpoint
 compatibile con OpenAI — inclusi i server con modelli locali. Ricerca,
@@ -597,7 +597,7 @@ torna a essere nascosto.
 </details>
 
 <details>
-<summary><b>GenOffice può convertire HTML in Word?</b></summary>
+<summary><b>DTOffice può convertire HTML in Word?</b></summary>
 
 Sì — Export as Word nell'app HTML produce un `.docx` nativo e modificabile,
 interamente in locale. La pagina viene renderizzata nel Chromium integrato e
@@ -609,9 +609,9 @@ come immagini.
 </details>
 
 <details>
-<summary><b>Posso guidare GenOffice da Claude Code, Codex, Cursor o da uno script?</b></summary>
+<summary><b>Posso guidare DTOffice da Claude Code, Codex, Cursor o da uno script?</b></summary>
 
-Sì. GenOffice installa una riga di comando `genoffice` che esegue gli stessi
+Sì. DTOffice installa una riga di comando `dtoffice` che esegue gli stessi
 motori senza interfaccia grafica: ispeziona, converti, crea, leggi e modifica
 documenti da un terminale o da uno script, con output `--json` per i
 programmi. Lo skill per agenti incluso insegna a Claude Code, Codex, Cursor,
@@ -622,13 +622,13 @@ Gemini CLI, GitHub Copilot, OpenCode e Windsurf a usarla; installalo da
 </details>
 
 <details>
-<summary><b>GenOffice raccoglie dati?</b></summary>
+<summary><b>DTOffice raccoglie dati?</b></summary>
 
 Le build ufficiali inviano per impostazione predefinita analytics d'uso
 limitate, e puoi disattivare l'invio in qualsiasi momento in Settings →
 General. Le analytics non inviano mai il contenuto dei documenti, i nomi dei
 file, i percorsi dei file, l'identità dell'account o gli indirizzi email.
-Consulta [GenOffice Privacy](../../PRIVACY.md) per l'elenco completo di
+Consulta [DTOffice Privacy](../../PRIVACY.md) per l'elenco completo di
 eventi e dati raccolti.
 
 </details>
@@ -641,7 +641,7 @@ e i modelli di minaccia per i contenuti generati dall'AI.
 
 ## Ringraziamenti
 
-GenOffice non sarebbe possibile senza questi progetti open source:
+DTOffice non sarebbe possibile senza questi progetti open source:
 
 - [Electron](https://www.electronjs.org/) — il runtime desktop per ogni app.
 - [Univer](https://github.com/dream-num/univer) (Apache-2.0) — il core
@@ -689,7 +689,7 @@ MIT/Apache-2.0/BSD-3-Clause/OFL.
 
 ## Licenza
 
-GenOffice è distribuito con licenza [Apache License 2.0](../../LICENSE), con
+DTOffice è distribuito con licenza [Apache License 2.0](../../LICENSE), con
 un'unica eccezione: la directory `ee/` è riservata a futuri moduli
 enterprise ed è coperta dalla
 [GenOffice Enterprise License](../../ee/LICENSE).

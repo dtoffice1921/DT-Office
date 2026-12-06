@@ -6,13 +6,13 @@ Los modelos y las claves se configuran en Configuración (la fila de cuenta de l
 
 ![La ventana de configuración](img/settings-general.png)
 
-- **Gemini alojado**: inicie sesión (flujo por código de dispositivo) y úselo, sin configuración alguna.
+- **Codex CLI**: Los perfiles nuevos usan la sesión de Codex CLI. Instala Codex CLI, ejecuta `codex login` y elige el modelo en Ajustes.
 - **Endpoints personalizados (BYOK)**: Configuración ▸ IA toma una URL base y una clave API por protocolo: compatible con OpenAI, Anthropic, Gemini, DeepSeek, DashScope (qwen) y más. Las claves se guardan en el archivo de ajustes de la aplicación en este equipo y se envían solo en las cabeceras de la petición. Atlas Cloud figura entre los protocolos integrados.
 - Se puede elegir un modelo distinto por capacidad: chat/generación, generación de imágenes, análisis de imágenes.
 - **Probar conexión**: comprueba que el endpoint sea accesible y que el modelo esté visible antes de guardar.
 - Las URL base pueden llevar una ruta y una cadena de consulta (estilo pasarela); las rutas del endpoint se concatenan correctamente.
 
-## Integración con la CLI (tipo Codex)
+## Integración con la CLI — Codex CLI
 
 - Los ajustes aceptan la ruta de un programa CLI local (los directorios personales no ASCII y un prefijo ~ funcionan; ~ se expande automáticamente); Detectar modelos sondea los modelos disponibles de esa CLI.
 - La validación solo comprueba la existencia: no impone restricciones de juego de caracteres.

@@ -3031,7 +3031,9 @@ export interface TocFieldOptions {
 function tocEntryRPr(opts?: TocFieldOptions['runProps']): string {
   const parts: string[] = []
   if (opts?.font || opts?.eastAsiaFont) {
-    const ascii = opts.font ? ` w:ascii="${escapeXmlAttr(opts.font)}" w:hAnsi="${escapeXmlAttr(opts.font)}"` : ''
+    const ascii = opts.font
+      ? ` w:ascii="${escapeXmlAttr(opts.font)}" w:hAnsi="${escapeXmlAttr(opts.font)}"`
+      : ''
     const ea = opts.eastAsiaFont ? ` w:eastAsia="${escapeXmlAttr(opts.eastAsiaFont)}"` : ''
     parts.push(`<w:rFonts${ascii}${ea}/>`)
   }
@@ -4286,7 +4288,7 @@ export function buildShapeParagraphXml(opts: {
  * The shape has no background fill; the text runs carry large size (36pt)
  * and the specified solid color. Style is approximated (no stroke/effects in
  * the saved run — the caller picks a readable solid color) — Word can open
- * the result. Presets live in the UI layer (@genoffice/ui wordart-presets).
+ * the result. Presets live in the UI layer (@dtoffice/ui wordart-presets).
  */
 export function buildWordArtParagraphXml(opts: {
   text?: string

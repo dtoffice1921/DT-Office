@@ -19,7 +19,7 @@ function resolveReleaseVersion(result) {
 }
 
 function isReleasePublishBuild(result, env = process.env, argv = process.argv) {
-  if (env.GENOFFICE_RELEASE_PUBLISH === '1' || env.GENOFFICE_REQUIRE_UPDATE_SIG === '1') {
+  if ((env.DTOFFICE_RELEASE_PUBLISH ?? env.GENOFFICE_RELEASE_PUBLISH) === '1' || (env.DTOFFICE_REQUIRE_UPDATE_SIG ?? env.GENOFFICE_REQUIRE_UPDATE_SIG) === '1') {
     return true
   }
   if (result?.packager?.packagerOptions?.publish === 'always') {
@@ -96,7 +96,7 @@ function buildReleaseVerifyInvocations({
   const productName =
     result?.packager?.appInfo?.productFilename ||
     result?.configuration?.productName ||
-    'DT Office'
+    'DTOffice'
   const appPaths = []
   for (const dirName of ['mac-arm64', 'mac-universal', 'mac-x64', 'mac']) {
     const candidate = resolve(releaseOutDir, dirName, `${productName}.app`)
@@ -112,7 +112,7 @@ function buildReleaseVerifyInvocations({
         env.APPLE_KEYCHAIN_PROFILE ||
           (env.APPLE_ID && env.APPLE_APP_SPECIFIC_PASSWORD && env.APPLE_TEAM_ID) ||
           env.CSC_LINK ||
-          env.GENOFFICE_REQUIRE_APP_CODESIGN === '1',
+          (env.DTOFFICE_REQUIRE_APP_CODESIGN ?? env.GENOFFICE_REQUIRE_APP_CODESIGN) === '1',
       )
     if (appPaths.length === 0) {
       throw new Error(`[release-verify] Expected .app bundle under ${releaseOutDir}`)
@@ -138,7 +138,7 @@ exports.default = function (result) {
   const hasSigningKey = Boolean(
     process.env.UPDATE_SIGNING_KEY_PATH?.trim() || process.env.UPDATE_SIGNING_KEY?.trim(),
   )
-  const requireUpdateSig = process.env.GENOFFICE_REQUIRE_UPDATE_SIG === '1'
+  const requireUpdateSig = (process.env.DTOFFICE_REQUIRE_UPDATE_SIG ?? process.env.GENOFFICE_REQUIRE_UPDATE_SIG) === '1'
   const signScript = resolve(__dirname, '../../../scripts/sign-update.mjs')
   const guardScript = resolve(__dirname, '../../../scripts/release-signing-guard.mjs')
   const signableArtifacts = result.artifactPaths.filter((p) => {
@@ -188,7 +188,7 @@ exports.default = function (result) {
     }
   } else if (signableArtifacts.length > 0 && requireUpdateSig) {
     throw new Error(
-      '[sign-update] Release signing required (GENOFFICE_REQUIRE_UPDATE_SIG=1) but signing key or script is unavailable.',
+      '[sign-update] Release signing required (DTOFFICE_REQUIRE_UPDATE_SIG=1) but signing key or script is unavailable.',
     )
   } else if (signableArtifacts.length > 0) {
     console.warn(

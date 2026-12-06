@@ -1,49 +1,49 @@
 # Připojení programového agenta
 
-DT Office mluví protokolem Model Context Protocol, takže programový agent může číst, zapisovat a vykreslovat vaše dokumenty stejnými enginy, jaké používá aplikace. Agent netuší formát souboru: dostane typovaná schémata op ze stejných definic, proti kterým executor validuje.
+DTOffice mluví protokolem Model Context Protocol, takže programový agent může číst, zapisovat a vykreslovat vaše dokumenty stejnými enginy, jaké používá aplikace. Agent netuší formát souboru: dostane typovaná schémata op ze stejných definic, proti kterým executor validuje.
 
 ## Registrace v aplikaci
 
 Uděláte to v **Nastavení ▸ Integrace**. Panel má dvě poloviny a můžete použít jednu, druhou, nebo obě.
 
-**Skill.** Jeden řádek na každého programového agenta nalezeného v tomto počítači — Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI, OpenCode, Windsurf —, každý s **Nainstalovat**, **Aktualizovat** a **Odinstalovat**, navíc **Nainstalovat do jiné složky…**, **Stáhnout skill (zip)** a **Kopírovat cestu**. Pokud váš asistent v seznamu není, ukážte DT Office složku, ze které čte `SKILL.md`, nebo uložte zip a nechte ho nainstalovat samotný asistent. Skill a MCP mohou stát vedle sebe: asistent si vybere jedno z nich a dělají přesně stejné věci.
+**Skill.** Jeden řádek na každého programového agenta nalezeného v tomto počítači — Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI, OpenCode, Windsurf —, každý s **Nainstalovat**, **Aktualizovat** a **Odinstalovat**, navíc **Nainstalovat do jiné složky…**, **Stáhnout skill (zip)** a **Kopírovat cestu**. Pokud váš asistent v seznamu není, ukážte DTOffice složku, ze které čte `SKILL.md`, nebo uložte zip a nechte ho nainstalovat samotný asistent. Skill a MCP mohou stát vedle sebe: asistent si vybere jedno z nich a dělají přesně stejné věci.
 
-**MCP.** Nabízí se dvě cesta: **Spouští asistent (doporučeno)** — tam přidáte zobrazenou konfiguraci do svého klienta a asistent server spustí sám — a **Místní HTTP server**, který spustí aplikace za vás. Tak či onak nakonec asistent mluví s DT Office a vy nikdy nenapíšete příkaz.
+**MCP.** Nabízí se dvě cesta: **Spouští asistent (doporučeno)** — tam přidáte zobrazenou konfiguraci do svého klienta a asistent server spustí sám — a **Místní HTTP server**, který spustí aplikace za vás. Tak či onak nakonec asistent mluví s DTOffice a vy nikdy nenapíšete příkaz.
 
 **Vyzkoušejte** Otevřete v asistentovi nový chat a požádejte běžnými slovy, například:
 
 - “Převeď ~/Downloads/report.md na dokument Word”
 - “Udělej prezentaci o 6 snímcích o našich výsledcích za 3. čtvrtletí”
-- “Převeď budget.xlsx do PDF a otevři ho v DT Office”
+- “Převeď budget.xlsx do PDF a otevři ho v DTOffice”
 
 ## Registrace z příkazového řádku
 
 Totéž z terminálu — to je pokročilá cesta, po které sáhnete, když je agent tam, kde panel nemůže najít:
 
 ```sh
-genoffice mcp install all
+dtoffice mcp install all
 ```
 
 Najde programové agenty v tomto počítači a zapíše záznam stdio serveru do vlastní konfigurace každého z nich, zatímco zbytek souboru nechá být, jak ho našel.
 
 ```sh
-genoffice mcp list             # where each agent stands
-genoffice mcp install cursor    # just one
-genoffice mcp uninstall cursor  # take it back out
+dtoffice mcp list             # where each agent stands
+dtoffice mcp install cursor    # just one
+dtoffice mcp uninstall cursor  # take it back out
 ```
 
 Agent nainstalovaný na neobvyklém místě vyžaduje `--dir <path>`; `--force` přepíše záznam, který tam už je.
 
 Všechno, co server přijímá, se vejde na jednu obrazovku — tvary pro registraci, odebrání a výpis, poskytování přes HTTP a dva přepínače schémat:
 
-![Skutečný výstup genoffice mcp --help: tvary install, uninstall a list s volbami --http, --host, --token, --compact-schemas, --dir a --force](img/mcp.png)
+![Skutečný výstup dtoffice mcp --help: tvary install, uninstall a list s volbami --http, --host, --token, --compact-schemas, --dir a --force](img/mcp.png)
 
 ## Spuštění vlastníma rukama
 
 Pro klienta v jiném počítači jej místo toho vystavte přes HTTP:
 
 ```sh
-genoffice mcp --http 8765 --token <secret>
+dtoffice mcp --http 8765 --token <secret>
 ```
 
 `--host <addr>` mění, kde naslouchá. Klientovi předáte stejný token.
@@ -63,20 +63,20 @@ Každý příkaz je nástroj. Zajímavé jsou tyto:
 
 ## Schémata a menší rozpočet
 
-`apply` a `create` oznamují své parametry `ops`, `cells` a `data` s typovaným schématem pro každou op, vygenerovaným z `genoffice guide <domain> --json`. Je to přesné a ne malé. Klient s úzkým kontextovým oknem si může místo toho požádat o prostá pole:
+`apply` a `create` oznamují své parametry `ops`, `cells` a `data` s typovaným schématem pro každou op, vygenerovaným z `dtoffice guide <domain> --json`. Je to přesné a ne malé. Klient s úzkým kontextovým oknem si může místo toho požádat o prostá pole:
 
 ```sh
-genoffice mcp --compact-schemas
-GENOFFICE_MCP_COMPACT_SCHEMAS=1 genoffice mcp
+dtoffice mcp --compact-schemas
+DTOFFICE_MCP_COMPACT_SCHEMAS=1 dtoffice mcp
 ```
 
 ## Proč skill
 
-Agent, který nezná slovní zásobu op, bude hádat. Skill přináší referenční příručku a návrhové průvodce — přesně ty materiály, které vypíše `genoffice guide` —, takže asistent píše ops, jejichž specifikaci si opravdu přečetl. Nainstalujte ho z panelu nahoře nebo příkazem `genoffice skill` z terminálu.
+Agent, který nezná slovní zásobu op, bude hádat. Skill přináší referenční příručku a návrhové průvodce — přesně ty materiály, které vypíše `dtoffice guide` —, takže asistent píše ops, jejichž specifikaci si opravdu přečetl. Nainstalujte ho z panelu nahoře nebo příkazem `dtoffice skill` z terminálu.
 
 ## Čeho se v aplikaci dostane
 
-Server není omezen na soubory na disku. Dokud DT Office běží, může agent pracovat i přes okno:
+Server není omezen na soubory na disku. Dokud DTOffice běží, může agent pracovat i přes okno:
 
 - **`open_in_genoffice`** otevře soubor v kartě a dá jí fokus.
 - **`open_documents`** vypíše každý dokument, který máte otevřený — id, typ, cestu a zda v něm jsou neuložené změny — a pak přečte aktuální obsah jednoho z nich, uloží ho na místě, nebo ho zavře, přičemž nejdřív uloží, pokud mu neřeknete, aby změny zahodil.

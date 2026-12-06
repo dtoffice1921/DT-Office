@@ -92,7 +92,7 @@ describe('optional cookie admission', () => {
       'office.example.com',
     ])
     expect([
-      ...nativeWafHosts({ GENOFFICE_NATIVE_WAF_HOSTS: ' Tenant.Example.com, ,second.example.com' }),
+      ...nativeWafHosts({ DTOFFICE_NATIVE_WAF_HOSTS: ' Tenant.Example.com, ,second.example.com' }),
     ]).toEqual(['www.genspark.ai', 'tenant.example.com', 'second.example.com'])
 
     const admission = new NativeWaf()
@@ -104,7 +104,7 @@ describe('optional cookie admission', () => {
         'X-Genspark-Native-Pass',
       ),
     ).toBe(false)
-    process.env.GENOFFICE_NATIVE_WAF_HOSTS = 'tenant.example.com'
+    process.env.DTOFFICE_NATIVE_WAF_HOSTS = 'tenant.example.com'
     try {
       expect(
         new Headers((await admission.prepare(tenant, init(), fetcher)).headers).get(
@@ -112,7 +112,7 @@ describe('optional cookie admission', () => {
         ),
       ).toBe(token)
     } finally {
-      delete process.env.GENOFFICE_NATIVE_WAF_HOSTS
+      delete process.env.DTOFFICE_NATIVE_WAF_HOSTS
     }
   })
 })

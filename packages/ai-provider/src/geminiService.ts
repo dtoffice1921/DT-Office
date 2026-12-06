@@ -86,14 +86,14 @@ export function loadEnv(force = false): void {
         primaryAiSettingsPath: roots.primaryAiSettingsPath,
         legacyConfigPath: roots.legacyConfigPath,
         envPaths: [
-          path.join(appDataBase, 'DT Office', '.env'),
-          path.join(appDataBase, 'GenOffice', '.env'),
+          path.join(appDataBase, 'DTOffice', '.env'),
+          path.join(appDataBase, 'DTOffice', '.env'),
           path.join(appDataBase, 'GenOffice-Dev', '.env'),
         ],
       })
     }
 
-    // 1. Prioritize DT Office Settings (ai-settings.json, decrypting cipher-sealed values)
+    // 1. Prioritize DTOffice Settings (ai-settings.json, decrypting cipher-sealed values)
     for (const p of roots.aiSettingsPaths) {
       if (fs.existsSync(p)) {
         try {
@@ -118,11 +118,11 @@ export function loadEnv(force = false): void {
     // 2. Fallback to .env files (parsed natively, zero dependency on dotenv)
     const possiblePaths = [
       path.resolve(cwd, '.env'),
-      path.join(home, 'DT Office', 'DToffice-main', '.env'),
-      path.join(home, 'DT Office', '.env'),
+      path.join(home, 'DTOffice', 'DToffice-main', '.env'),
+      path.join(home, 'DTOffice', '.env'),
       path.join(home, '.env'),
-      path.join(appDataBase, 'DT Office', '.env'),
-      path.join(appDataBase, 'GenOffice', '.env'),
+      path.join(appDataBase, 'DTOffice', '.env'),
+      path.join(appDataBase, 'DTOffice', '.env'),
       path.join(appDataBase, 'GenOffice-Dev', '.env'),
       path.resolve(cwd, '..', '.env'),
     ]
@@ -230,14 +230,33 @@ export interface GeminiContentOptions {
 export function formatGeminiError(err: unknown): Error {
   if (err instanceof Error) {
     const msg = err.message
-    if (msg.includes('429') || msg.toLowerCase().includes('resource has been exhausted') || msg.toLowerCase().includes('quota')) {
-      return new Error('Quá giới hạn số lượng yêu cầu (Rate Limit 429) từ Gemini API. Vui lòng thử lại sau giây lát.')
+    if (
+      msg.includes('429') ||
+      msg.toLowerCase().includes('resource has been exhausted') ||
+      msg.toLowerCase().includes('quota')
+    ) {
+      return new Error(
+        'Quá giới hạn số lượng yêu cầu (Rate Limit 429) từ Gemini API. Vui lòng thử lại sau giây lát.',
+      )
     }
-    if (msg.includes('503') || msg.toLowerCase().includes('high demand') || msg.toLowerCase().includes('unavailable')) {
-      return new Error('Mô hình Gemini hiện đang quá tải tạm thời (503 Service Unavailable). Vui lòng thử lại sau giây lát.')
+    if (
+      msg.includes('503') ||
+      msg.toLowerCase().includes('high demand') ||
+      msg.toLowerCase().includes('unavailable')
+    ) {
+      return new Error(
+        'Mô hình Gemini hiện đang quá tải tạm thời (503 Service Unavailable). Vui lòng thử lại sau giây lát.',
+      )
     }
-    if (msg.includes('401') || msg.includes('403') || msg.toLowerCase().includes('api key not valid') || msg.toLowerCase().includes('unauthorized')) {
-      return new Error('Khóa API không hợp lệ hoặc không có quyền truy cập (Unauthorized 401/403). Vui lòng kiểm tra lại GEMINI_API_KEY trong tệp .env.')
+    if (
+      msg.includes('401') ||
+      msg.includes('403') ||
+      msg.toLowerCase().includes('api key not valid') ||
+      msg.toLowerCase().includes('unauthorized')
+    ) {
+      return new Error(
+        'Khóa API không hợp lệ hoặc không có quyền truy cập (Unauthorized 401/403). Vui lòng kiểm tra lại GEMINI_API_KEY trong tệp .env.',
+      )
     }
     return err
   }
@@ -286,10 +305,7 @@ export async function generateStreamingContent(options: GeminiStreamOptions): Pr
       throw new Error('Yêu cầu đã bị hủy')
     }
 
-    const result = await model.generateContentStream(
-      fullPrompt,
-      signal ? { signal } : undefined,
-    )
+    const result = await model.generateContentStream(fullPrompt, signal ? { signal } : undefined)
 
     for await (const chunk of result.stream) {
       if (signal?.aborted) {

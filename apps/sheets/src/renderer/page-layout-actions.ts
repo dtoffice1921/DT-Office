@@ -5,18 +5,18 @@
  * per-sheet print settings; nothing renders in the grid (Univer has no
  * page-layout view), everything lands in the saved file.
  */
-import { isMetafileMime, metafileToDataUrl } from '@genoffice/docx-engine/metafile'
+import { isMetafileMime, metafileToDataUrl } from '@dtoffice/docx-engine/metafile'
 import type {
   PrinterCapabilities,
   PrinterInventory,
   WorkbookExportPdfRequest,
 } from '../shared/desktop-api'
-import type { PrintDuplex } from '@genoffice/electron-utils/print-selection'
+import type { PrintDuplex } from '@dtoffice/electron-utils/print-selection'
 import type { FWorksheet } from '@univerjs/sheets/facade'
-import type { WorkbookOperation } from '@genoffice/xlsx-gateway/domain/workbook-dsl'
-import type { ApplyOutcome } from '@genoffice/xlsx-gateway/domain/workbook.types'
+import type { WorkbookOperation } from '@dtoffice/xlsx-gateway/domain/workbook-dsl'
+import type { ApplyOutcome } from '@dtoffice/xlsx-gateway/domain/workbook.types'
 
-import { columnLabel } from '@genoffice/xlsx-gateway/domain/cell-address'
+import { columnLabel } from '@dtoffice/xlsx-gateway/domain/cell-address'
 import {
   isSheetRemoved,
   journalSize,

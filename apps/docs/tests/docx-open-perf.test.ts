@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
-import type { Block } from '@genoffice/docx-engine'
+import type { Block } from '@dtoffice/docx-engine'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { planByElement, type PlanProps } from '../src/renderer/pagination-plan'
 import { findAnyTocRegion, hasDocumentToc } from '../src/renderer/ai/ai-toc'

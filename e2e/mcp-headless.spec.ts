@@ -10,14 +10,14 @@ import {
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parseDocx } from '@genoffice/docx-engine'
-import { openPptx } from '@genoffice/pptx-engine'
+import { parseDocx } from '@dtoffice/docx-engine'
+import { openPptx } from '@dtoffice/pptx-engine'
 import JSZip from 'jszip'
 
 /**
  * MCP headless generation against the real built app.
  *
- * The headless tools delegate to the bundled `genoffice` CLI, which the app
+ * The headless tools delegate to the bundled `dtoffice` CLI, which the app
  * spawns on its own Node runtime (ELECTRON_RUN_AS_NODE) — this is the only test
  * that exercises that spawn path end to end: the app has to locate and run the
  * CLI, and the produced files are reparsed with the real engines.
@@ -60,7 +60,12 @@ test.describe('MCP headless generation', () => {
       )
       expect(init.body).toContain('"result"')
       const sessionId = String(init.headers['mcp-session-id'] ?? '')
-      await postMcpRaw(port, sessionId, { jsonrpc: '2.0', method: 'notifications/initialized' }, token)
+      await postMcpRaw(
+        port,
+        sessionId,
+        { jsonrpc: '2.0', method: 'notifications/initialized' },
+        token,
+      )
 
       const payloadOf = (body: string): Record<string, unknown> => {
         const dataLine = body.split('\n').find((l) => l.startsWith('data: ')) ?? ''

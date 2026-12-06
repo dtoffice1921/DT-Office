@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Editor } from '@tiptap/core'
-import type { TabStop } from '@genoffice/docx-engine'
+import type { TabStop } from '@dtoffice/docx-engine'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { useMeasurement } from '../use-measurement'
 import { setInactiveSelectionShown } from '../editor/inactive-selection'
@@ -70,9 +70,7 @@ export function TabsDialog({
     const list = origStops.filter(isRenderableTabStop).sort((a, b) => a.pos - b.pos)
     if (list.length === 0) return null
     if (initialStop) {
-      const match = list.findIndex(
-        (s) => s.pos === initialStop.pos && s.val === initialStop.val,
-      )
+      const match = list.findIndex((s) => s.pos === initialStop.pos && s.val === initialStop.val)
       if (match >= 0) return match
     }
     return 0
@@ -104,9 +102,7 @@ export function TabsDialog({
 
   const selectedStop = selectedIdx !== null ? workingStops[selectedIdx] : undefined
   const selectedDirty =
-    !!selectedStop &&
-    posTwips !== null &&
-    !sameStop(selectedStop, buildStop(posTwips, val, leader))
+    !!selectedStop && posTwips !== null && !sameStop(selectedStop, buildStop(posTwips, val, leader))
 
   const handleSet = () => {
     if (posTwips === null || !Number.isFinite(posTwips)) return
@@ -265,11 +261,7 @@ export function TabsDialog({
 
         <div className="tabs-dlg-bar">
           <div className="tabs-dlg-ops">
-            <button
-              type="button"
-              disabled={posTwips === null}
-              onClick={handleSet}
-            >
+            <button type="button" disabled={posTwips === null} onClick={handleSet}>
               {t('appTabsSet')}
             </button>
             {selectedIdx !== null && (
@@ -281,18 +273,10 @@ export function TabsDialog({
                 {t('appTabsUpdate')}
               </button>
             )}
-            <button
-              type="button"
-              disabled={selectedIdx === null}
-              onClick={handleClear}
-            >
+            <button type="button" disabled={selectedIdx === null} onClick={handleClear}>
               {t('appTabsClear')}
             </button>
-            <button
-              type="button"
-              disabled={workingStops.length === 0}
-              onClick={handleClearAll}
-            >
+            <button type="button" disabled={workingStops.length === 0} onClick={handleClearAll}>
               {t('appTabsClearAll')}
             </button>
           </div>

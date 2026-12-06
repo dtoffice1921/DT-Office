@@ -1,9 +1,9 @@
 # Docker: headless batch conversion
 
 A self-contained image that converts a whole tree of Office/Markdown/HTML
-documents to PDF with GenOffice's own headless export pipeline
+documents to PDF with DTOffice's own headless export pipeline
 (`<app binary> --headless-export`, see `docs/headless-pdf-export.md`). It wraps
-the official release deb — no GenOffice source is rebuilt — so every output is
+the official release deb — no DTOffice source is rebuilt — so every output is
 what the desktop app's File ▸ Export would produce.
 
 This is the batch-conversion slice of the Docker ask (genoffice#1808); it is
@@ -42,27 +42,27 @@ upstream error envelopes).
 
 ## Knobs (environment variables)
 
-| variable                                  | default   | meaning                                                                                                                                                                |
-| ----------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GENOFFICE_INPUT_DIR`                     | `/data`   | input volume                                                                                                                                                           |
-| `GENOFFICE_OUTPUT_DIR`                    | `/output` | output volume                                                                                                                                                          |
-| `GENOFFICE_TO`                            | `pdf`     | export target — the image only wires up `pdf` (the app also exports docs to html and html to docx); anything else is rejected with exit 1 rather than silently ignored |
-| `GENOFFICE_PARALLEL`                      | `1`       | concurrent conversions (each is its own Electron process; 2-4 helps on large hosts)                                                                                    |
-| `GENOFFICE_INCLUDE` / `GENOFFICE_EXCLUDE` | —         | optional `grep -E` filters on `/data`-relative paths                                                                                                                   |
-| `GENOFFICE_FLAGS`                         | —         | extra flags passed through to `--headless-export`                                                                                                                      |
-| `GENOFFICE_XVFB`                          | `1`       | set `0` when you provide the display yourself (e.g. wrap with `xvfb-run`)                                                                                              |
+| variable                                | default   | meaning                                                                                                                                                                |
+| --------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DTOFFICE_INPUT_DIR`                    | `/data`   | input volume                                                                                                                                                           |
+| `DTOFFICE_OUTPUT_DIR`                   | `/output` | output volume                                                                                                                                                          |
+| `DTOFFICE_TO`                           | `pdf`     | export target — the image only wires up `pdf` (the app also exports docs to html and html to docx); anything else is rejected with exit 1 rather than silently ignored |
+| `DTOFFICE_PARALLEL`                     | `1`       | concurrent conversions (each is its own Electron process; 2-4 helps on large hosts)                                                                                    |
+| `DTOFFICE_INCLUDE` / `DTOFFICE_EXCLUDE` | —         | optional `grep -E` filters on `/data`-relative paths                                                                                                                   |
+| `DTOFFICE_FLAGS`                        | —         | extra flags passed through to `--headless-export`                                                                                                                      |
+| `DTOFFICE_XVFB`                         | `1`       | set `0` when you provide the display yourself (e.g. wrap with `xvfb-run`)                                                                                              |
 
 Examples:
 
 ```sh
 # only the reports folder, four conversions at a time
 docker run --rm -v "$PWD/docs:/data:ro" -v "$PWD/pdf:/output" \
-  -e GENOFFICE_INCLUDE='^reports/' -e GENOFFICE_PARALLEL=4 \
+  -e DTOFFICE_INCLUDE='^reports/' -e DTOFFICE_PARALLEL=4 \
   genoffice-batch
 
 # skip draft documents
 docker run --rm -v "$PWD/docs:/data:ro" -v "$PWD/pdf:/output" \
-  -e GENOFFICE_EXCLUDE='draft' genoffice-batch
+  -e DTOFFICE_EXCLUDE='draft' genoffice-batch
 ```
 
 ## Behaviour worth knowing
@@ -81,7 +81,7 @@ docker run --rm -v "$PWD/docs:/data:ro" -v "$PWD/pdf:/output" \
 - **Updates are off by design**: the deb's `app-update.yml` is removed in the
   image (the same mechanism that disables the updater in fork/PR builds), so
   the image itself is the update channel — rebuild on a new release and bump
-  `GENOFFICE_VERSION` + `GENOFFICE_DEB_SHA256` in the Dockerfile.
+  `DTOFFICE_VERSION` + `DTOFFICE_DEB_SHA256` in the Dockerfile.
 - One Electron boot per file is the price of wrapping the released binary; an
   in-process multi-file batch (one boot, N exports) would be an upstream
   headless-export feature, not a packaging concern.

@@ -2,8 +2,8 @@ import {
   decodeCsvBuffer,
   parseCsv,
   sniffDelimiter,
-} from '@genoffice/xlsx-gateway/gateway/csv-import'
-import { csvToXlsxBuffer } from '@genoffice/xlsx-gateway/gateway/csv-import-xlsx'
+} from '@dtoffice/xlsx-gateway/gateway/csv-import'
+import { csvToXlsxBuffer } from '@dtoffice/xlsx-gateway/gateway/csv-import-xlsx'
 
 export interface CsvInfo {
   rows: number

@@ -84,7 +84,7 @@ type Content = {
   resource?: { uri: string; blob?: string }
 }
 
-describe('genoffice mcp --http', () => {
+describe('dtoffice mcp --http', () => {
   let handle: HttpHandle
   let client: Client
   let dir: string
@@ -97,7 +97,7 @@ describe('genoffice mcp --http', () => {
       host: '127.0.0.1',
       token: TOKEN,
       cwd: dir,
-      env: { ...process.env, GENOFFICE_AUDIT_LOG: 'off', GENOFFICE_ALLOWED_ROOTS: '' },
+      env: { ...process.env, DTOFFICE_AUDIT_LOG: 'off', DTOFFICE_ALLOWED_ROOTS: '' },
       log: () => {},
       registry,
     })
@@ -263,13 +263,13 @@ describe('genoffice mcp --http', () => {
   })
 })
 
-describe('http mode with GENOFFICE_ALLOWED_ROOTS set', () => {
+describe('http mode with DTOFFICE_ALLOWED_ROOTS set', () => {
   it('still lets the tools read uploads', async () => {
     const roots = tempDir()
     const handle = await startHttp({
       port: 0,
       cwd: roots,
-      env: { ...process.env, GENOFFICE_AUDIT_LOG: 'off', GENOFFICE_ALLOWED_ROOTS: roots },
+      env: { ...process.env, DTOFFICE_AUDIT_LOG: 'off', DTOFFICE_ALLOWED_ROOTS: roots },
       log: () => {},
       registry,
     })
@@ -358,8 +358,8 @@ describe('file store and fetch guard', () => {
       await expect(fetchToFile(url, dir)).rejects.toThrow('refusing to fetch')
     }
     await expect(fetchToFile('ftp://remote.example/x', dir)).rejects.toThrow('only http(s)')
-    await expect(fetchToFile('http://remote.example/big.csv', dir, { maxBytes: 4 })).rejects.toThrow(
-      'exceeds',
-    )
+    await expect(
+      fetchToFile('http://remote.example/big.csv', dir, { maxBytes: 4 }),
+    ).rejects.toThrow('exceeds')
   })
 })

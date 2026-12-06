@@ -1,9 +1,9 @@
 import { app, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
-import type { AgentMessage } from '@genoffice/agent-core'
-import { decryptAiSettingsSecrets, streamForProvider } from '@genoffice/ai-provider'
-import { gskApiKey } from '@genoffice/ai-search'
+import type { AgentMessage } from '@dtoffice/agent-core'
+import { decryptAiSettingsSecrets, streamForProvider } from '@dtoffice/ai-provider'
+import { gskApiKey } from '@dtoffice/ai-search'
 import {
   buildNamingInstruction,
   excerptForNaming,

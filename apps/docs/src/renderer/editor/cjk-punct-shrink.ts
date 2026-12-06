@@ -1,5 +1,5 @@
 import { Extension } from '@tiptap/core'
-import { isEastAsianChar, isEastAsianLangTag, isHangulChar } from '@genoffice/docx-engine'
+import { isEastAsianChar, isEastAsianLangTag, isHangulChar } from '@dtoffice/docx-engine'
 import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
@@ -143,10 +143,10 @@ export interface CjkPunctShrinkStorage {
 }
 
 /** dispatched on document after the doc-scoped <style> commits (App) */
-export const DOC_CSS_COMMITTED_EVENT = 'genoffice:doc-css'
+export const DOC_CSS_COMMITTED_EVENT = 'dtoffice:doc-css'
 /** the paginator applied per-block wrap widths (section widths, columns,
  *  letter-spacing): the line breaks the shrink loops measured are stale */
-export const WRAP_WIDTHS_COMMITTED_EVENT = 'genoffice:wrap-widths'
+export const WRAP_WIDTHS_COMMITTED_EVENT = 'dtoffice:wrap-widths'
 
 export function measuresAlignment(textAlign: string, legacyLayout: boolean): boolean {
   return textAlign === 'justify' || legacyLayout
@@ -515,10 +515,7 @@ class CjkPunctShrinkView {
     const old = cjkPunctShrinkPluginKey.getState(view.state)
     // Micro-shrink measurements (canvas font advances and per-char ranges) are prohibitive
     // for large documents (>500 top-level blocks).
-    if (
-      (!this.storage.enabled && !this.storage.hangPunct) ||
-      view.state.doc.childCount > 500
-    ) {
+    if ((!this.storage.enabled && !this.storage.hangPunct) || view.state.doc.childCount > 500) {
       if (old && old !== DecorationSet.empty)
         view.dispatch(
           view.state.tr.setMeta(cjkPunctShrinkPluginKey, []).setMeta('addToHistory', false),

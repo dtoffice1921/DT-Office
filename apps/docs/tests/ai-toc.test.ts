@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { Editor } from '@tiptap/core'
-import { parseDocx, type SectionSettings } from '@genoffice/docx-engine'
+import { parseDocx, type SectionSettings } from '@dtoffice/docx-engine'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
 import {
   AI_TOC_TITLE_BOOKMARK,
@@ -354,13 +354,16 @@ describe('AI end-of-document TOC pipeline', () => {
     )
 
     // Save plan carries refreshed page number 3 + missing TOC1 style upsert + clean leading sectPr
-    const upserts = buildMissingTocStyleUpserts(r2.maxLevel, typography, styles, { flatLevel1: true })
+    const upserts = buildMissingTocStyleUpserts(r2.maxLevel, typography, styles, {
+      flatLevel1: true,
+    })
     expect(upserts.TOC1).toBeDefined()
     const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
     const tocSaveXml = plan.saveBlocks
       .filter(
         (b): b is { kind: 'xml'; xml: string } =>
-          b.kind === 'xml' && (b.xml.includes('TOC \\o "1-2"') || b.xml.includes('PAGEREF _TocDto')),
+          b.kind === 'xml' &&
+          (b.xml.includes('TOC \\o "1-2"') || b.xml.includes('PAGEREF _TocDto')),
       )
       .map((b) => b.xml)
       .join('\n')
@@ -520,7 +523,12 @@ describe('AI end-of-document TOC pipeline', () => {
         `<w:p><w:pPr><w:outlineLvl w:val="2"/></w:pPr><w:r><w:t>Bước 4: Ghi chép kết quả</w:t></w:r></w:p>`,
     )
 
-    const candidates = extractTocCandidates(editor, parsed.styles, parsed.docDefaults, parsed.blocks)
+    const candidates = extractTocCandidates(
+      editor,
+      parsed.styles,
+      parsed.docDefaults,
+      parsed.blocks,
+    )
     // Simulate AI only picking II., 1.2, Bước 3, Bước 4 (missing I., Bước 1, Bước 2)
     const initialItems: TocPreviewItem[] = candidates.map((c) => ({
       id: c.id,
@@ -569,7 +577,9 @@ describe('AI end-of-document TOC pipeline', () => {
       return {
         ok: true,
         content: JSON.stringify(
-          arr.filter((item) => item.id === 1 || item.id === 150).map((it) => ({ id: it.id, level: 1 })),
+          arr
+            .filter((item) => item.id === 1 || item.id === 150)
+            .map((it) => ({ id: it.id, level: 1 })),
         ),
       }
     })

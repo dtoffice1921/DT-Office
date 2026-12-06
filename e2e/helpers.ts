@@ -2,7 +2,7 @@
  * Shared launcher for Electron E2E tests.
  *
  * Each test boots the built shell (`apps/shell/out`) against a scratch
- * userData dir (via GENOFFICE_USER_DATA) so runs never touch real settings
+ * userData dir (via DTOFFICE_USER_DATA) so runs never touch real settings
  * and never collide with a running install's single-instance lock.
  * Build first: `npm run build:all`.
  */
@@ -23,7 +23,7 @@ const SHELL_MAIN = join(SHELL_DIR, 'out/main/index.js')
 interface LaunchOptions {
   /** reuse a previous scratch dir to simulate a second launch */
   userDataDir?: string
-  /** UI language override (GENOFFICE_LANG); defaults to English for stable assertions */
+  /** UI language override (DTOFFICE_LANG); defaults to English for stable assertions */
   lang?: string
   /** pre-seed app-settings.json with onboardingSeen=true to start at the home screen */
   onboardingSeen?: boolean
@@ -76,10 +76,10 @@ export async function launchShell(options: LaunchOptions): Promise<LaunchedApp> 
     args,
     env: {
       ...hostEnv,
-      GENOFFICE_USER_DATA: userDataDir,
-      GENOFFICE_NO_SPARE_VIEW: '1',
-      GENOFFICE_SKIP_EXTERNAL_CACHE: '1',
-      GENOFFICE_LANG: options.lang ?? 'en',
+      DTOFFICE_USER_DATA: userDataDir,
+      DTOFFICE_NO_SPARE_VIEW: '1',
+      DTOFFICE_SKIP_EXTERNAL_CACHE: '1',
+      DTOFFICE_LANG: options.lang ?? 'en',
       ...(options.env ?? {}),
       ...(process.platform === 'linux' ? { ELECTRON_DISABLE_SANDBOX: '1' } : {}),
     },
@@ -309,7 +309,9 @@ export function postMcpRaw(
       (res) => {
         let text = ''
         res.on('data', (c) => (text += c))
-        res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: text }))
+        res.on('end', () =>
+          resolve({ status: res.statusCode ?? 0, headers: res.headers, body: text }),
+        )
       },
     )
     req.on('error', reject)
@@ -335,7 +337,9 @@ export async function postMcpParsed(
 export async function connectMcpSession(
   port: number,
   userDataDir: string,
-): Promise<(name: string, args: Record<string, unknown>) => Promise<{ isError: boolean; text: string }>> {
+): Promise<
+  (name: string, args: Record<string, unknown>) => Promise<{ isError: boolean; text: string }>
+> {
   await waitForMcpHealth(port)
   const token = await readMcpToken(userDataDir)
   const init = await postMcpParsed(
@@ -358,7 +362,12 @@ export async function connectMcpSession(
   }
   const sessionId = String(init.headers['mcp-session-id'] ?? '')
   if (!sessionId) throw new Error('MCP initialize did not return mcp-session-id')
-  await postMcpParsed(port, sessionId, { jsonrpc: '2.0', method: 'notifications/initialized' }, token)
+  await postMcpParsed(
+    port,
+    sessionId,
+    { jsonrpc: '2.0', method: 'notifications/initialized' },
+    token,
+  )
   return async (name: string, args: Record<string, unknown>) => {
     const res = await postMcpParsed(
       port,

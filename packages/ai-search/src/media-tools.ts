@@ -22,16 +22,22 @@ import {
   type LegacyAiSettings,
   type MediaBlob,
   type SecretCipherError,
-} from '@genoffice/ai-provider'
-// deep imports: the package root re-exports Electron-bound modules, and this file also runs in the genoffice CLI
-import { readGeneratedImage, storeGeneratedImage } from '@genoffice/electron-utils/generated-images'
+} from '@dtoffice/ai-provider'
+// deep imports: the package root re-exports Electron-bound modules, and this file also runs in the dtoffice CLI
+import { readGeneratedImage, storeGeneratedImage } from '@dtoffice/electron-utils/generated-images'
 import {
   ResponseTooLargeError,
   fetchRemoteImage,
   readBodyCapped,
-} from '@genoffice/electron-utils/remote-image'
-import { fetchWithSsrfGuard, isSafeRemoteUrl } from '@genoffice/electron-utils/safe-remote-url'
-import { gskAnalyzeMedia, gskGenerateImage, hasGskAuth, type GskGenerateImageOptions } from './gsk'
+} from '@dtoffice/electron-utils/remote-image'
+import { fetchWithSsrfGuard, isSafeRemoteUrl } from '@dtoffice/electron-utils/safe-remote-url'
+import {
+  gskAnalyzeMedia,
+  gskGenerateImage,
+  hasGskAuth,
+  isGskDisabled,
+  type GskGenerateImageOptions,
+} from './gsk'
 
 export const GSK_NOT_LOGGED_IN_ERROR =
   'Genspark account is not logged in on this machine; ask the user to log in first'
@@ -220,7 +226,9 @@ async function assertSafeGskMediaRefs(
       }
       const bytes = dataUrlDecodedSize(ref)
       if (bytes > MAX_MEDIA_BYTES) {
-        throw new MediaTooLargeError(`data URL is too large to analyze (limit ${MAX_MEDIA_BYTES} bytes)`)
+        throw new MediaTooLargeError(
+          `data URL is too large to analyze (limit ${MAX_MEDIA_BYTES} bytes)`,
+        )
       }
       declaredDataTotal += bytes
       if (declaredDataTotal > MAX_MEDIA_TOTAL_BYTES) {
@@ -252,6 +260,7 @@ async function assertSafeGskMediaRefs(
 
 /** the Genspark route's preconditions; null when it may proceed */
 function gskGate(settings: AiSettings, notLoggedInError: string): Gate {
+  if (isGskDisabled()) return { error: 'Select a media provider in AI Media & Search.' }
   if (!hasGskAuth()) return { error: notLoggedInError }
   if (!cloudToolsEnabled(settings)) return { error: GSK_TOOLS_OFF_ERROR }
   return null
@@ -418,7 +427,8 @@ export async function generateImageTool(
       // gskGenerateImage hands the references straight to the CLI argv, so this route
       // enforces the same item ceiling and root/SSRF checks as BYOK.
       assertMediaItemCount(op.referenceImageUrls?.length ?? 0, MEDIA_BUDGET.maxItems)
-      if (op.referenceImageUrls?.length) await assertSafeGskMediaRefs(op.referenceImageUrls, mediaRoots)
+      if (op.referenceImageUrls?.length)
+        await assertSafeGskMediaRefs(op.referenceImageUrls, mediaRoots)
       const gen = await gskGenerateImage({ ...op, prompt })
       if (!op.transparentBackground || op.model === GSK_RMBG_MODEL) return { url: gen.url }
       try {

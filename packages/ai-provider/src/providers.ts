@@ -5,7 +5,7 @@ import { defaultAiSearchSettings, resolveAiSearchSettings } from './search-setti
 import type { AiProviderId, AiProviderMeta, AiSettings, LegacyAiSettings } from './types'
 
 // Registered by Node-only runtime modules (geminiService.ts) so browser
-// renderer bundles never pull Node fs/secret-store code through @genoffice/ai-provider/browser.
+// renderer bundles never pull Node fs/secret-store code through @dtoffice/ai-provider/browser.
 let fallbackGeminiKeyResolver: ((explicitKey?: string) => string) | null = null
 
 export function registerFallbackGeminiKeyResolver(
@@ -31,7 +31,7 @@ export const GENSPARK_LLM_BASE_URLS = {
 } as const
 
 /**
- * Splits GenOffice usage out of the proxy's default "Claw" billing bucket
+ * Splits DTOffice usage out of the proxy's default "Claw" billing bucket
  * (the backend attributes gsk-key traffic by X-Agent-Type). Only sent to the
  * Genspark proxy — never to direct vendor APIs.
  */
@@ -756,6 +756,7 @@ export function resolveAiSettings(stored: unknown, defaults: AiSettings): AiSett
   const storedProviders = isRecord(settings.providers) ? settings.providers : undefined
   if (!storedProviders) {
     if (settings.apiKey) {
+      defaults.provider = 'custom'
       defaults.providers.custom = {
         apiKey: str(settings.apiKey),
         model: str(settings.model),
@@ -764,7 +765,7 @@ export function resolveAiSettings(stored: unknown, defaults: AiSettings): AiSett
     }
     return resolveCustomEndpoints(defaults)
   }
-  const selectedProvider = settings.provider && settings.provider !== 'genspark' ? settings.provider : defaults.provider
+  const selectedProvider = settings.provider ?? defaults.provider
   const mergedProviders = migrateRetiredModels(
     trimConfigs(mergeProviderConfigs(defaults.providers, storedProviders)),
   )
@@ -772,7 +773,10 @@ export function resolveAiSettings(stored: unknown, defaults: AiSettings): AiSett
     if (!mergedProviders.gemini.apiKey) {
       mergedProviders.gemini.apiKey = resolveFallbackGeminiKey()
     }
-    if ((!mergedProviders.gemini.model || mergedProviders.gemini.model === 'gemini-2.5-flash') && process.env.GEMINI_MODEL) {
+    if (
+      (!mergedProviders.gemini.model || mergedProviders.gemini.model === 'gemini-2.5-flash') &&
+      process.env.GEMINI_MODEL
+    ) {
       mergedProviders.gemini.model = process.env.GEMINI_MODEL
     }
   }

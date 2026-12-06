@@ -11,7 +11,7 @@ import {
   clampAiCustomFontSize,
   resolveEditorDefaultPrefs,
   writeEditorDefaultsToStorage,
-} from '@genoffice/ui'
+} from '@dtoffice/ui'
 import type {
   AiFontSize,
   AiPanelPrefs,
@@ -21,8 +21,8 @@ import type {
   EditorDefaultFontSize,
   EditorDefaultLineSpacing,
   EditorDefaultPrefs,
-} from '@genoffice/ui'
-import { getProviderAdapter, thinkingShapeFor } from '@genoffice/ai-provider/browser'
+} from '@dtoffice/ui'
+import { getProviderAdapter, thinkingShapeFor } from '@dtoffice/ai-provider/browser'
 import type { DecisionEndpoint, DefaultAppStatus, FileSearchSettings } from '../../shared/home-api'
 import {
   AUTHOR_NAME_MAX,
@@ -43,7 +43,7 @@ import {
   selectCustomEndpoint,
   upsertCustomEndpoint,
   AI_CUSTOM_PROTOCOLS,
-} from '@genoffice/ai-provider/browser'
+} from '@dtoffice/ai-provider/browser'
 import type {
   AiCustomCompat,
   AiCustomEndpoint,
@@ -56,16 +56,10 @@ import type {
   AiSearchProviderMeta,
   AiSearchSettings,
   AiSettings,
-} from '@genoffice/ai-provider'
+} from '@dtoffice/ai-provider'
 import { useI18n } from './locale'
 import type { StringKey, TFunc } from './locale'
-import type {
-  AccountStatus,
-  AiCatalogEntry,
-  AuthorNameSetting,
-  DocTheme,
-  UiTheme,
-} from '../../shared/home-api'
+import type { AiCatalogEntry, AuthorNameSetting, DocTheme, UiTheme } from '../../shared/home-api'
 import { ProviderLogo } from './provider-logos'
 import './settings.css'
 
@@ -179,10 +173,9 @@ function CustomFontSizeInput({
   )
 }
 
-export type SectionId = 'account' | 'aiModel' | 'aiMedia' | 'general' | 'about'
+export type SectionId = 'aiModel' | 'aiMedia' | 'general' | 'about'
 
 const SECTIONS: readonly { id: SectionId; labelKey: StringKey }[] = [
-  { id: 'account', labelKey: 'setSecAccount' },
   { id: 'aiModel', labelKey: 'setSecAiModel' },
   { id: 'aiMedia', labelKey: 'setSecAiMedia' },
   { id: 'general', labelKey: 'setSecGeneral' },
@@ -220,19 +213,6 @@ function SectionIcon({ id }: { id: SectionId }) {
           strokeLinejoin="round"
         />
         <circle cx="10.5" cy="6" r="1.1" fill="currentColor" />
-      </svg>
-    )
-  }
-  if (id === 'account') {
-    return (
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <circle cx="8" cy="5.2" r="2.9" stroke="currentColor" strokeWidth="1.3" />
-        <path
-          d="M2.7 13.6a5.5 5.5 0 0 1 10.6 0"
-          stroke="currentColor"
-          strokeWidth="1.3"
-          strokeLinecap="round"
-        />
       </svg>
     )
   }
@@ -312,19 +292,35 @@ function AiModelPane({ t }: { t: TFunc }) {
   /** free-typed value of the output-cap field; committed (and clamped) on blur */
   const [maxTokensDraft, setMaxTokensDraft] = useState<string | null>(null)
 
+  const [codexError, setCodexError] = useState('')
+  const codexRequest = useRef(0)
   const refreshCodexModels = useCallback(async (cliPath = '', selectedModel = '') => {
     if (!window.aiOffice.getCodexModels) return
-    const live = await window.aiOffice.getCodexModels(cliPath)
-    setCatalog((current) =>
-      current.map((entry) => {
-        if (entry.id !== 'codex') return entry
-        const models =
-          selectedModel && !live.models.includes(selectedModel)
-            ? [selectedModel, ...live.models]
-            : live.models
-        return { ...entry, models, defaultModel: live.defaultModel }
-      }),
-    )
+    const seq = ++codexRequest.current
+    setCodexError('')
+    try {
+      const live = await window.aiOffice.getCodexModels(cliPath)
+      if (seq !== codexRequest.current) return
+      setCatalog((current) =>
+        current.map((entry) => {
+          if (entry.id !== 'codex') return entry
+          const models =
+            selectedModel && !live.models.includes(selectedModel)
+              ? [selectedModel, ...live.models]
+              : live.models
+          return { ...entry, models, defaultModel: live.defaultModel }
+        }),
+      )
+    } catch (error) {
+      if (seq !== codexRequest.current) return
+      const message = error instanceof Error ? error.message : String(error)
+      setCodexError(message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''))
+      setCatalog((current) =>
+        current.map((entry) =>
+          entry.id === 'codex' ? { ...entry, models: [], defaultModel: '' } : entry,
+        ),
+      )
+    }
   }, [])
 
   // Re-read on every outside write (composer model chip) while the form has no
@@ -342,17 +338,9 @@ function AiModelPane({ t }: { t: TFunc }) {
         setTesting(false)
         setTestResult(null)
         setSaved(false)
-        // The switch is disabled with genspark, so never present it stranded
-        // off. Display-only: s.provider may be the activeProvider fallback for
-        // a half-configured BYOK selection, so writing anything back here would
-        // clobber the stored choice — the main process heals a genuine legacy
-        // genspark+off file itself, judged on the raw stored provider.
-        if (s.provider === 'genspark' && s.gskToolsEnabled === false) {
-          s = { ...s, gskToolsEnabled: true }
-        }
         setSettings(s)
         const codex = s.providers.codex
-        if (codex) {
+        if (s.provider === 'codex' && codex) {
           void refreshCodexModels(codex.cliPath ?? '', codex.model).catch(() => undefined)
         }
       })
@@ -554,12 +542,11 @@ function AiModelPane({ t }: { t: TFunc }) {
     touch()
   }
   const selectProvider = (id: AiSettings['provider']) => {
-    // cloud tools cannot be off with genspark (chat runs through gsk anyway)
-    setSettings({
-      ...settings,
-      provider: id,
-      ...(id === 'genspark' ? { gskToolsEnabled: true } : {}),
-    })
+    setSettings({ ...settings, provider: id })
+    if (id === 'codex') {
+      const codex = settings.providers.codex
+      void refreshCodexModels(codex?.cliPath, codex?.model)
+    }
     touch()
   }
   const save = () => {
@@ -647,22 +634,29 @@ function AiModelPane({ t }: { t: TFunc }) {
           className="set-dd"
           value={provider}
           ariaLabel={t('setAiProvider')}
-          options={catalog.map((c) => ({
-            value: c.id,
-            label: c.label,
-            render: (
-              <>
-                <ProviderLogo id={c.id} />
-                {c.label}
-              </>
-            ),
-          }))}
+          options={catalog
+            .filter((c) => c.id !== 'genspark' || isGenspark)
+            .map((c) => ({
+              value: c.id,
+              label: c.id === 'genspark' ? 'Genspark (unavailable)' : c.label,
+              render: (
+                <>
+                  <ProviderLogo id={c.id} />
+                  {c.id === 'genspark' ? 'Genspark (unavailable)' : c.label}
+                </>
+              ),
+            }))}
           onPick={(v) => selectProvider(v as AiSettings['provider'])}
         />
       </div>
       <div className="set-field-desc set-ai-note">
-        {isGenspark ? t('setAiGeminiHint') : isCodex ? t('setAiCodexHint') : t('setAiByokNote')}
+        {isGenspark
+          ? 'Choose Codex CLI or another provider.'
+          : isCodex
+            ? t('setAiCodexHint')
+            : t('setAiByokNote')}
       </div>
+      {isCodex && codexError && <AiStatusPill status={{ kind: 'err', text: codexError }} />}
       {meta?.needsBaseUrl && (
         <>
           <div className="set-field">
@@ -722,12 +716,12 @@ function AiModelPane({ t }: { t: TFunc }) {
         {meta && meta.models.length > 0 ? (
           <Dropdown
             className="set-dd"
-            value={config.model || meta.defaultModel}
+            value={isCodex ? config.model : config.model || meta.defaultModel}
             ariaLabel={t('setAiModelId')}
-            options={meta.models.map((m) => ({
-              value: m,
-              label: m,
-            }))}
+            options={[
+              ...(isCodex ? [{ value: '', label: `Codex default (${meta.defaultModel})` }] : []),
+              ...meta.models.map((m) => ({ value: m, label: m })),
+            ]}
             onPick={(m) => updateConfig({ model: m })}
             searchPlaceholder={meta.models.length > 12 ? t('setAiModelSearch') : undefined}
           />
@@ -737,7 +731,7 @@ function AiModelPane({ t }: { t: TFunc }) {
             className="set-input"
             type="text"
             value={config.model}
-            placeholder="model-id"
+            placeholder={isCodex ? 'Codex default' : 'model-id'}
             spellCheck={false}
             onChange={(e) => updateConfig({ model: e.target.value })}
           />
@@ -1077,26 +1071,6 @@ function AiModelPane({ t }: { t: TFunc }) {
           onBlur={commitMaxTokens}
         />
       </div>
-      <div className="set-field">
-        <div className="set-field-text">
-          <div className="set-field-stack">
-            <div className="set-field-label">{t('setAiGskTools')}</div>
-            <div className="set-field-desc">{t('setAiGskToolsDesc')}</div>
-          </div>
-        </div>
-        {/* locked on with the genspark provider — chat runs through gsk anyway */}
-        <button
-          className="set-switch"
-          role="switch"
-          aria-checked={settings.gskToolsEnabled !== false}
-          aria-label={t('setAiGskTools')}
-          disabled={isGenspark}
-          onClick={() => {
-            setSettings({ ...settings, gskToolsEnabled: settings.gskToolsEnabled === false })
-            touch()
-          }}
-        />
-      </div>
     </>
   )
 }
@@ -1144,11 +1118,15 @@ function AiMediaPane({
   onFileSearchChange?: () => void
   focusBlock?: TestedBlock
 }) {
-  const [mediaCatalog] = useState<AiMediaProviderMeta[]>(
-    () => window.aiOffice.getAiMediaProviders?.() ?? [],
+  const [mediaCatalog] = useState<AiMediaProviderMeta[]>(() =>
+    (window.aiOffice.getAiMediaProviders?.() ?? []).map((item) =>
+      item.id === 'genspark' ? { ...item, label: 'Off' } : item,
+    ),
   )
-  const [searchCatalog] = useState<AiSearchProviderMeta[]>(
-    () => window.aiOffice.getAiSearchProviders?.() ?? [],
+  const [searchCatalog] = useState<AiSearchProviderMeta[]>(() =>
+    (window.aiOffice.getAiSearchProviders?.() ?? []).map((item) =>
+      item.id === 'genspark' ? { ...item, label: 'Automatic' } : item,
+    ),
   )
   const [settings, setSettings] = useState<AiSettings | null>(null)
   const [fileSearch, setFileSearchState] = useState<FileSearchSettings | null>(null)
@@ -1278,7 +1256,7 @@ function AiMediaPane({
       }
       return pending
     }
-    const blocks: [TestedBlock, () => Promise<TestResult>][] = [
+    const blocks: Array<readonly [TestedBlock, () => Promise<TestResult>]> = [
       [
         'search',
         () =>
@@ -1290,9 +1268,15 @@ function AiMediaPane({
                 : (search.providers[search.provider]?.apiKey ?? ''),
           }) ?? Promise.resolve(fallback),
       ],
-      ['image', () => vendorCheck(media.imageProvider)],
-      ['analysis', () => vendorCheck(media.analysisProvider)],
-      ['video', () => vendorCheck(media.videoAnalysisProvider)],
+      ...(media.imageProvider === 'genspark'
+        ? []
+        : [['image', () => vendorCheck(media.imageProvider)] as const]),
+      ...(media.analysisProvider === 'genspark'
+        ? []
+        : [['analysis', () => vendorCheck(media.analysisProvider)] as const]),
+      ...(media.videoAnalysisProvider === 'genspark'
+        ? []
+        : [['video', () => vendorCheck(media.videoAnalysisProvider)] as const]),
     ]
     if (fileSearch?.rerank) {
       blocks.push([
@@ -1561,7 +1545,7 @@ function AiMediaPane({
         {subhead(cap, title)}
         {providerRow(title, id, options, pick)}
         <div className="set-field-desc set-ai-note">
-          {id === 'genspark' ? t('setAiMediaGeminiHint') : meta.description}
+          {id === 'genspark' ? 'Select a provider to enable this feature.' : meta.description}
         </div>
         {id !== 'genspark' && (
           <>
@@ -1614,7 +1598,7 @@ function AiMediaPane({
         )}
         <div className="set-field-desc set-ai-note">
           {search.provider === 'genspark'
-            ? t('setAiSearchGeminiHint')
+            ? 'Uses available search providers and free web search.'
             : search.provider === 'parallel'
               ? t('setAiSearchParallelHint')
               : search.provider === 'keenable'
@@ -1785,44 +1769,19 @@ function AiStatusPill({ status }: { status: AiStatus | null }) {
 }
 
 export interface SettingsModalProps {
-  status: AccountStatus | null
-  loggingOut: boolean
-  /** browser sign-in in progress (spinner shows on the account entry) */
-  loginWaiting: boolean
-  /** device auth URL while waiting — rescue actions when the browser did not auto-open */
-  loginUrl: string | null
-  urlCopied: boolean
-  onOpenLoginUrl: () => void
-  onCopyLoginUrl: () => void
   onClose: () => void
   /** the decision-model search settings were saved; the home search re-judges or drops its current order */
   onFileSearchChange?: () => void
-  /** closes the modal and launches the Genspark login flow (progress shows on the account entry) */
-  onLogin: () => void
-  onLogout: () => void
   /** an installed skill is older than the bundled one: dot on the Integrations entry */
   skillUpdateDue?: boolean
   onSkillUpdateDue?: (due: boolean) => void
-  /** open on this section / block instead of the account page */
+  /** open on this section / block instead of the AI Model page */
   target?: SettingsTarget | null
 }
 
-export function SettingsModal({
-  status,
-  loggingOut,
-  loginWaiting,
-  loginUrl,
-  urlCopied,
-  onOpenLoginUrl,
-  onCopyLoginUrl,
-  onClose,
-  onFileSearchChange,
-  onLogin,
-  onLogout,
-  target,
-}: SettingsModalProps) {
+export function SettingsModal({ onClose, onFileSearchChange, target }: SettingsModalProps) {
   const { lang, setLang, t } = useI18n()
-  const [section, setSection] = useState<SectionId>(target?.section ?? 'account')
+  const [section, setSection] = useState<SectionId>(target?.section ?? 'aiModel')
   useEffect(() => {
     if (target) setSection(target.section)
   }, [target])
@@ -2002,10 +1961,6 @@ export function SettingsModal({
     return t('setDefaultAppDesc')
   })()
 
-  const loggedIn = status?.loggedIn ?? false
-  const email = status?.email ?? ''
-  const displayName = status?.name || (email ? email.split('@')[0] : '')
-
   return (
     <div
       className="set-overlay"
@@ -2042,58 +1997,6 @@ export function SettingsModal({
             ))}
           </nav>
           <div className={'set-pane' + (section === 'aiModel' ? ' set-pane-ai-model' : '')}>
-            {section === 'account' && (
-              <>
-                <h3 className="set-pane-title">{t('setSecAccount')}</h3>
-                <Field
-                  label={t('setAuthorName')}
-                  value={loggedIn ? displayName : t('setNotLoggedIn')}
-                />
-                <Field label={t('setEmail')} value={loggedIn ? email : t('setNotLoggedIn')} />
-                {loggedIn && (
-                  <Field
-                    label={t('credits')}
-                    value={
-                      status?.creditBalance === undefined
-                        ? '—'
-                        : Math.floor(status.creditBalance).toLocaleString('en-US')
-                    }
-                    action={
-                      <button
-                        className="set-btn"
-                        data-tip={t('creditsTip')}
-                        onClick={() => void window.aiOffice.openCreditUsage?.()}
-                      >
-                        {t('setViewUsage')}
-                      </button>
-                    }
-                  />
-                )}
-                <div className="set-pane-footer">
-                  {loggedIn ? (
-                    <button className="set-btn danger" disabled={loggingOut} onClick={onLogout}>
-                      {loggingOut ? t('loggingOut') : t('logout')}
-                    </button>
-                  ) : (
-                    <>
-                      {loginWaiting && loginUrl && (
-                        <>
-                          <button className="set-btn" onClick={onOpenLoginUrl}>
-                            {t('loginOpenManually')}
-                          </button>
-                          <button className="set-btn" onClick={onCopyLoginUrl}>
-                            {urlCopied ? t('loginCopied') : t('loginCopyUrl')}
-                          </button>
-                        </>
-                      )}
-                      <button className="set-btn primary" onClick={onLogin}>
-                        {loginWaiting ? t('waitingShort') : t('loginGemini')}
-                      </button>
-                    </>
-                  )}
-                </div>
-              </>
-            )}
             {section === 'aiModel' && <AiModelPane t={t} />}
             {section === 'aiMedia' && (
               <AiMediaPane
@@ -2588,13 +2491,15 @@ export function SettingsModal({
                       </div>
                       {updateState.phase === 'downloading' ? (
                         <span className="set-field-value">{Math.round(updateState.percent)}%</span>
-                      ) : updateState.phase === 'downloaded' || updateState.phase === 'verifying' ? (
+                      ) : updateState.phase === 'downloaded' ||
+                        updateState.phase === 'verifying' ? (
                         <button
                           type="button"
                           className="set-update-btn"
                           disabled={installingUpdate || updateState.phase === 'verifying'}
                           onClick={() => {
-                            if (installingUpdateRef.current || updateState.phase !== 'downloaded') return
+                            if (installingUpdateRef.current || updateState.phase !== 'downloaded')
+                              return
                             installingUpdateRef.current = true
                             setInstallingUpdate(true)
                             void Promise.resolve(window.aiOffice.installUpdate?.())
@@ -2694,9 +2599,9 @@ export function SettingsModal({
                 <div className="set-field set-about-credit">
                   <div className="set-field-text">
                     <div className="set-field-stack">
-                      <div className="set-field-label">DT Office</div>
+                      <div className="set-field-label">DTOffice</div>
                       <div className="set-field-desc">
-                        DT Office v1.0 được phát triển bởi Van Loi Nguyen
+                        DTOffice v1.0 được phát triển bởi Van Loi Nguyen
                       </div>
                     </div>
                     <span className="set-about-badge">v1.0 · Van Loi Nguyen</span>

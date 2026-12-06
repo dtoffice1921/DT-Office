@@ -22,7 +22,7 @@ async function zipBuffers(path: string): Promise<Map<string, Buffer>> {
   return out
 }
 
-describe('genoffice docx (docs editor under jsdom)', () => {
+describe('dtoffice docx (docs editor under jsdom)', () => {
   it('creates a document from markdown and from a restricted-HTML fragment', async () => {
     const dir = tempDir()
     const md = join(dir, 'report.md')
@@ -41,7 +41,7 @@ describe('genoffice docx (docs editor under jsdom)', () => {
     const html = join(dir, 'brief.html')
     writeFileSync(
       html,
-      '<h1>Brief</h1><p>Hello <strong>genoffice</strong>.</p><ul><li>one</li><li>two</li></ul>',
+      '<h1>Brief</h1><p>Hello <strong>dtoffice</strong>.</p><ul><li>one</li><li>two</li></ul>',
     )
     const fromHtml = join(dir, 'brief.docx')
     const h = await run(['create', '--type', 'docx', '--from', html, '--out', fromHtml, '--json'])
@@ -75,7 +75,7 @@ describe('genoffice docx (docs editor under jsdom)', () => {
       JSON.stringify([
         { op: 'findReplace', find: firstText.split(' ')[0], replace: 'GENOFFICE' },
         { op: 'setFont', target: { blockIndexes: [0] }, color: 'FF0000', bold: true },
-        { op: 'insert_content', afterBlockIndex: 0, html: '<p>Inserted by genoffice.</p>' },
+        { op: 'insert_content', afterBlockIndex: 0, html: '<p>Inserted by dtoffice.</p>' },
         {
           op: 'replace_blocks',
           startBlockIndex: 2,
@@ -93,13 +93,13 @@ describe('genoffice docx (docs editor under jsdom)', () => {
     expect(applied.code).toBe(0)
     expect(applied.json().detail.blocks).toBe(before.blocks + 1)
     const xml = await documentXml(copy)
-    expect(xml).toContain('Inserted by genoffice.')
+    expect(xml).toContain('Inserted by dtoffice.')
     expect(xml).toContain('Replaced heading')
     expect(xml).toContain('GENOFFICE')
     expect(xml).toContain('<w:color w:val="FF0000"/>')
 
     const after = await run(['docs', 'read', copy, '--range', '1', '--json'])
-    expect(after.json().detail.items[0].text).toBe('Inserted by genoffice.')
+    expect(after.json().detail.items[0].text).toBe('Inserted by dtoffice.')
   })
 
   it('restructures a table: rows, columns, merges, cell format and style land in the docx', async () => {
@@ -493,7 +493,7 @@ describe('genoffice docx (docs editor under jsdom)', () => {
   })
 })
 
-describe('genoffice convert docx → md', () => {
+describe('dtoffice convert docx → md', () => {
   it('round-trips headings, marks, lists and tables through the two editors', async () => {
     const dir = tempDir()
     const md = join(dir, 'in.md')
@@ -630,7 +630,7 @@ async function zipOf(path: string): Promise<JSZip> {
   return JSZip.loadAsync(readFileSync(path))
 }
 
-describe('genoffice docs: comments, revisions, header/footer, images, charts', () => {
+describe('dtoffice docs: comments, revisions, header/footer, images, charts', () => {
   it('reads comment threads and tracked changes with block indexes', async () => {
     const dir = tempDir()
     const path = await reviewFixture(dir)

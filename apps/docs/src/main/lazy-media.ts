@@ -4,13 +4,13 @@ import { open, stat } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { inflateRaw } from 'node:zlib'
 import { protocol } from 'electron'
-import { DOCX_MEDIA_SCHEME_PRIVILEGE } from '@genoffice/electron-utils'
+import { DOCX_MEDIA_SCHEME_PRIVILEGE } from '@dtoffice/electron-utils'
 import { takeHandoff } from './byte-handoff'
 import {
   LAZY_MEDIA_SCHEME,
   isLazyMediaPart,
   parseLazyMediaUrl,
-} from '@genoffice/docx-engine/lazy-media'
+} from '@dtoffice/docx-engine/lazy-media'
 import {
   bufferSource,
   lazyMediaHashesIn,
@@ -20,7 +20,7 @@ import {
   slimDocx,
   type ZipEntry,
   type ZipFile,
-} from '@genoffice/docx-engine/zip-splice'
+} from '@dtoffice/docx-engine/zip-splice'
 
 /** documents carrying at least this much browser-decodable media open lazily:
  *  below it the pictures ride along as data URLs (a copy in the model, the DOM

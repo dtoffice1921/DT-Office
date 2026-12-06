@@ -2,7 +2,7 @@
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { app, net } from 'electron'
-import type { OpenedPptx } from '@genoffice/pptx-engine'
+import type { OpenedPptx } from '@dtoffice/pptx-engine'
 import {
   downloadCatalogEntry as downloadEntry,
   downloadFontFamily as downloadFromStore,
@@ -11,8 +11,8 @@ import {
   normalizeCdnBaseUrl,
   type CatalogEntry,
   type FontStoreEnv,
-} from '@genoffice/electron-utils/font-store'
-import { FONT_CATALOG, type CatalogFamily } from '@genoffice/electron-utils/font-catalog'
+} from '@dtoffice/electron-utils/font-store'
+import { FONT_CATALOG, type CatalogFamily } from '@dtoffice/electron-utils/font-catalog'
 import { familyAvailable, fontFileFamilies, setUserFontDir } from './fonts'
 
 export { FONT_CATALOG, normalizeCdnBaseUrl }
@@ -32,7 +32,10 @@ export function extractFontCdnBaseUrl(pkg: unknown): string | null {
  * all downloadable-font UI stays disabled while local font installation works.
  */
 export function fontCdnBaseUrl(): string | null {
-  if (!app.isPackaged) return normalizeCdnBaseUrl(process.env.GENOFFICE_FONT_CDN_URL)
+  if (!app.isPackaged)
+    return normalizeCdnBaseUrl(
+      process.env.DTOFFICE_FONT_CDN_URL ?? process.env.GENOFFICE_FONT_CDN_URL,
+    )
   try {
     const pkg = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8')) as unknown
     return extractFontCdnBaseUrl(pkg)

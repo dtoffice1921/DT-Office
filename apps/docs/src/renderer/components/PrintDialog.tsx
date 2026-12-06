@@ -18,7 +18,7 @@ import {
   resolvePrinterSelection,
   type PrinterCapabilities,
   type PrinterNoticeKind,
-} from '@genoffice/electron-utils/print-selection'
+} from '@dtoffice/electron-utils/print-selection'
 import type { PrintDuplex, PrintPaper, PrinterInfo } from '../../shared/ipc'
 import { useI18n } from '../i18n/locale'
 import { parsePrintRange } from '../print-range'
@@ -128,32 +128,39 @@ export function PrintDialog({
     }
   }, [])
 
-  const loadPrinters = useCallback(async (preserveSelection: boolean) => {
-    const req = ++printerReqRef.current
-    try {
-      const inv = await window.desktop.listPrinters()
-      if (req !== printerReqRef.current) return
-      setPrinters(inv.printers)
-      const sel = preserveSelection
-        ? refreshPrinterSelection(inv, deviceNameRef.current, SYSTEM_DIALOG)
-        : resolvePrinterSelection(inv)
-      setDeviceName(sel.selectedDevice)
-      setPrinterNotice({
-        kind: sel.noticeKind,
-        unavailableName: sel.unavailableDefaultName,
-      })
-      setPrintersLoaded(true)
-      if (preserveSelection && sel.selectedDevice && sel.selectedDevice === deviceNameRef.current) {
-        void loadCapabilities(sel.selectedDevice)
+  const loadPrinters = useCallback(
+    async (preserveSelection: boolean) => {
+      const req = ++printerReqRef.current
+      try {
+        const inv = await window.desktop.listPrinters()
+        if (req !== printerReqRef.current) return
+        setPrinters(inv.printers)
+        const sel = preserveSelection
+          ? refreshPrinterSelection(inv, deviceNameRef.current, SYSTEM_DIALOG)
+          : resolvePrinterSelection(inv)
+        setDeviceName(sel.selectedDevice)
+        setPrinterNotice({
+          kind: sel.noticeKind,
+          unavailableName: sel.unavailableDefaultName,
+        })
+        setPrintersLoaded(true)
+        if (
+          preserveSelection &&
+          sel.selectedDevice &&
+          sel.selectedDevice === deviceNameRef.current
+        ) {
+          void loadCapabilities(sel.selectedDevice)
+        }
+      } catch {
+        if (req !== printerReqRef.current) return
+        setPrinters([])
+        setDeviceName('')
+        setPrinterNotice({ kind: 'no-printers' })
+        setPrintersLoaded(true)
       }
-    } catch {
-      if (req !== printerReqRef.current) return
-      setPrinters([])
-      setDeviceName('')
-      setPrinterNotice({ kind: 'no-printers' })
-      setPrintersLoaded(true)
-    }
-  }, [loadCapabilities])
+    },
+    [loadCapabilities],
+  )
 
   useEffect(() => {
     void loadPrinters(false)
@@ -238,14 +245,19 @@ export function PrintDialog({
       )
     : (capabilities?.defaultPageSize ?? null)
   const mediaOpt = capabilities?.options.find((o) => o.name === 'MediaType')
-  const selectedMediaType = mediaOpt ? (driverPicks['MediaType'] ?? mediaOpt.defaultValue ?? null) : null
+  const selectedMediaType = mediaOpt
+    ? (driverPicks['MediaType'] ?? mediaOpt.defaultValue ?? null)
+    : null
   const duplexAvailability =
     !systemDialog && deviceName !== '' && capabilitiesLoaded
       ? isDuplexAllowedForSelection(capabilities, matchedPageSize, selectedMediaType)
       : { allowed: false, reason: 'printer-unsupported' as const }
-  const duplexAllowed = !systemDialog && deviceName !== '' && capabilitiesLoaded && duplexAvailability.allowed
+  const duplexAllowed =
+    !systemDialog && deviceName !== '' && capabilitiesLoaded && duplexAvailability.allowed
   const availableDuplexModes = DUPLEX_MODES.filter(
-    (m) => m === 'simplex' || (duplexAllowed && (capabilities?.supportedDuplexModes.includes(m) ?? false)),
+    (m) =>
+      m === 'simplex' ||
+      (duplexAllowed && (capabilities?.supportedDuplexModes.includes(m) ?? false)),
   )
   const effectiveDuplex: PrintDuplex =
     duplexAllowed && availableDuplexModes.includes(duplex) ? duplex : 'simplex'
@@ -422,19 +434,22 @@ export function PrintDialog({
                   ))}
                 </select>
               </label>
-              {!systemDialog && deviceName !== '' && capabilitiesLoaded && !duplexAvailability.allowed && (
-                <div className="print-duplex-notice" role="status">
-                  {duplexAvailability.reason === 'paper-size-unsupported'
-                    ? t('appPrintDuplexPaperUnsupported', {
-                        size: duplexAvailability.detail ?? '',
-                      })
-                    : duplexAvailability.reason === 'media-type-unsupported'
-                      ? t('appPrintDuplexMediaUnsupported', {
-                          type: duplexAvailability.detail ?? '',
+              {!systemDialog &&
+                deviceName !== '' &&
+                capabilitiesLoaded &&
+                !duplexAvailability.allowed && (
+                  <div className="print-duplex-notice" role="status">
+                    {duplexAvailability.reason === 'paper-size-unsupported'
+                      ? t('appPrintDuplexPaperUnsupported', {
+                          size: duplexAvailability.detail ?? '',
                         })
-                      : t('appPrintDuplexPrinterUnsupported')}
-                </div>
-              )}
+                      : duplexAvailability.reason === 'media-type-unsupported'
+                        ? t('appPrintDuplexMediaUnsupported', {
+                            type: duplexAvailability.detail ?? '',
+                          })
+                        : t('appPrintDuplexPrinterUnsupported')}
+                  </div>
+                )}
               {!systemDialog &&
                 capabilities?.options.map((opt) => (
                   <label className="print-field" key={opt.name}>
@@ -508,7 +523,14 @@ export function PrintDialog({
           <button onClick={onClose}>{t('appCancel')}</button>
           <button
             className="primary"
-            disabled={!ready || !selected || selected.length === 0 || printing || !printersLoaded || !deviceName}
+            disabled={
+              !ready ||
+              !selected ||
+              selected.length === 0 ||
+              printing ||
+              !printersLoaded ||
+              !deviceName
+            }
             onClick={() => void doPrint()}
           >
             {printing ? t('appPrintProgress') : t('appPrintTitle')}

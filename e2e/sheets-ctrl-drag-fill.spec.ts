@@ -7,7 +7,7 @@ import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
 // the preload exposes window.__genofficeDebug only under this env var; the
 // spec seeds cells and reads them back through Univer's Facade
-process.env.GENOFFICE_DEBUG_HOOKS = '1'
+process.env.DTOFFICE_DEBUG_HOOKS = '1'
 
 /**
  * Excel's Ctrl+drag on the fill handle (genoffice#808): a lone number fills

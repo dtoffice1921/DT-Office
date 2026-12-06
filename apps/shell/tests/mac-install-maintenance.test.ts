@@ -30,8 +30,8 @@ function makeDeps(
   const deps: MacInstallMaintenanceDeps = {
     platform: 'darwin',
     packaged: true,
-    exePath: '/Applications/DT Office.app/Contents/MacOS/DT Office',
-    resourcesPath: '/Applications/DT Office.app/Contents/Resources',
+    exePath: '/Applications/DTOffice.app/Contents/MacOS/DTOffice',
+    resourcesPath: '/Applications/DTOffice.app/Contents/Resources',
     version: '1.0.0',
     argv: [],
     env: {},
@@ -63,14 +63,14 @@ function makeDeps(
 
 describe('isManagedApplicationsInstall', () => {
   it('accepts /Applications and ~/Applications only', () => {
-    expect(isManagedApplicationsInstall('/Applications/DT Office.app', '/Users/alice')).toBe(true)
+    expect(isManagedApplicationsInstall('/Applications/DTOffice.app', '/Users/alice')).toBe(true)
     expect(
-      isManagedApplicationsInstall('/Users/alice/Applications/DT Office.app', '/Users/alice'),
+      isManagedApplicationsInstall('/Users/alice/Applications/DTOffice.app', '/Users/alice'),
     ).toBe(true)
     expect(
-      isManagedApplicationsInstall('/Users/alice/Downloads/DT Office.app', '/Users/alice'),
+      isManagedApplicationsInstall('/Users/alice/Downloads/DTOffice.app', '/Users/alice'),
     ).toBe(false)
-    expect(isManagedApplicationsInstall('/Volumes/DT Office/DT Office.app', '/Users/alice')).toBe(
+    expect(isManagedApplicationsInstall('/Volumes/DTOffice/DTOffice.app', '/Users/alice')).toBe(
       false,
     )
   })
@@ -85,32 +85,32 @@ describe('maintainMacInstall', () => {
     expect(await maintainMacInstall(win.deps)).toEqual({ refreshed: false, removedDuplicates: [] })
 
     const dmg = makeDeps({
-      exePath: '/Volumes/DT Office/DT Office.app/Contents/MacOS/DT Office',
-      resourcesPath: '/Volumes/DT Office/DT Office.app/Contents/Resources',
+      exePath: '/Volumes/DTOffice/DTOffice.app/Contents/MacOS/DTOffice',
+      resourcesPath: '/Volumes/DTOffice/DTOffice.app/Contents/Resources',
     })
     expect(await maintainMacInstall(dmg.deps)).toEqual({ refreshed: false, removedDuplicates: [] })
     expect(dmg.ran).toEqual([])
   })
 
   it('refreshes LaunchServices, bundle mtime, and Dock icon when version changes', async () => {
-    const files = new Set(['/Applications/DT Office.app/Contents/Resources/icon.png'])
+    const files = new Set(['/Applications/DTOffice.app/Contents/Resources/icon.png'])
     const { deps, settings, touched, ran, dockIcons } = makeDeps({}, files)
-    settings.macInstallState = { version: '0.12.0', bundlePath: '/Applications/DT Office.app' }
+    settings.macInstallState = { version: '0.12.0', bundlePath: '/Applications/DTOffice.app' }
 
     const res = await maintainMacInstall(deps)
     expect(res.refreshed).toBe(true)
-    expect(touched).toEqual(['/Applications/DT Office.app'])
-    expect(ran).toEqual([{ cmd: LSREGISTER_PATH, args: ['-f', '/Applications/DT Office.app'] }])
-    expect(dockIcons).toEqual(['/Applications/DT Office.app/Contents/Resources/icon.png'])
+    expect(touched).toEqual(['/Applications/DTOffice.app'])
+    expect(ran).toEqual([{ cmd: LSREGISTER_PATH, args: ['-f', '/Applications/DTOffice.app'] }])
+    expect(dockIcons).toEqual(['/Applications/DTOffice.app/Contents/Resources/icon.png'])
     expect(settings.macInstallState).toEqual({
       version: '1.0.0',
-      bundlePath: '/Applications/DT Office.app',
+      bundlePath: '/Applications/DTOffice.app',
     })
   })
 
   it('does not re-register LaunchServices when already refreshed on the same version and path', async () => {
     const { deps, settings, touched, ran } = makeDeps()
-    settings.macInstallState = { version: '1.0.0', bundlePath: '/Applications/DT Office.app' }
+    settings.macInstallState = { version: '1.0.0', bundlePath: '/Applications/DTOffice.app' }
 
     const res = await maintainMacInstall(deps)
     expect(res.refreshed).toBe(false)
@@ -118,9 +118,9 @@ describe('maintainMacInstall', () => {
     expect(ran).toEqual([])
   })
 
-  it('removes legacy GenOffice.app and older duplicate DT Office.app only when bundleId matches', async () => {
+  it('removes legacy GenOffice.app and older duplicate DTOffice.app only when bundleId matches', async () => {
     const legacySystem = '/Applications/GenOffice.app'
-    const dupUser = '/Users/tester/Applications/DT Office.app'
+    const dupUser = '/Users/tester/Applications/DTOffice.app'
     const unrelatedApp = '/Applications/OtherOffice.app'
     const files = new Set([legacySystem, dupUser, unrelatedApp])
     const metas: Record<string, MacBundleMeta | null> = {
@@ -139,7 +139,7 @@ describe('maintainMacInstall', () => {
 
   it('never trashes a bundle whose CFBundleIdentifier differs or is strictly newer', async () => {
     const spoofLegacy = '/Applications/GenOffice.app'
-    const newerSibling = '/Users/tester/Applications/DT Office.app'
+    const newerSibling = '/Users/tester/Applications/DTOffice.app'
     const files = new Set([spoofLegacy, newerSibling])
     const metas: Record<string, MacBundleMeta | null> = {
       [spoofLegacy]: { bundleId: 'com.other.vendor', version: '1.0.0' },
@@ -153,12 +153,12 @@ describe('maintainMacInstall', () => {
   })
 
   it('never scans duplicates when running outside /Applications or ~/Applications', async () => {
-    const files = new Set(['/Applications/GenOffice.app'])
-    const metas = { '/Applications/GenOffice.app': { bundleId: MAC_BUNDLE_ID, version: '0.9.0' } }
+    const files = new Set(['/Applications/DTOffice.app'])
+    const metas = { '/Applications/DTOffice.app': { bundleId: MAC_BUNDLE_ID, version: '0.9.0' } }
     const { deps, trashed } = makeDeps(
       {
-        exePath: '/Users/tester/Downloads/DT Office.app/Contents/MacOS/DT Office',
-        resourcesPath: '/Users/tester/Downloads/DT Office.app/Contents/Resources',
+        exePath: '/Users/tester/Downloads/DTOffice.app/Contents/MacOS/DTOffice',
+        resourcesPath: '/Users/tester/Downloads/DTOffice.app/Contents/Resources',
         argv: ['--updated'],
       },
       files,

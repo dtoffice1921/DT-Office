@@ -4,7 +4,7 @@ import {
   mergeFieldText,
   splitInstruction,
   type MergeRecord,
-} from '@genoffice/docx-engine'
+} from '@dtoffice/docx-engine'
 import type { PmNode } from '../editor/convert'
 
 /**

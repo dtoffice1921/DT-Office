@@ -82,10 +82,7 @@ describe('resolveNamingProvider', () => {
     const prev = process.env.GEMINI_API_KEY
     process.env.GEMINI_API_KEY = 'gemini-env-key'
     try {
-      const resolved = resolveNamingProvider(
-        { provider: 'not-a-provider', providers: {} },
-        '',
-      )
+      const resolved = resolveNamingProvider({ provider: 'not-a-provider', providers: {} }, '')
       expect(resolved?.provider).toBe('gemini')
     } finally {
       if (prev === undefined) delete process.env.GEMINI_API_KEY
@@ -99,7 +96,7 @@ describe('resolveNamingProvider', () => {
   })
 
   it("resolves a custom endpoint's key from the environment", () => {
-    process.env.GENOFFICE_NAMING_TEST_KEY = 'from-env'
+    process.env.DTOFFICE_NAMING_TEST_KEY = 'from-env'
     try {
       const resolved = resolveNamingProvider(
         {
@@ -109,7 +106,7 @@ describe('resolveNamingProvider', () => {
               apiKey: '',
               model: 'local-model',
               baseUrl: 'http://127.0.0.1:11434/v1',
-              profile: { apiKeyEnv: 'GENOFFICE_NAMING_TEST_KEY' },
+              profile: { apiKeyEnv: 'DTOFFICE_NAMING_TEST_KEY' },
             },
           },
         },
@@ -118,7 +115,7 @@ describe('resolveNamingProvider', () => {
       expect(resolved?.provider).toBe('custom')
       expect(resolved?.config.apiKey).toBe('from-env')
     } finally {
-      delete process.env.GENOFFICE_NAMING_TEST_KEY
+      delete process.env.DTOFFICE_NAMING_TEST_KEY
     }
   })
 })

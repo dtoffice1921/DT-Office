@@ -15,7 +15,7 @@ import {
   type CliContext,
   type CreateDocumentFormat,
   type KbFileInfo,
-} from '@genoffice/agent-core'
+} from '@dtoffice/agent-core'
 import {
   AiComposer,
   AiModelPicker,
@@ -28,10 +28,9 @@ import {
   createFileNav,
   Markdown,
   type AiTokenUsageView,
-} from '@genoffice/ui'
-import type { AiSettings } from '@genoffice/ai-provider'
-import { activeProvider } from '@genoffice/ai-provider/browser'
-import type { ChatMessage, ChatMeta, ProjectApi } from '@genoffice/project-store'
+} from '@dtoffice/ui'
+import type { AiSettings } from '@dtoffice/ai-provider'
+import type { ChatMessage, ChatMeta, ProjectApi } from '@dtoffice/project-store'
 import { useI18n } from './locale'
 import type { AttachmentAddResult } from '../../shared/home-api'
 import { AskAttachments } from './AskAttachments'
@@ -197,8 +196,6 @@ export function KbAskPanel({
   const [dragOver, setDragOver] = useState(false)
   const [busy, setBusy] = useState(false)
   const [corpusCount, setCorpusCount] = useState<number | null>(null)
-  const [gskEmail, setGskEmail] = useState<string | null>(null)
-  const [provider, setProvider] = useState<string | null>(null)
   const corpusRef = useRef<KbFileInfo[]>([])
   const settingsRef = useRef<AiSettings | null>(null)
   const loopRef = useRef<AgentLoop<unknown> | null>(null)
@@ -345,7 +342,6 @@ export function KbAskPanel({
       .aiGetSettings()
       .then((settings) => {
         settingsRef.current = settings
-        setProvider(activeProvider(settings))
       })
       .catch(() => undefined)
   }
@@ -379,10 +375,6 @@ export function KbAskPanel({
       })
       .catch(() => setCorpusCount(0))
     refreshSettings()
-    void window.aiOffice
-      .aiGskStatus()
-      .then((status) => setGskEmail(status.loggedIn ? (status.email ?? '') : null))
-      .catch(() => undefined)
     const cliSkill = createCliSkill({
       context: () => cliContextRef.current,
       run: (request) =>
@@ -933,9 +925,6 @@ export function KbAskPanel({
           <IconInfo />
           {t('askNoSave')}
         </p>
-      )}
-      {gskEmail === null && provider === 'genspark' && (
-        <p className="kb-ask-login">{t('askNeedsLogin')}</p>
       )}
       {attachNotice && (
         <p className="kb-ask-notice" role="status">

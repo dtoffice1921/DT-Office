@@ -625,6 +625,8 @@ const config = {
   // Preserve signed-update, NSIS and OS association identity.
   appId: 'com.genoffice.app',
   productName: 'DTOffice',
+  copyright:
+    'Copyright © 2026 Van Loi Nguyen. Based on GenOffice, Copyright 2026 Mainfunc, Inc. Licensed under the Apache License 2.0.',
   icon: 'build/dt-office.png',
   // Resolved from the installed electron package so dependency bumps can
   // never leave a stale hard-coded pin behind (packaging would silently ship
@@ -777,6 +779,8 @@ const config = {
     extendInfo: {
       CFBundleDisplayName: 'DTOffice',
       CFBundleName: 'DTOffice',
+      NSHumanReadableCopyright:
+        'Copyright © 2026 Van Loi Nguyen. Based on GenOffice, Copyright 2026 Mainfunc, Inc. Licensed under the Apache License 2.0.',
       NSMicrophoneUsageDescription: 'DTOffice records your narration when you record a slide show.',
       NSDownloadsFolderUsageDescription:
         'DTOffice needs access to your Downloads folder to open and save documents.',

@@ -1,7 +1,7 @@
 {
   "name": "@dtoffice/shell",
   "productName": "DTOffice",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "license": "Apache-2.0",
   "homepage": "https://github.com/dtoffice1921/DT-Office",
   "private": true,

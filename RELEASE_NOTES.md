@@ -1,5 +1,13 @@
 # Ghi chú phát hành DTOffice
 
+## 1.0.9
+
+- Chuyển liên kết repository GitHub và API đếm sao sang `dtoffice1921/DT-Office`.
+- Báo cáo đầy đủ trường hợp khóa `fileSearch.jevKeys` không giải mã được trong `unreadableSecrets` cùng kiểm thử tương ứng.
+- Ghi công DT Office và liệt kê các thay đổi ở đầu tệp `NOTICE` (giữ nguyên toàn bộ `NOTICE` gốc của GenOffice / Mainfunc, Inc.), bổ sung `LICENSE`, `NOTICE` và `LICENSE-UNICODE.txt` vào `extraResources` của bản đóng gói, và hiển thị dòng ghi công GenOffice trong hộp thoại About.
+- Cập nhật trường `author`, `NSHumanReadableCopyright` và siêu dữ liệu gói Linux / Flatpak (`Van Loi Nguyen <dtoffice1921@gmail.com>`, `io.github.dtoffice1921`, `dtoffice1921/DT-Office`).
+- Gỡ nút và kênh `genoffice.ai/join`, đổi URL thăm dò proxy hệ thống (`resolveProxy`) sang `https://github.com/`, và cập nhật thông báo `aiCreditsExhausted` trên mọi ngôn ngữ.
+
 ## 1.0.8
 
 - Đồng bộ tên sản phẩm thành **DTOffice**, lệnh thao tác tài liệu thành `dtoffice` và tên các gói nội bộ thành `@dtoffice/*`.

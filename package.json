@@ -1,7 +1,7 @@
 {
   "name": "dtoffice",
   "productName": "DTOffice",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "private": true,
   "description": "AI-native office suite (docs, sheets, slides, pdf, markdown, html)",
   "license": "Apache-2.0",

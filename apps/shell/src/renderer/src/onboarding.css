@@ -124,10 +124,6 @@
 
 /* each glyph carries different padding inside its canvas; pull it out so the
  * visible left edge of the artwork sits on the text axis below */
-.onb-art-gift {
-  margin-left: -6px;
-}
-
 .onb-art-check {
   margin-left: -4px;
 }
@@ -237,66 +233,6 @@
 
 .onb-star-btn:hover {
   color: var(--onb-cta-hover-text);
-  background: var(--onb-brand);
-}
-
-/* slide 2's offer: quiet gray lead-in, then the amount in large brand-blue
- * type, grouped with the Join CTA in one panel so the page reads as
- * info / offer / navigation */
-.onb-offer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  width: 100%;
-  margin-top: 14px;
-  padding: 17px 16px;
-  border-radius: 12px;
-  background: var(--onb-bg-panel);
-}
-
-.onb-credits {
-  margin: 0;
-  font-size: 16px;
-  letter-spacing: -0.154px;
-  line-height: 1.5;
-  color: var(--onb-text-secondary);
-}
-
-.onb-credits strong {
-  display: block;
-  margin-top: 4px;
-  color: var(--onb-brand);
-  font-size: 22px;
-  font-weight: 700;
-  font-style: italic;
-  letter-spacing: -0.3px;
-  line-height: normal;
-}
-
-/* the offer CTA is the dialog's standout action: a weighted blue outline —
- * 1.5px border + semibold + a faint blue seat-shadow so it doesn't float on
- * the tinted panel — inverting to solid blue on hover */
-.onb-join {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-  padding: 10.5px 22.5px;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: -0.154px;
-  color: var(--onb-brand);
-  background: #fff;
-  border: 1.5px solid var(--onb-brand);
-  border-radius: 12px;
-  box-shadow: 0 1px 3px rgba(15, 127, 255, 0.18);
-  cursor: pointer;
-  transition: all var(--onb-transition);
-}
-
-.onb-join:hover {
-  color: #fff;
   background: var(--onb-brand);
 }
 

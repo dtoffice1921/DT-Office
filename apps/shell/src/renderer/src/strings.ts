@@ -472,8 +472,6 @@ export const strings = {
     onbBody1: '创建文档、制作表格、生成演示、审阅 PDF。AI 深度融入每个环节。',
     onbTitle2: '这只是一个开始',
     onbBody2: 'DTOffice 目前处于 alpha 阶段。欢迎加入 GenTeam 群聊，分享反馈，一起塑造它的未来。',
-    onbCredits: '活跃贡献者可获得 **1,000+ Gemini 积分**',
-    onbJoinGenTeam: '加入 GenTeam',
     onbSkip: '跳过',
     onbNext: '下一步',
     onbStart: '开始使用',
@@ -1031,8 +1029,6 @@ export const strings = {
     onbTitle2: 'This is just the beginning',
     onbBody2:
       'DTOffice is still in alpha. Join the group chat on GenTeam to share feedback and help shape what comes next.',
-    onbCredits: 'Active contributors get **1,000+ Gemini credits**',
-    onbJoinGenTeam: 'Join GenTeam',
     onbSkip: 'Skip',
     onbNext: 'Next',
     onbStart: 'Get started',
@@ -1596,8 +1592,6 @@ export const strings = {
     onbTitle2: 'Đây mới chỉ là khởi đầu',
     onbBody2:
       'DTOffice vẫn đang trong giai đoạn alpha. Hãy tham gia nhóm trò chuyện trên GenTeam để chia sẻ phản hồi và định hình những bước phát triển tiếp theo.',
-    onbCredits: 'Thành viên đóng góp tích cực nhận được **1.000+ credit Gemini**',
-    onbJoinGenTeam: 'Tham gia GenTeam',
     onbSkip: 'Bỏ qua',
     onbNext: 'Tiếp theo',
     onbStart: 'Bắt đầu',
@@ -2164,8 +2158,6 @@ export const strings = {
     onbTitle2: 'Bu daha başlangıç',
     onbBody2:
       'DTOffice hâlâ alfa aşamasında. Geri bildirim paylaşmak ve sıradakileri şekillendirmeye yardım etmek için GenTeam’deki grup sohbetine katılın.',
-    onbCredits: 'Etkin katkıda bulunanlar **1.000+ Gemini kredisi** kazanır',
-    onbJoinGenTeam: 'GenTeam’e katıl',
     onbSkip: 'Atla',
     onbNext: 'İleri',
     onbStart: 'Başlayın',
@@ -2741,8 +2733,6 @@ export const strings = {
     onbTitle2: 'これはまだ始まりにすぎません',
     onbBody2:
       'DTOffice はまだアルファ版です。GenTeam のグループチャットに参加して、フィードバックを共有し、今後の開発を一緒に形作りましょう。',
-    onbCredits: 'アクティブな貢献者への特典 **1,000+ Gemini クレジット**',
-    onbJoinGenTeam: 'GenTeam に参加',
     onbSkip: 'スキップ',
     onbNext: '次へ',
     onbStart: 'はじめる',
@@ -3308,8 +3298,6 @@ export const strings = {
     onbTitle2: '이제 시작일 뿐입니다',
     onbBody2:
       'DTOffice는 아직 알파 단계입니다. GenTeam 그룹 채팅에 참여해 피드백을 공유하고 앞으로의 방향을 함께 만들어 가세요.',
-    onbCredits: '활발한 기여자를 위한 혜택 **1,000+ Gemini 크레딧**',
-    onbJoinGenTeam: 'GenTeam 참여하기',
     onbSkip: '건너뛰기',
     onbNext: '다음',
     onbStart: '시작하기',
@@ -3893,8 +3881,6 @@ export const strings = {
     onbTitle2: 'Ce n’est qu’un début',
     onbBody2:
       'DTOffice est encore en alpha. Rejoignez la discussion de groupe sur GenTeam pour partager vos retours et façonner la suite.',
-    onbCredits: 'Les contributeurs actifs reçoivent **1 000+ crédits Gemini**',
-    onbJoinGenTeam: 'Rejoindre GenTeam',
     onbSkip: 'Passer',
     onbNext: 'Suivant',
     onbStart: 'Commencer',
@@ -4480,8 +4466,6 @@ export const strings = {
     onbTitle2: 'Das ist erst der Anfang',
     onbBody2:
       'DTOffice ist noch in der Alpha-Phase. Treten Sie dem Gruppenchat auf GenTeam bei, um Feedback zu teilen und die Zukunft mitzugestalten.',
-    onbCredits: 'Aktive Mitwirkende erhalten **1.000+ Gemini-Guthaben**',
-    onbJoinGenTeam: 'GenTeam beitreten',
     onbSkip: 'Überspringen',
     onbNext: 'Weiter',
     onbStart: 'Loslegen',
@@ -5064,8 +5048,6 @@ export const strings = {
     onbTitle2: 'Esto es solo el comienzo',
     onbBody2:
       'DTOffice aún está en alfa. Únete al chat grupal en GenTeam para compartir comentarios y ayudar a dar forma a lo que viene.',
-    onbCredits: 'Los colaboradores activos reciben **1.000+ créditos de Gemini**',
-    onbJoinGenTeam: 'Unirse a GenTeam',
     onbSkip: 'Omitir',
     onbNext: 'Siguiente',
     onbStart: 'Empezar',
@@ -5630,8 +5612,6 @@ export const strings = {
     onbTitle2: 'นี่เป็นเพียงจุดเริ่มต้น',
     onbBody2:
       'DTOffice ยังอยู่ในช่วงอัลฟ่า เข้าร่วมแชทกลุ่มบน GenTeam เพื่อแบ่งปันความคิดเห็นและร่วมกำหนดทิศทางต่อไป',
-    onbCredits: 'ผู้มีส่วนร่วมอย่างต่อเนื่องจะได้รับ **เครดิต Gemini กว่า 1,000**',
-    onbJoinGenTeam: 'เข้าร่วม GenTeam',
     onbSkip: 'ข้าม',
     onbNext: 'ถัดไป',
     onbStart: 'เริ่มใช้งาน',
@@ -6205,8 +6185,6 @@ export const strings = {
     onbTitle2: 'Ini baru permulaan',
     onbBody2:
       'DTOffice masih dalam tahap alpha. Gabung obrolan grup di GenTeam untuk berbagi masukan dan ikut menentukan arah ke depan.',
-    onbCredits: 'Kontributor aktif mendapat **1.000+ kredit Gemini**',
-    onbJoinGenTeam: 'Gabung GenTeam',
     onbSkip: 'Lewati',
     onbNext: 'Berikutnya',
     onbStart: 'Mulai',
@@ -6781,8 +6759,6 @@ export const strings = {
     onbTitle2: 'Это только начало',
     onbBody2:
       'DTOffice пока в альфа-версии. Присоединяйтесь к групповому чату в GenTeam, чтобы делиться отзывами и влиять на дальнейшее развитие.',
-    onbCredits: 'Активные участники получают **1000+ кредитов Gemini**',
-    onbJoinGenTeam: 'Присоединиться к GenTeam',
     onbSkip: 'Пропустить',
     onbNext: 'Далее',
     onbStart: 'Начать',
@@ -7350,8 +7326,6 @@ export const strings = {
     onbTitle2: 'هذه مجرد البداية',
     onbBody2:
       'لا يزال DTOffice في مرحلة ألفا. انضم إلى الدردشة الجماعية على GenTeam لمشاركة ملاحظاتك والمساهمة في تشكيل المستقبل.',
-    onbCredits: 'يحصل المساهمون النشطون على **+1,000 من أرصدة Gemini**',
-    onbJoinGenTeam: 'الانضمام إلى GenTeam',
     onbSkip: 'تخطي',
     onbNext: 'التالي',
     onbStart: 'ابدأ الآن',
@@ -7922,8 +7896,6 @@ export const strings = {
     onbTitle2: 'Isto é só o começo',
     onbBody2:
       'O DTOffice ainda está em alfa. Entre no chat em grupo no GenTeam para compartilhar feedback e ajudar a moldar o que vem a seguir.',
-    onbCredits: 'Contribuidores ativos recebem **1.000+ créditos Gemini**',
-    onbJoinGenTeam: 'Entrar no GenTeam',
     onbSkip: 'Pular',
     onbNext: 'Avançar',
     onbStart: 'Começar',
@@ -8495,8 +8467,6 @@ export const strings = {
     onbTitle2: 'Questo è solo l’inizio',
     onbBody2:
       'DTOffice è ancora in alpha. Unisciti alla chat di gruppo su GenTeam per condividere feedback e contribuire a plasmare il futuro.',
-    onbCredits: 'I collaboratori attivi ricevono **1.000+ crediti Gemini**',
-    onbJoinGenTeam: 'Unisciti a GenTeam',
     onbSkip: 'Salta',
     onbNext: 'Avanti',
     onbStart: 'Inizia',
@@ -9064,8 +9034,6 @@ export const strings = {
     onbTitle2: 'To dopiero początek',
     onbBody2:
       'DTOffice jest wciąż w fazie alfa. Dołącz do czatu grupowego na GenTeam, aby dzielić się opiniami i współtworzyć jego przyszłość.',
-    onbCredits: 'Aktywni współtwórcy otrzymują **1000+ kredytów Gemini**',
-    onbJoinGenTeam: 'Dołącz do GenTeam',
     onbSkip: 'Pomiń',
     onbNext: 'Dalej',
     onbStart: 'Rozpocznij',
@@ -9573,8 +9541,6 @@ export const strings = {
     onbTitle2: 'Toto je jen začátek',
     onbBody2:
       'DTOffice je stále ve fázi alfa. Připojte se ke skupinovému chatu na GenTeam, sdílejte zpětnou vazbu a pomozte utvářet, co přijde dál.',
-    onbCredits: 'Aktivní přispěvatelé získají **1 000+ kreditů Gemini**',
-    onbJoinGenTeam: 'Připojit se ke GenTeam',
     onbSkip: 'Přeskočit',
     onbNext: 'Další',
     onbStart: 'Začít',
@@ -10197,8 +10163,6 @@ export const strings = {
     onbTitle2: 'Dit is nog maar het begin',
     onbBody2:
       'DTOffice is nog in alfa. Doe mee aan de groepschat op GenTeam om feedback te delen en mee te bepalen wat er komt.',
-    onbCredits: 'Actieve bijdragers krijgen **1.000+ Gemini-credits**',
-    onbJoinGenTeam: 'Word lid van GenTeam',
     onbSkip: 'Overslaan',
     onbNext: 'Volgende',
     onbStart: 'Aan de slag',
@@ -10769,8 +10733,6 @@ export const strings = {
     onbTitle2: 'Ini baru permulaan',
     onbBody2:
       'DTOffice masih dalam peringkat alfa. Sertai sembang kumpulan di GenTeam untuk berkongsi maklum balas dan membentuk masa depannya.',
-    onbCredits: 'Penyumbang aktif menerima **1,000+ kredit Gemini**',
-    onbJoinGenTeam: 'Sertai GenTeam',
     onbSkip: 'Langkau',
     onbNext: 'Seterusnya',
     onbStart: 'Mula',
@@ -11323,8 +11285,6 @@ export const strings = {
     onbTitle2: 'זו רק ההתחלה',
     onbBody2:
       'DTOffice עדיין בגרסת אלפא. הצטרפו לצ׳אט הקבוצתי ב-GenTeam כדי לשתף משוב ולעזור לעצב את ההמשך.',
-    onbCredits: 'תורמים פעילים מקבלים **1,000+ נקודות Gemini**',
-    onbJoinGenTeam: 'הצטרפו ל-GenTeam',
     onbSkip: 'דילוג',
     onbNext: 'הבא',
     onbStart: 'להתחיל',
@@ -11887,8 +11847,6 @@ export const strings = {
     onbTitle2: 'यह तो बस शुरुआत है',
     onbBody2:
       'DTOffice अभी अल्फ़ा में है। GenTeam पर ग्रुप चैट से जुड़ें, फ़ीडबैक साझा करें और आगे की दिशा तय करने में मदद करें।',
-    onbCredits: 'सक्रिय योगदानकर्ताओं के लिए **1,000+ Gemini क्रेडिट**',
-    onbJoinGenTeam: 'GenTeam से जुड़ें',
     onbSkip: 'छोड़ें',
     onbNext: 'आगे',
     onbStart: 'शुरू करें',
@@ -12430,8 +12388,6 @@ export const strings = {
     onbBody1: '建立文件、製作試算表、產生簡報、審閱 PDF。AI 深度融入每個環節。',
     onbTitle2: '這只是一個開始',
     onbBody2: 'DTOffice 目前仍在 alpha 階段。歡迎加入 GenTeam 群聊，分享回饋，一起打造它的未來。',
-    onbCredits: '活躍貢獻者可獲得 **1,000+ Gemini 點數**',
-    onbJoinGenTeam: '加入 GenTeam',
     onbSkip: '略過',
     onbNext: '下一步',
     onbStart: '開始使用',

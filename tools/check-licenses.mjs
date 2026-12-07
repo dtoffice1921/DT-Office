@@ -1,15 +1,11 @@
 /**
- * Dependency license gate: every production npm dependency must
- * carry a license from the permissive allowlist, so a copyleft dependency
- * cannot slip into a release. Reads license fields from package-lock.json
- * (no install needed); the Rust sidecar equivalent is cargo-deny
- * (apps/sheets/native/xlsx-engine/deny.toml).
+ * Dependency license gate: every production AND shipped-bundle runtime npm dependency
+ * must carry a license from the permissive allowlist, so a copyleft dependency
+ * cannot slip into a release even when declared under workspace devDependencies.
  */
 import { readFileSync } from 'node:fs'
-import { join, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+import { join } from 'node:path'
+import { ROOT, collectShippedClosure } from './shipped-deps.mjs'
 
 const ALLOWED = new Set([
   'MIT',
@@ -84,25 +80,49 @@ function isAllowed(expr) {
 
 const lock = JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf8'))
 const violations = []
+const checked = new Set()
+
+function checkEntry(name, rawLicense, sourceLabel) {
+  const key = `${name}:${rawLicense ?? ''}`
+  if (checked.has(key)) return
+  checked.add(key)
+  const license = rawLicense || EXCEPTIONS[name]
+  if (!license) {
+    violations.push(
+      `${name} (${sourceLabel}): no license field (add to EXCEPTIONS after verifying)`,
+    )
+  } else if (!isAllowed(license)) {
+    violations.push(`${name} (${sourceLabel}): ${license}`)
+  }
+}
 
 for (const [path, info] of Object.entries(lock.packages)) {
   const idx = path.lastIndexOf('node_modules/')
   if (idx === -1) continue // workspace roots
   if (info.dev || info.link) continue
   const name = path.slice(idx + 'node_modules/'.length)
-  const license = info.license || EXCEPTIONS[name]
-  if (!license) {
-    violations.push(`${name}: no license field in lockfile (add to EXCEPTIONS after verifying)`)
-  } else if (!isAllowed(license)) {
-    violations.push(`${name}: ${license}`)
+  checkEntry(name, info.license, 'lockfile-prod')
+}
+
+const { resolved, missing } = collectShippedClosure()
+for (const [name, { pkg }] of resolved) {
+  const raw = typeof pkg.license === 'string' ? pkg.license : pkg.license?.type
+  checkEntry(name, raw, 'shipped-runtime')
+}
+
+if (missing.size > 0) {
+  for (const name of missing) {
+    violations.push(`${name} (shipped-runtime): imported at runtime but missing from node_modules`)
   }
 }
 
 if (violations.length > 0) {
-  console.error('Disallowed or unknown licenses in production dependencies:\n')
+  console.error('Disallowed or unknown licenses in production/shipped runtime dependencies:\n')
   for (const v of violations) console.error(`  ${v}`)
   console.error('\nAllowlist lives in tools/check-licenses.mjs.')
   process.exit(1)
 }
 
-console.log('All production npm dependency licenses are within the allowlist.')
+console.log(
+  `All production and shipped runtime npm dependency licenses (${resolved.length} shipped packages) are within the allowlist.`,
+)

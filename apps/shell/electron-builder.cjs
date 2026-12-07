@@ -137,7 +137,7 @@ function assertExtraResourceSources() {
     '../../LICENSE-UNICODE.txt',
     '../../node_modules/electron/dist/LICENSES.chromium.html',
     '../../node_modules/@embedpdf/pdfium/dist/pdfium.wasm',
-    '../pdf/node_modules/harfbuzzjs/hb-subset.wasm',
+    '../../node_modules/harfbuzzjs/dist/harfbuzz-subset.wasm',
     '../../node_modules/@rhwp/core/rhwp_bg.wasm',
   ]) {
     if (!existsSync(join(__dirname, rel))) {
@@ -685,7 +685,7 @@ const config = {
       to: 'wasm/pdfium.wasm',
     },
     {
-      from: '../pdf/node_modules/harfbuzzjs/hb-subset.wasm',
+      from: '../../node_modules/harfbuzzjs/dist/harfbuzz-subset.wasm',
       to: 'wasm/hb-subset.wasm',
     },
     // .hwp import (packages/hwp2docx/src/hwp.ts): rhwp reads HWP binaries into HWPX
@@ -964,6 +964,12 @@ const config = {
       throw new Error(
         `win extraResources source missing: ${winSidecarCandidates.join(' or ')} ` +
           `(run "npm run native:build -w @dtoffice/sheets", or cargo build --target ${winSidecarTarget})`,
+      )
+    }
+    if (context.electronPlatformName === 'win32' && !existsSync(join(__dirname, WIN_OCR_HELPER))) {
+      throw new Error(
+        `win extraResources source missing: ${WIN_OCR_HELPER} ` +
+          '(run "node packages/pdf2docx/ocr-helper/build-win.mjs" on Windows)',
       )
     }
     if (context.electronPlatformName === 'linux') {

@@ -6,8 +6,8 @@ routes requested in genoffice#1858. All wrap the published release artifacts —
 they do not rebuild the Electron/Rust source tree — so they track the official
 binaries bit for bit.
 
-These files are provided as-is and are not exercised by CI; verify them on a
-real system before relying on them.
+These community wrappers track upstream release artifacts and are **unverified**
+on Linux/Windows in the DTOffice 1.1.0 release (check hashes & test on target OS before use).
 
 ## Flatpak
 
@@ -36,10 +36,7 @@ Notes:
 - The deb carries an in-app updater feed baked for the native install layout;
   under Flatpak `/app` is read-only, so updates must go through Flatpak, not
   the app's update dialog.
-- The manifest pins v0.11.0. On a new release, update the `url`, `sha256` and
-  `size` of the `extra-data` source (and the `<release>` entry in
-  `com.genoffice.app.metainfo.xml`); the `x-checker-data` block lets the
-  Flathub bot propose the new URL automatically.
+- The manifest wraps the upstream Linux `.deb` release artifact and is unverified in DTOffice 1.1.0. Before publishing, update the `version`, `url`, `sha256` and `size` of the `extra-data` source (and the `<release>` entry in `com.genoffice.app.metainfo.xml`).
 
 ## NixOS
 

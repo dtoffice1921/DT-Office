@@ -24,7 +24,7 @@ When enabled, the app sends these events:
   assigned anonymous `client_id`; used for retention cohorts
 - `app_launch` — no event-specific parameter
 - `file_open` — `ext`, the file extension such as `docx` or `xlsx`
-- `file_new` — `kind`, one of `docx`, `xlsx`, `pptx`, `md`, or `pdf`
+- `file_new` — `kind`, one of `docx`, `xlsx`, `pptx`, `md`, `html`, or `pdf`
 
 Every event includes:
 
@@ -41,7 +41,7 @@ user's physical location.
 
 The Google Analytics 4 payload also uses a random install UUID as `client_id`.
 The country code is sent through GA4's country-only `user_location` field; the
-app does not send a city or region. Neither identifier is a Genspark account or
+app does not send a city or region. Neither identifier is a user account or
 email address.
 
 ## Network information
@@ -59,7 +59,7 @@ DTOffice analytics never sends:
 - document content
 - file names
 - file paths
-- Genspark account identity
+- user account identity
 - email addresses
 
 The analytics metadata is injected only into packaged official builds and is

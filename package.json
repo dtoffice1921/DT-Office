@@ -4,6 +4,7 @@
   "version": "1.0.9",
   "private": true,
   "description": "AI-native office suite (docs, sheets, slides, pdf, markdown, html)",
+  "author": "Van Loi Nguyen",
   "license": "Apache-2.0",
   "engines": {
     "node": ">=22.12.0",

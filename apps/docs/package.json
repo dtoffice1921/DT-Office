@@ -42,7 +42,7 @@
     "vite": "^7.3.7",
     "vitest": "^4.1.12"
   },
-  "author": "GenOffice",
+  "author": "Van Loi Nguyen",
   "dependencies": {
     "@dtoffice/agent-core": "*",
     "@dtoffice/electron-utils": "*",

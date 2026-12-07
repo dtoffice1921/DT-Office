@@ -14,8 +14,8 @@
 
 FROM debian:bookworm-slim
 
-ARG DTOFFICE_VERSION=0.11.0
-ARG DTOFFICE_DEB_SHA256=a59241bd30dcee12314990f7d438ec2bc4a5e93c5c1c242b203361529dc44c29
+ARG DTOFFICE_VERSION=1.1.0
+ARG DTOFFICE_DEB_SHA256=REPLACE_WITH_LINUX_DEB_SHA256
 
 # The deb's own Depends line pulls in the Electron runtime libraries (nss,
 # gtk, alsa, ...); curl is build-time only. fonts-noto-cjm/-core/-emoji so
@@ -24,7 +24,7 @@ ARG DTOFFICE_DEB_SHA256=a59241bd30dcee12314990f7d438ec2bc4a5e93c5c1c242b20336152
 RUN apt-get update \
   && apt-get install -y --no-install-recommends curl ca-certificates \
   && curl -fsSL -o /tmp/genoffice.deb \
-       "https://github.com/genspark-ai/genoffice/releases/download/v${DTOFFICE_VERSION}/genoffice_${DTOFFICE_VERSION}_amd64.deb" \
+       "https://github.com/dtoffice1921/DT-Office/releases/download/v${DTOFFICE_VERSION}/dtoffice_${DTOFFICE_VERSION}_amd64.deb" \
   && echo "${DTOFFICE_DEB_SHA256}  /tmp/genoffice.deb" | sha256sum -c - \
   && apt-get install -y --no-install-recommends /tmp/genoffice.deb \
   && rm -f /tmp/genoffice.deb \

@@ -11,65 +11,16 @@
  * The Chromium part is too large (18MB); electron-builder extraResources ships
  * LICENSES.chromium.html separately, referenced from the body text.
  */
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { join, dirname, relative } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
-import { builtinModules, createRequire } from 'node:module'
 import { licenseText } from './license-text.mjs'
-
-const require = createRequire(import.meta.url)
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const BUILTIN = new Set(builtinModules)
-
-/**
- * Source trees whose imports end up in a shipped bundle. Deliberately only
- * `src/` — vite configs and scripts pull in the whole build toolchain, which
- * is not distributed.
- */
-const SRC_GLOBS = [
-  'apps/docs/src',
-  'apps/html/src',
-  'apps/markdown/src',
-  'apps/pdf/src',
-  'apps/sheets/src',
-  'apps/shell/src',
-  'apps/slides/src',
-  ...readdirSync(join(ROOT, 'packages'), { withFileTypes: true })
-    .filter((e) => e.isDirectory())
-    .map((e) => `packages/${e.name}/src`),
-]
-const CODE_EXT = /\.(ts|tsx|js|jsx|mjs|cjs)$/
-const SKIP_DIR = /^(node_modules|out|dist|release|tests|__tests__|target)$/
-
-/** Runtime that is always present but never imported by specifier */
-const IMPLICIT = ['electron']
-
-/**
- * Packages copied into the installer verbatim by electron-builder rather than
- * bundled — the gsk CLI and its runtime deps are spawned, never imported, so
- * they are invisible to the import scan.
- */
-function extraResourceSeeds() {
-  // the electron-builder config lives in its own cjs module (not package.json
-  // "build") so the publish URL can be injected from the environment
-  const build = require(join(ROOT, 'apps/shell/electron-builder.cjs'))
-  const entries = [build.extraResources, build.mac?.extraResources, build.win?.extraResources]
-  const names = []
-  for (const e of entries.flat()) {
-    const m = e?.from && /node_modules\/((?:@[^/]+\/)?[^/]+)$/.exec(e.from)
-    if (m) names.push(m[1])
-  }
-  return names
-}
+import { ROOT, collectShippedClosure, importedNames } from './shipped-deps.mjs'
 
 /** license text is not published to npm; supply the notice by hand */
 const NOTE = {
   '@fluentui/react-icons':
     'Copyright (c) Microsoft Corporation. Licensed under the MIT License.\nhttps://github.com/microsoft/fluentui-system-icons',
-  '@genspark/cli':
-    'Copyright (c) Genspark. Licensed under the MIT License.\nhttps://www.npmjs.com/package/@genspark/cli',
 }
 
 /**
@@ -85,108 +36,6 @@ const EXTRA_NOTICE = {
 const SPDX_NOTE = {
   jszip: 'MIT (dual MIT/GPL-3.0-or-later, used under MIT)',
   'r-efi': 'MIT (tri-licensed MIT/Apache-2.0/LGPL-2.1-or-later, used under MIT)',
-}
-
-const walk = (dir, out = []) => {
-  if (!existsSync(dir)) return out
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
-    if (e.isDirectory()) {
-      if (!SKIP_DIR.test(e.name)) walk(join(dir, e.name), out)
-    } else if (CODE_EXT.test(e.name)) out.push(join(dir, e.name))
-  }
-  return out
-}
-
-// the lookbehind keeps Array.from('x') / obj.import out of the results
-const SPECIFIER = /(?<![.\w])(?:from|import|require)\s*\(?\s*['"]([^'"\n]+)['"]/g
-
-const IN_NODE_MODULES = /node_modules\/((?:@[^/]+\/)?[^/?]+)/
-
-/** 'foo/bar' -> 'foo'; '@a/b/c' -> '@a/b'; relative/builtin/workspace -> null */
-function bareName(spec) {
-  if (!spec || spec.startsWith('node:')) return null
-  // a few deep imports reach into node_modules by relative path (harfbuzzjs wasm)
-  const viaPath = IN_NODE_MODULES.exec(spec)
-  if (viaPath) return viaPath[1]
-  if (spec.startsWith('.') || spec.startsWith('/')) return null
-  const parts = spec.split('/')
-  const name = spec.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]
-  if (BUILTIN.has(name) || name.startsWith('@dtoffice/')) return null
-  // the specifier regex also fires on prose inside string concatenations
-  return NPM_NAME.test(name) ? name : null
-}
-
-const NPM_NAME = /^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/
-
-function importedNames() {
-  const names = new Set([...IMPLICIT, ...extraResourceSeeds()])
-  for (const g of SRC_GLOBS) {
-    for (const file of walk(join(ROOT, g))) {
-      const text = readFileSync(file, 'utf8')
-      for (const m of text.matchAll(SPECIFIER)) {
-        const n = bareName(m[1])
-        if (n) names.add(n)
-      }
-    }
-  }
-  return names
-}
-
-const WORKSPACE_MODULES = SRC_GLOBS.map((g) => join(ROOT, g.replace(/\/src$/, ''), 'node_modules'))
-
-/** installed package names, unscoped first so existing resolutions keep winning */
-function topLevelPackages() {
-  const dirs = (at) => readdirSync(at, { withFileTypes: true }).filter((e) => e.isDirectory())
-  const top = dirs(join(ROOT, 'node_modules')).map((e) => e.name)
-  const scoped = top.filter((n) => n.startsWith('@'))
-  return [
-    ...top.filter((n) => !n.startsWith('@')),
-    ...scoped.flatMap((s) => dirs(join(ROOT, 'node_modules', s)).map((e) => `${s}/${e.name}`)),
-  ]
-}
-
-/** npm hoists, so the root copy is the usual answer; fall back to a nested one */
-function pkgDir(name) {
-  const root = join(ROOT, 'node_modules', name)
-  if (existsSync(join(root, 'package.json'))) return root
-  for (const owner of topLevelPackages()) {
-    const nested = join(ROOT, 'node_modules', owner, 'node_modules', name)
-    if (existsSync(join(nested, 'package.json'))) return nested
-  }
-  for (const modules of WORKSPACE_MODULES) {
-    const own = join(modules, name)
-    if (existsSync(join(own, 'package.json'))) return own
-  }
-  return null
-}
-
-const manifest = (dir) => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
-
-/** transitive closure over runtime deps (build-only devDependencies of a dep never ship) */
-function closure(seed) {
-  const seen = new Map()
-  const queue = [...seed].map((name) => ({ name, optional: false }))
-  const missing = new Set()
-  while (queue.length > 0) {
-    const { name, optional } = queue.shift()
-    if (seen.has(name)) continue
-    const dir = pkgDir(name)
-    if (dir === null) {
-      // an uninstalled optional dep is a platform variant for another host, not a gap
-      if (!optional) missing.add(name)
-      seen.set(name, null)
-      continue
-    }
-    const pkg = manifest(dir)
-    seen.set(name, { dir, pkg })
-    for (const dep of Object.keys(pkg.dependencies ?? {})) {
-      if (!seen.has(dep)) queue.push({ name: dep, optional: false })
-    }
-    for (const dep of Object.keys(pkg.optionalDependencies ?? {})) {
-      if (!seen.has(dep)) queue.push({ name: dep, optional: true })
-    }
-  }
-  return { resolved: [...seen].filter(([, v]) => v !== null), missing }
 }
 
 function noticeText(name, dir) {
@@ -243,7 +92,7 @@ const hr = (title) => `\n${'='.repeat(72)}\n${title}\n${'='.repeat(72)}\n`
 const sub = (title) => `\n${'-'.repeat(72)}\n${title}\n${'-'.repeat(72)}\n`
 
 const seed = importedNames()
-const { resolved, missing } = closure(seed)
+const { resolved, missing } = collectShippedClosure(seed)
 resolved.sort(([a], [b]) => a.localeCompare(b))
 
 let out = `DTOffice — Third-Party Software Notices

@@ -16,10 +16,11 @@
 }:
 
 let
-  version = "0.11.0";
+  version = "1.1.0";
   src = fetchurl {
-    url = "https://github.com/genspark-ai/genoffice/releases/download/v${version}/GenOffice-${version}.AppImage";
-    hash = "sha256-iYKCjYfFFe4YzfezxahhCbwMl+FvkBkogZGSnhxOQWw=";
+    url = "https://github.com/dtoffice1921/DT-Office/releases/download/v${version}/DTOffice-${version}.AppImage";
+    # Unverified Linux AppImage: recompute SRI hash after building/publishing the Linux release artifact.
+    hash = lib.fakeHash;
   };
 in
 appimageTools.wrapType2 {
@@ -60,7 +61,7 @@ appimageTools.wrapType2 {
 
   meta = with lib; {
     description = "AI-native office suite: Word, Excel, PowerPoint, PDF and Markdown in one local app";
-    homepage = "https://github.com/genspark-ai/genoffice";
+    homepage = "https://github.com/dtoffice1921/DT-Office";
     license = licenses.asl20;
     mainProgram = "genoffice";
     platforms = [ "x86_64-linux" ];

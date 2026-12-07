@@ -28,7 +28,7 @@
     "@vitejs/plugin-react": "^5.0.4",
     "electron": "^43.8.3",
     "electron-vite": "^5.0.0",
-    "harfbuzzjs": "^0.10.3",
+    "harfbuzzjs": "^1.4.0",
     "jsdom": "^28.0.0",
     "node-forge": "^1.4.4",
     "pdf-lib": "^1.17.1",
@@ -40,5 +40,5 @@
     "vite-plugin-static-copy": "^3.0.0",
     "vitest": "^4.1.12"
   },
-  "author": "GenOffice"
+  "author": "Van Loi Nguyen"
 }

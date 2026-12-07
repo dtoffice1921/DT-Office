@@ -42,6 +42,9 @@
     <mediatype type="text/html" />
   </provides>
   <releases>
+    <release version="1.1.0" date="2026-12-07">
+      <url type="details">https://github.com/dtoffice1921/DT-Office/releases/tag/v1.1.0</url>
+    </release>
     <release version="0.11.0" date="2026-09-28">
       <url type="details">https://github.com/dtoffice1921/DT-Office/releases/tag/v0.11.0</url>
     </release>

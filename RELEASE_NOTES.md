@@ -138,14 +138,14 @@ Thực hiện tuần tự trên bản đóng gói (`dist:mac` / `dist:win`) trư
 
 ## Bảng ghi số đo (Metrics Log)
 
-| Hạng mục đo                               | Nền tảng / Cấu hình                     | Giá trị baseline | Giá trị đo thực tế | Ghi chú |
-| ----------------------------------------- | --------------------------------------- | ---------------- | ------------------ | ------- |
-| Kích thước `.dmg` / `.exe`                | macOS arm64 (`.dmg`) / Win x64 (`.exe`) |                  |                    |         |
-| Thời gian khởi động (launch → Home ready) | Cold start (ms)                         |                  |                    |         |
-| RAM — Tab Home (mặc định)                 | Process total / renderer (MB)           |                  |                    |         |
-| RAM — Tab Docs                            | +1 tab `.docx` (MB)                     |                  |                    |         |
-| RAM — Tab Sheets                          | +1 tab `.xlsx` + `xlsx-sidecar` (MB)    |                  |                    |         |
-| RAM — Tab Slides                          | +1 tab `.pptx` (MB)                     |                  |                    |         |
-| RAM — Tab PDF                             | +1 tab `.pdf` (MB)                      |                  |                    |         |
-| RAM — Tab Markdown                        | +1 tab `.md` (MB)                       |                  |                    |         |
-| RAM — Tab HTML                            | +1 tab `.html` + preview (MB)           |                  |                    |         |
+| Hạng mục đo                               | Nền tảng / Cấu hình                    | Giá trị baseline | Giá trị đo thực tế                                                                                                 | Ghi chú                                                       |
+| ----------------------------------------- | -------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| Kích thước `.dmg` / `.zip` / `.exe`       | macOS arm64 (`.dmg`, `.zip`) / Win x64 |                  | `DTOffice-1.1.0-arm64.dmg`: 185,284,648 B (~176.7 MiB); `DTOffice-1.1.0-arm64-mac.zip`: 185,349,012 B (~176.8 MiB) | Build v1.1.0 ký ad-hoc, chưa notarize; Windows `.exe` chưa đo |
+| Thời gian khởi động (launch → Home ready) | Cold start (ms)                        |                  | Chưa đo trong lần build v1.1.0 headless này                                                                        |                                                               |
+| RAM — Tab Home (mặc định)                 | Process total / renderer (MB)          |                  | Chưa đo trong lần build v1.1.0 headless này                                                                        |                                                               |
+| RAM — Tab Docs                            | +1 tab `.docx` (MB)                    |                  | Chưa đo trong lần build v1.1.0 headless này                                                                        |                                                               |
+| RAM — Tab Sheets                          | +1 tab `.xlsx` + `xlsx-sidecar` (MB)   |                  | Chưa đo trong lần build v1.1.0 headless này                                                                        |                                                               |
+| RAM — Tab Slides                          | +1 tab `.pptx` (MB)                    |                  | Chưa đo trong lần build v1.1.0 headless này                                                                        |                                                               |
+| RAM — Tab PDF                             | +1 tab `.pdf` (MB)                     |                  | Chưa đo trong lần build v1.1.0 headless này                                                                        |                                                               |
+| RAM — Tab Markdown                        | +1 tab `.md` (MB)                      |                  | Chưa đo trong lần build v1.1.0 headless này                                                                        |                                                               |
+| RAM — Tab HTML                            | +1 tab `.html` + preview (MB)          |                  | Chưa đo trong lần build v1.1.0 headless này                                                                        |                                                               |

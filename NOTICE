@@ -1,3 +1,16 @@
+DT Office
+Copyright 2026 Van Loi Nguyen
+
+DT Office is a modified version of GenOffice, Copyright 2026 Mainfunc, Inc.,
+licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Modifications by Van Loi Nguyen include: rebranding, update feed moved to
+github.com/dtoffice1921/DT-Office, removal of Genspark service endpoints,
+Codex CLI set as default AI provider, Ed25519 signed update verification,
+credential key-loss safeguards, and updated i18n/about notices.
+
+--- Original NOTICE from GenOffice follows (unmodified) ---
+
 GenOffice
 Copyright 2026 Mainfunc, Inc.
 

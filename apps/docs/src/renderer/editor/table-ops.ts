@@ -7,8 +7,10 @@ import {
   TableMap,
   deleteColumn,
   deleteRow,
+  deleteTable,
   isInTable,
   mergeCells,
+  selectionCell,
   selectedRect,
 } from '@tiptap/pm/tables'
 import { alignAttrFor, effectiveBidi } from './direction'
@@ -213,7 +215,11 @@ export function splitGridCell(
   at: { row: number; col: number },
   rowsN: number,
   colsN: number,
-): { table: PmNode; focus: { top: number; left: number } } | null {
+): {
+  table: PmNode
+  focus: { top: number; left: number }
+  remapCell: (position: { row: number; col: number }) => { row: number; col: number }
+} | null {
   const R = clamp(rowsN, 1, 50)
   const C = clamp(colsN, 1, 50)
   const g = gridOf(table)
@@ -305,7 +311,14 @@ export function splitGridCell(
         : [p],
     )
   }
-  return { table: buildTable(table, rows, placed, attrs), focus: { top: T.top, left: T.left } }
+  return {
+    table: buildTable(table, rows, placed, attrs),
+    focus: { top: T.top, left: T.left },
+    remapCell: ({ row, col }) => ({
+      row: row >= insertAt ? row + extraRows : row,
+      col: newCol(col),
+    }),
+  }
 }
 
 function caretIntoCell(
@@ -316,8 +329,39 @@ function caretIntoCell(
   left: number,
 ) {
   const map = TableMap.get(table)
-  const pos = tablePos + 1 + map.map[top * map.width + left]
+  if (top < 0 || top >= map.height || left < 0 || left >= map.width) return
+  const rowStart = top * map.width
+  let col = -1
+  for (let c = left; c < map.width; c++) {
+    const node = tr.doc.nodeAt(tablePos + 1 + map.map[rowStart + c])
+    if (node && !node.attrs.gridGap) {
+      col = c
+      break
+    }
+  }
+  if (col === -1) {
+    for (let c = left - 1; c >= 0; c--) {
+      const node = tr.doc.nodeAt(tablePos + 1 + map.map[rowStart + c])
+      if (node && !node.attrs.gridGap) {
+        col = c
+        break
+      }
+    }
+  }
+  const targetCol = col === -1 ? left : col
+  const pos = tablePos + 1 + map.map[rowStart + targetCol]
   tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 1)))
+}
+
+/** Only real cells can be merged. Grid gaps stand for omitted DOCX cells. */
+export const mergeTableCells: Command = (state, dispatch) => {
+  const { selection } = state
+  if (!(selection instanceof CellSelection)) return false
+  let hasGap = false
+  selection.forEachCell((cell) => {
+    hasGap ||= !!cell.attrs.gridGap
+  })
+  return !hasGap && mergeCells(state, dispatch)
 }
 
 /** Split Cells… dialog: the selection's top-left cell (or the merged selection) becomes rows × cols */
@@ -332,13 +376,13 @@ export function splitCellsInto(rows: number, cols: number, mergeFirst: boolean):
     const sel = state.selection
     if (mergeFirst && sel instanceof CellSelection && sel.ranges.length > 1) {
       const captured: { tr?: Transaction } = {}
-      if (!mergeCells(state, (t) => (captured.tr = t)) || !captured.tr) return false
+      if (!mergeTableCells(state, (t) => (captured.tr = t)) || !captured.tr) return false
       tr = captured.tr
     }
     const table = tr.doc.nodeAt(tablePos)
     if (!table) return false
-    // without the merge every selected cell is split; bottom-right first, so the
-    // grid growth of one split never moves a cell still waiting its turn
+    // Split from bottom-right and update the coordinates of cells still to split:
+    // inserting a grid column also shifts cells in rows above the edited cell.
     const targets: Array<{ row: number; col: number }> = []
     if (sel instanceof CellSelection && !tr.docChanged) {
       const map = TableMap.get(table)
@@ -352,17 +396,19 @@ export function splitCellsInto(rows: number, cols: number, mergeFirst: boolean):
           targets.push({ row: cellRect.top, col: cellRect.left })
         }
       }
-      targets.sort((a, b) => b.row - a.row || b.col - a.col)
+      targets.sort((a, b) => a.row - b.row || a.col - b.col)
     } else {
       targets.push({ row: rect.top, col: rect.left })
     }
     let current = table
     let focus: { top: number; left: number } | null = null
-    for (const target of targets) {
+    while (targets.length) {
+      const target = targets.pop()!
       const result = splitGridCell(current, target, rows, cols)
       if (!result) continue
       current = result.table
       focus = result.focus
+      for (let i = 0; i < targets.length; i++) targets[i] = result.remapCell(targets[i])
     }
     if (!focus || current === table) return false
     tr.replaceWith(tablePos, tablePos + table.nodeSize, current)
@@ -467,50 +513,78 @@ export function distributeRowsEvenly(view: EditorView): boolean {
   return true
 }
 
+function insertFormattedRows(
+  tr: Transaction,
+  tablePos: number,
+  at: number,
+  count: number,
+  refIndex: number,
+): boolean {
+  const ref = tr.doc.nodeAt(tablePos)!.child(refIndex)
+  try {
+    for (let i = 0; i < count; i++) insertRowAt(tr, tablePos, at)
+  } catch {
+    // Every column at the insertion row is covered by a vertical merge.
+    return false
+  }
+  copyCellFormatting(
+    tr,
+    tablePos,
+    (r) => r.top >= at && r.top < at + count && r.bottom === r.top + 1,
+    (r) => [refIndex >= at ? refIndex + count : refIndex, r.left],
+  )
+  tr.doc.nodeAt(tablePos)!.forEach((row, offset, index) => {
+    if (index < at || index >= at + count) return
+    tr.setNodeMarkup(tablePos + 1 + offset, undefined, {
+      ...row.attrs,
+      heightTwips: ref.attrs.heightTwips,
+      heightRule: ref.attrs.heightRule,
+      cantSplit: ref.attrs.cantSplit,
+      cantSplitEdited: !!ref.attrs.cantSplit,
+    })
+  })
+  return true
+}
+
 /** Insert N rows above/below or N columns left/right of the selection; new columns
  *  take the neighbouring column's width and the grid is refitted to the content box */
 export function insertRowsOrColumns(
-  count: number,
+  count: number | null,
   where: 'above' | 'below' | 'left' | 'right',
   maxWidthPx: number,
 ): Command {
   return (state, dispatch) => {
-    if (!isInTable(state)) return false
-    const rect = selectedRect(state)
+    const { selection } = state
+    const wholeTable = selection instanceof NodeSelection && selection.node.type.name === 'docTable'
+    if (!wholeTable && !isInTable(state)) return false
+    const map = wholeTable ? TableMap.get(selection.node) : null
+    const rect =
+      wholeTable && map
+        ? {
+            table: selection.node,
+            tableStart: selection.from + 1,
+            map,
+            top: 0,
+            bottom: map.height,
+            left: 0,
+            right: map.width,
+          }
+        : selectedRect(state)
     const tablePos = rect.tableStart - 1
     const tr = state.tr
-    const n = clamp(count, 1, 100)
-    if (where === 'above' || where === 'below') {
+    const rows = where === 'above' || where === 'below'
+    const selectedCount =
+      selection instanceof CellSelection && selection.ranges.length > 1
+        ? rows
+          ? rect.bottom - rect.top
+          : rect.right - rect.left
+        : 1
+    const n = count === null ? selectedCount : clamp(count, 1, 100)
+    if (rows) {
       const at = where === 'above' ? rect.top : rect.bottom
       const refIndex = where === 'above' ? rect.top : rect.bottom - 1
-      const ref = rect.table.child(refIndex)
-      try {
-        for (let i = 0; i < n; i++) insertRowAt(tr, tablePos, at)
-      } catch {
-        // every column at the insertion row is covered by a vertical merge
-        return false
-      }
-      // Word copies the adjacent row: cell formatting plus the row's own trPr flags
-      copyCellFormatting(
-        tr,
-        tablePos,
-        (r) => r.top >= at && r.top < at + n && r.bottom === r.top + 1,
-        (r) => [where === 'above' ? at + n : at - 1, r.left],
-      )
-      const table = tr.doc.nodeAt(tablePos)!
-      let rowPos = tablePos + 1
-      table.forEach((row, offset, index) => {
-        if (index < at || index >= at + n) return
-        rowPos = tablePos + 1 + offset
-        tr.setNodeMarkup(rowPos, undefined, {
-          ...row.attrs,
-          heightTwips: ref.attrs.heightTwips,
-          heightRule: ref.attrs.heightRule,
-          cantSplit: ref.attrs.cantSplit,
-          cantSplitEdited: !!ref.attrs.cantSplit,
-        })
-      })
-      dispatch?.(tr)
+      if (!insertFormattedRows(tr, tablePos, at, n, refIndex)) return false
+      dispatch?.(tr.scrollIntoView())
       return true
     }
     const at = where === 'left' ? rect.left : rect.right
@@ -537,7 +611,7 @@ export function insertRowsOrColumns(
     reflowColumns(tr, tablePos, fitted, newPct)
     const track = activeTracking(state)
     if (track) recordColumnInsert(tr, tablePos, at, at + n, track.author)
-    dispatch?.(tr)
+    dispatch?.(tr.scrollIntoView())
     return true
   }
 }
@@ -558,6 +632,10 @@ export const deleteTableColumn: Command = (state, dispatch) => {
     dispatch?.(recorded)
     return true
   }
+  if (rect.left === 0 && rect.right === rect.map.width) {
+    if (rect.map.width > 1 && state.selection.ranges.length === 1) return false
+    return deleteTable(state, dispatch)
+  }
   const widths = columnWidthsPx(rect.table, rect.map)
   const pct = pctOf(rect.table, rect.map, widths)
   const captured: { tr?: Transaction } = {}
@@ -577,6 +655,16 @@ export const deleteTableColumn: Command = (state, dispatch) => {
   return true
 }
 
+export const deleteTableRows: Command = (state, dispatch) => {
+  if (!isInTable(state)) return false
+  const rect = selectedRect(state)
+  if (rect.top === 0 && rect.bottom === rect.map.height) {
+    if (rect.map.height > 1 && state.selection.ranges.length === 1) return false
+    return deleteTable(state, dispatch)
+  }
+  return deleteRow(state, dispatch)
+}
+
 export type DeleteCellsMode = 'shiftLeft' | 'shiftUp' | 'row' | 'column'
 
 /** shifting cells needs a plain grid: merged cells would leave holes Word refuses too */
@@ -590,7 +678,7 @@ export function canShiftCells(state: EditorState): boolean {
 export function deleteCells(mode: DeleteCellsMode): Command {
   return (state, dispatch) => {
     if (!isInTable(state)) return false
-    if (mode === 'row') return deleteRow(state, dispatch)
+    if (mode === 'row') return deleteTableRows(state, dispatch)
     if (mode === 'column') return deleteTableColumn(state, dispatch)
     if (!canShiftCells(state)) return false
     const rect = selectedRect(state)
@@ -788,6 +876,77 @@ export function tableCellsSelection(state: EditorState): CellSelection | null {
   return CellSelection.create(state.doc, start + map.map[0], start + map.map[map.map.length - 1])
 }
 
+/** Forward Delete empties selected cells and preserves the table and cell formatting. */
+export const clearTableCellContents: Command = (state, dispatch) => {
+  const selection =
+    state.selection instanceof CellSelection ? state.selection : tableCellsSelection(state)
+  if (!selection) return false
+  const tr = state.tr
+  selection.forEachCell((cell, pos) => {
+    if (cell.attrs.gridGap) return
+    const first = cell.firstChild
+    if (cell.childCount === 1 && first?.isTextblock && !first.content.size) return
+    const empty = first?.isTextblock ? first.copy() : blankCellContent(state.schema, cell)
+    tr.replaceWith(tr.mapping.map(pos + 1), tr.mapping.map(pos + cell.nodeSize - 1), empty)
+  })
+  if (tr.docChanged) dispatch?.(tr.scrollIntoView())
+  return true
+}
+
+export function tabInTable(direction: 1 | -1): Command {
+  return (state, dispatch) => {
+    if (!isInTable(state)) return false
+    const selection = state.selection
+    const $cell =
+      selection instanceof CellSelection
+        ? direction === 1
+          ? selection.$headCell.max(selection.$anchorCell)
+          : selection.$headCell.min(selection.$anchorCell)
+        : selectionCell(state)
+    const table = $cell.node(-1)
+    const tablePos = $cell.before(-1)
+    const currentRow = $cell.index(-1)
+    let rowPos = $cell.before()
+    for (let r = currentRow; r >= 0 && r < table.childCount; r += direction) {
+      const row = table.child(r)
+      const from =
+        r === currentRow ? $cell.index() + direction : direction === 1 ? 0 : row.childCount - 1
+      let pos =
+        r === currentRow
+          ? direction === 1
+            ? $cell.pos + $cell.nodeAfter!.nodeSize
+            : $cell.pos
+          : direction === 1
+            ? rowPos + 1
+            : rowPos + row.nodeSize - 1
+      for (let c = from; c >= 0 && c < row.childCount; c += direction) {
+        const cell = row.child(c)
+        if (direction === -1) pos -= cell.nodeSize
+        if (!cell.attrs.gridGap) {
+          const start = state.doc.resolve(pos + 1)
+          const end = state.doc.resolve(pos + cell.nodeSize - 1)
+          const target = TextSelection.between(start, end)
+          if (target.from >= start.pos && target.to <= end.pos) {
+            dispatch?.(state.tr.setSelection(target).scrollIntoView())
+            return true
+          }
+        }
+        if (direction === 1) pos += cell.nodeSize
+      }
+      rowPos += direction === 1 ? row.nodeSize : -(table.maybeChild(r - 1)?.nodeSize ?? 0)
+    }
+    // Shift+Tab at the first cell keeps focus in the table. Tab at the last cell
+    // appends a formatted row and moves into it in the same undoable edit.
+    if (direction === -1) return true
+    const tr = state.tr
+    const row = table.childCount
+    if (!insertFormattedRows(tr, tablePos, row, 1, row - 1)) return false
+    caretIntoCell(tr, tablePos, tr.doc.nodeAt(tablePos)!, row, 0)
+    dispatch?.(tr.scrollIntoView())
+    return true
+  }
+}
+
 /** ribbon table commands on a selected table act on all of its cells (Word) */
 export function enterSelectedTable(
   state: EditorState,
@@ -798,20 +957,6 @@ export function enterSelectedTable(
   if (!cells) return false
   dispatch?.(state.tr.setSelection(cells))
   return true
-}
-
-/** the table move handle selects the whole table as a NodeSelection; cell commands need a caret inside */
-export function ensureCaretInTable(
-  state: EditorState,
-  dispatch?: (tr: Transaction) => void,
-): boolean {
-  if (isInTable(state)) return true
-  const sel = state.selection
-  if (sel instanceof NodeSelection && sel.node.type.name === 'docTable') {
-    dispatch?.(state.tr.setSelection(TextSelection.near(state.doc.resolve(sel.from + 1))))
-    return true
-  }
-  return false
 }
 
 export type TableSelectKind = 'cell' | 'row' | 'column' | 'table'
@@ -828,11 +973,14 @@ export function selectTablePart(kind: TableSelectKind): Command {
     const $cell = state.doc.resolve(
       rect.tableStart + rect.map.map[rect.top * rect.map.width + rect.left],
     )
+    const current = state.selection instanceof CellSelection ? state.selection : null
+    const $anchor = current?.$anchorCell ?? $cell
+    const $head = current?.$headCell ?? $cell
     const selection =
       kind === 'row'
-        ? CellSelection.rowSelection($cell)
+        ? CellSelection.rowSelection($anchor, $head)
         : kind === 'column'
-          ? CellSelection.colSelection($cell)
+          ? CellSelection.colSelection($anchor, $head)
           : new CellSelection($cell)
     dispatch?.(state.tr.setSelection(selection))
     return true

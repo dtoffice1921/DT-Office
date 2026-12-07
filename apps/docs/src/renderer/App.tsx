@@ -408,14 +408,17 @@ import { setTableAutoFit, toggleRepeatHeaderRows } from './editor/table-properti
 import { distributeSelectedColumns } from './editor/table-sizing'
 import {
   deleteTableColumn,
+  deleteTableRows,
   distributeRowsEvenly,
   editableOrToast,
-  ensureCaretInTable,
+  enterSelectedTable,
+  inTableOrSelected,
   insertRowsOrColumns,
+  mergeTableCells,
   selectTablePart,
   splitTableAtSelection,
 } from './editor/table-ops'
-import { deleteRow, deleteTable, mergeCells } from '@tiptap/pm/tables'
+import { CellSelection, deleteTable } from '@tiptap/pm/tables'
 import { PromptModal } from './components/PromptModal'
 import { ShortcutsDialog } from './components/ShortcutsDialog'
 import { WordCountDialog, type DocStats } from './components/WordCountDialog'
@@ -782,18 +785,18 @@ const DEFAULT_SETTINGS: AiSettings = {
 
 /** Table menu items that are plain editor commands (the dialogs and Distribute Rows are handled inline) */
 const TABLE_MENU_COMMANDS: Partial<Record<MenuCommand, (widthPx: number) => Command>> = {
-  'table-insert-rows-above': (w) => insertRowsOrColumns(1, 'above', w),
-  'table-insert-rows-below': (w) => insertRowsOrColumns(1, 'below', w),
-  'table-insert-cols-left': (w) => insertRowsOrColumns(1, 'left', w),
-  'table-insert-cols-right': (w) => insertRowsOrColumns(1, 'right', w),
+  'table-insert-rows-above': (w) => insertRowsOrColumns(null, 'above', w),
+  'table-insert-rows-below': (w) => insertRowsOrColumns(null, 'below', w),
+  'table-insert-cols-left': (w) => insertRowsOrColumns(null, 'left', w),
+  'table-insert-cols-right': (w) => insertRowsOrColumns(null, 'right', w),
   'table-delete-table': () => deleteTable,
   'table-delete-columns': () => deleteTableColumn,
-  'table-delete-rows': () => deleteRow,
+  'table-delete-rows': () => deleteTableRows,
   'table-select-table': () => selectTablePart('table'),
   'table-select-column': () => selectTablePart('column'),
   'table-select-row': () => selectTablePart('row'),
   'table-select-cell': () => selectTablePart('cell'),
-  'table-merge-cells': () => mergeCells,
+  'table-merge-cells': () => mergeTableCells,
   'table-split-table': () => splitTableAtSelection(),
   'table-autofit-contents': (w) => setTableAutoFit('contents', w),
   'table-autofit-window': (w) => setTableAutoFit('window', w),
@@ -7137,7 +7140,7 @@ export function App() {
         case 'table-split-cells':
         case 'table-properties':
           if (!editor || !doc || !editableOrToast(editor)) break
-          if (!ensureCaretInTable(editor.state, editor.view.dispatch)) {
+          if (!enterSelectedTable(editor.state, editor.view.dispatch)) {
             showToast(t('ribbonNotInTable'), 'error')
             break
           }
@@ -7156,11 +7159,15 @@ export function App() {
             if (!editor || !doc) break
             // selecting is fine on a read-only document; everything else edits
             if (!command.startsWith('table-select-') && !editableOrToast(editor)) break
-            if (!ensureCaretInTable(editor.state, editor.view.dispatch)) {
+            if (!inTableOrSelected(editor.state)) {
               showToast(t('ribbonNotInTable'), 'error')
               break
             }
             editor.view.focus()
+            // Insert commands already know how to use the edges of a selected table.
+            if (!command.startsWith('table-insert-')) {
+              enterSelectedTable(editor.state, editor.view.dispatch)
+            }
             const cmd = TABLE_MENU_COMMANDS[command]?.(tableSectionWidthPx)
             if (command === 'table-distribute-rows') distributeRowsEvenly(editor.view)
             else if (cmd) cmd(editor.state, editor.view.dispatch)
@@ -7426,9 +7433,17 @@ export function App() {
           const hit = editor.view.posAtCoords({ left: x, top: y })
           if (hit) {
             pos = hit.pos
-            const { from, to } = editor.state.selection
-            if (hit.pos < from || hit.pos > to) {
-              editor.commands.setTextSelection(hit.pos)
+            const { selection } = editor.state
+            // CellSelection.from/to only cover its head cell.
+            const insideSelection =
+              selection instanceof CellSelection
+                ? selection.ranges.some(
+                    ({ $from, $to }) => hit.pos >= $from.pos && hit.pos <= $to.pos,
+                  )
+                : hit.pos >= selection.from && hit.pos <= selection.to
+            if (!insideSelection) {
+              const caret = TextSelection.near(editor.state.doc.resolve(hit.pos))
+              editor.view.dispatch(editor.state.tr.setSelection(caret))
             }
           }
         }
@@ -8732,7 +8747,7 @@ export function App() {
       if (
         editor &&
         editableOrToast(editor) &&
-        ensureCaretInTable(editor.state, editor.view.dispatch)
+        enterSelectedTable(editor.state, editor.view.dispatch)
       )
         setTableDialog(kind)
     },

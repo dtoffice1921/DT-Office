@@ -2,16 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import type { Command } from '@tiptap/pm/state'
 import { NodeSelection, TextSelection } from '@tiptap/pm/state'
-import {
-  addColumnAfter,
-  addColumnBefore,
-  addRowAfter,
-  addRowBefore,
-  deleteRow,
-  deleteTable,
-  mergeCells,
-  splitCell,
-} from '@tiptap/pm/tables'
+import { deleteTable, splitCell } from '@tiptap/pm/tables'
 import { platformShortcuts } from '@dtoffice/i18n'
 import { redactTextBetween, type RedactableNode } from '../ai/redact-view'
 import type { TextboxDisplay } from '@dtoffice/docx-engine'
@@ -31,8 +22,12 @@ import { setTableAlignment, setTableAutoFit } from '../editor/table-properties'
 import { distributeSelectedColumns } from '../editor/table-sizing'
 import {
   deleteTableColumn,
+  deleteTableRows,
   distributeRowsEvenly,
   inTableOrSelected,
+  insertRowsOrColumns,
+  mergeTableCells,
+  tableCellsSelection,
   selectTablePart,
   enterSelectedTable,
   setCellAlignment,
@@ -314,6 +309,10 @@ export function EditorContextMenu({
 
   // ---- table section (shown when the cursor is inside a table, Word parity) ----
   const inTable = inTableOrSelected(editor.state)
+  const wholeTableCells = tableCellsSelection(editor.state)
+  const tableState = wholeTableCells
+    ? editor.state.apply(editor.state.tr.setSelection(wholeTableCells))
+    : editor.state
   /** cell commands can't run on a whole-table NodeSelection: drop the caret into the first cell */
   const enterFirstCell = () => {
     const sel = editor.state.selection
@@ -485,16 +484,18 @@ export function EditorContextMenu({
               <div className="ctx-submenu">
                 {(
                   [
-                    ['ribbonInsertAbove', addRowBefore],
-                    ['ribbonInsertBelow', addRowAfter],
-                    ['ribbonInsertLeft', addColumnBefore],
-                    ['ribbonInsertRight', addColumnAfter],
-                  ] as Array<[StringKey, Command]>
-                ).map(([labelKey, command]) => (
+                    ['ribbonInsertAbove', 'above'],
+                    ['ribbonInsertBelow', 'below'],
+                    ['ribbonInsertLeft', 'left'],
+                    ['ribbonInsertRight', 'right'],
+                  ] as const
+                ).map(([labelKey, where]) => (
                   <button
                     key={labelKey}
                     className="ctx-item"
-                    onClick={run(() => runTable(command))}
+                    onClick={run(() =>
+                      runTableNode(insertRowsOrColumns(null, where, sectionContentWidthPx)),
+                    )}
                   >
                     <span className="ctx-label">{t(labelKey)}</span>
                   </button>
@@ -513,7 +514,7 @@ export function EditorContextMenu({
               <div className="ctx-submenu">
                 {(
                   [
-                    ['ribbonDeleteRow', deleteRow],
+                    ['ribbonDeleteRow', deleteTableRows],
                     ['ribbonDeleteColumn', deleteTableColumn],
                     ['ribbonDeleteTable', deleteTable],
                   ] as Array<[StringKey, Command]>
@@ -521,7 +522,7 @@ export function EditorContextMenu({
                   <button
                     key={labelKey}
                     className="ctx-item"
-                    onClick={run(() => runTable(command))}
+                    onClick={run(() => runTableCells(command))}
                   >
                     <span className="ctx-label">{t(labelKey)}</span>
                   </button>
@@ -549,7 +550,7 @@ export function EditorContextMenu({
                   <button
                     key={kind}
                     className="ctx-item"
-                    onClick={run(() => runTable(selectTablePart(kind)))}
+                    onClick={run(() => runTableCells(selectTablePart(kind)))}
                   >
                     <span className="ctx-label">{t(labelKey)}</span>
                   </button>
@@ -558,13 +559,12 @@ export function EditorContextMenu({
             )}
           </div>
           {item(t('ribbonMergeCells'), {
-            disabled: !canEdit || !mergeCells(editor.state),
-            onClick: run(() => runTable(mergeCells)),
+            disabled: !canEdit || !mergeTableCells(tableState),
+            onClick: run(() => runTableCells(mergeTableCells)),
           })}
           {item(t('ribbonSplitCellsDialog'), {
             disabled: !canEdit,
             onClick: run(() => {
-              enterFirstCell()
               if (onTableDialog) onTableDialog('splitCells')
               else runTable(splitCell)
             }),

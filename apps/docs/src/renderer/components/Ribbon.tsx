@@ -13,17 +13,7 @@ import type { ChainedCommands, Editor } from '@tiptap/core'
 import { NodeSelection, type Command } from '@tiptap/pm/state'
 import { closeHistory } from '@tiptap/pm/history'
 import type { Mark, ResolvedPos } from '@tiptap/pm/model'
-import {
-  addColumnAfter,
-  addColumnBefore,
-  addRowAfter,
-  addRowBefore,
-  deleteRow,
-  deleteTable,
-  mergeCells,
-  selectedRect,
-  setCellAttr,
-} from '@tiptap/pm/tables'
+import { deleteTable, selectedRect, setCellAttr } from '@tiptap/pm/tables'
 import type {
   Block,
   CustomNumberingLevel,
@@ -89,9 +79,12 @@ import type { RibbonFormatState } from './ribbon-format-state'
 import { distributeSelectedColumns, setSelectedColumnWidth } from '../editor/table-sizing'
 import {
   deleteTableColumn,
+  deleteTableRows,
   distributeRowsEvenly,
   enterSelectedTable,
   inTableOrSelected,
+  insertRowsOrColumns,
+  mergeTableCells,
   selectTablePart,
   tableCellsSelection,
   setCellAlignment,
@@ -3228,7 +3221,7 @@ function RibbonInner({
                       {(
                         [
                           ['ribbonDeleteColumn', IconColDelete, deleteTableColumn],
-                          ['ribbonDeleteRow', IconRowDelete, deleteRow],
+                          ['ribbonDeleteRow', IconRowDelete, deleteTableRows],
                           ['ribbonDeleteTable', IconTableDelete, deleteTable],
                         ] as Array<[StringKey, (props: { size?: number }) => ReactNode, Command]>
                       ).map(([label, Icon, command]) => (
@@ -3248,19 +3241,43 @@ function RibbonInner({
                 </div>
                 <div className="table-tool-col table-tool-col-three">
                   <div className="table-tool-grid table-tool-grid-four">
-                    <button onClick={() => runTableCommand(addRowBefore)}>
+                    <button
+                      onClick={() =>
+                        runTableNodeCommand(
+                          insertRowsOrColumns(null, 'above', sectionContentWidthPx),
+                        )
+                      }
+                    >
                       <IconRowInsertAbove />
                       {t('ribbonInsertAbove')}
                     </button>
-                    <button onClick={() => runTableCommand(addRowAfter)}>
+                    <button
+                      onClick={() =>
+                        runTableNodeCommand(
+                          insertRowsOrColumns(null, 'below', sectionContentWidthPx),
+                        )
+                      }
+                    >
                       <IconRowInsertBelow />
                       {t('ribbonInsertBelow')}
                     </button>
-                    <button onClick={() => runTableCommand(addColumnBefore)}>
+                    <button
+                      onClick={() =>
+                        runTableNodeCommand(
+                          insertRowsOrColumns(null, 'left', sectionContentWidthPx),
+                        )
+                      }
+                    >
                       <IconColInsertLeft />
                       {t('ribbonInsertLeft')}
                     </button>
-                    <button onClick={() => runTableCommand(addColumnAfter)}>
+                    <button
+                      onClick={() =>
+                        runTableNodeCommand(
+                          insertRowsOrColumns(null, 'right', sectionContentWidthPx),
+                        )
+                      }
+                    >
                       <IconColInsertRight />
                       {t('ribbonInsertRight')}
                     </button>
@@ -3279,7 +3296,10 @@ function RibbonInner({
             <div className="ribbon-sep" />
             <div className="table-tool-group">
               <div className="table-tool-row">
-                <button disabled={!fs.canMergeCells} onClick={() => runTableCommand(mergeCells)}>
+                <button
+                  disabled={!fs.canMergeCells}
+                  onClick={() => runTableCommand(mergeTableCells)}
+                >
                   <IconMergeCells />
                   {t('ribbonMergeCells')}
                 </button>

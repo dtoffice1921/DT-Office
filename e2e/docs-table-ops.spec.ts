@@ -94,9 +94,14 @@ test.describe('docs table operations', () => {
       // Word's behaviour); whole cells select with click + shift-click
       await cell(0, 0).click()
       await cell(0, 1).click({ modifiers: ['Shift'] })
+      await cell(0, 0).click({ button: 'right' })
+      const contextMerge = editorPage.getByRole('button', { name: 'Merge Cells', exact: true })
+      await expect(contextMerge).toBeEnabled()
+      await expect(editorPage.locator('.doc-table .selectedCell')).toHaveCount(2)
+      await contextMerge.click()
+      await expect(cell(0, 0)).toHaveText('A1B1')
       // an existing table only shows its contextual tabs (Word); pick Layout explicitly
       await editorPage.locator('.ribbon-tab', { hasText: 'Table Layout' }).click()
-      await editorPage.getByRole('button', { name: 'Merge Cells' }).click()
       await cell(0, 0).click()
       await editorPage.getByRole('button', { name: 'Split Cells', exact: true }).click()
       const split = editorPage.locator('.modal.split-cells-dialog')

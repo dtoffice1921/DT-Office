@@ -97,7 +97,7 @@ describe('Table Layout ▸ Select ▾', () => {
     expect(run(editor, 'row')).toBe(true)
     sel = editor.state.selection as CellSelection
     expect(sel.$anchorCell.nodeAfter?.textContent).toBe('A1')
-    expect(sel.$headCell.nodeAfter?.textContent).toBe('C1')
+    expect(sel.$headCell.nodeAfter?.textContent).toBe('C2')
   })
 
   it('enterSelectedTable leaves an in-table caret and a plain paragraph alone', () => {

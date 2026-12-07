@@ -1,12 +1,12 @@
 import type { Editor } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { NodeSelection } from '@tiptap/pm/state'
-import { isInTable, mergeCells, selectedRect, splitCell } from '@tiptap/pm/tables'
+import { isInTable, selectedRect, splitCell } from '@tiptap/pm/tables'
 import type { DocDefaults, Run, StyleInfo, TextboxDisplay } from '@dtoffice/docx-engine'
 import { getActiveSubEditor } from '../editor/active-editor'
 import { shapeWrapOf } from '../editor/floating-z-order'
 import { selectedBoxIndex } from '../editor/selected-box'
-import { tableCellsSelection } from '../editor/table-ops'
+import { mergeTableCells, tableCellsSelection } from '../editor/table-ops'
 import { effectiveBidi, selectionHasBidi } from '../editor/direction'
 import {
   effectiveSizeHalfPoints,
@@ -349,7 +349,7 @@ export function computeFormatState(
     inTable,
     tableSelected,
     tableAlign,
-    canMergeCells: inTable && !!mergeCells(tableState),
+    canMergeCells: inTable && mergeTableCells(tableState),
     canSplitCell: inTable && !!splitCell(tableState),
     canSplitTable,
     tocSelected,

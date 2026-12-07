@@ -14,6 +14,8 @@ import {
 import {
   canShiftCells,
   deleteCells,
+  deleteTableColumn,
+  deleteTableRows,
   editableOrToast,
   insertRowsOrColumns,
   selectTablePart,
@@ -24,6 +26,7 @@ import {
   splitCellsInto,
   splitGridCell,
   splitTableAtSelection,
+  tabInTable,
   distributeRowsEvenly,
 } from '../src/renderer/editor/table-ops'
 import { distributeSelectedColumns } from '../src/renderer/editor/table-sizing'
@@ -320,6 +323,21 @@ describe('inserted rows', () => {
 })
 
 describe('split every selected cell', () => {
+  it('splits the original selection across multiple rows as the column grid grows', async () => {
+    const { editor, parsed } = await open(tableXml(2, 3))
+    selectCells(editor, [0, 0], [1, 1])
+    expect(run(editor, splitCellsInto(1, 2, false))).toBe(true)
+    const { node } = tableAt(editor)
+    for (let row = 0; row < 2; row++) {
+      expect(node.child(row).childCount).toBe(5)
+      expect(Array.from({ length: 5 }, (_, col) => node.child(row).child(col).textContent)).toEqual(
+        [`A${row + 1}`, '', `B${row + 1}`, '', `C${row + 1}`],
+      )
+    }
+    expect(TableMap.get(node).problems).toBeNull()
+    expect(savedTableXml(editor, parsed).match(/<w:tc>/g)).toHaveLength(10)
+  })
+
   it('splits each cell of the selection when the merge box is off', async () => {
     const { editor } = await open(tableXml(2, 2))
     selectCells(editor, [0, 0], [0, 1])
@@ -328,6 +346,35 @@ describe('split every selected cell', () => {
     expect(tableAt(editor).node.child(1).child(0).attrs.colspan).toBe(2)
     expect(tableAt(editor).node.child(1).child(1).attrs.colspan).toBe(2)
   })
+})
+
+describe('inserting from a cell selection', () => {
+  it('inserts as many rows or columns as selected beside the selection', async () => {
+    const { editor } = await open(tableXml(3, 3))
+    selectCells(editor, [0, 0], [1, 1])
+    expect(run(editor, insertRowsOrColumns(null, 'below', 600))).toBe(true)
+    expect(grid(editor).map((row) => row[0])).toEqual(['A1', 'A2', '', '', 'A3'])
+
+    selectCells(editor, [0, 0], [1, 1])
+    expect(run(editor, insertRowsOrColumns(null, 'left', 600))).toBe(true)
+    expect(grid(editor)[0]).toEqual(['', '', 'A1', 'B1', 'C1'])
+  })
+})
+
+describe('deleting rows and columns', () => {
+  it.each([
+    { rows: 1, cols: 2, command: deleteTableRows },
+    { rows: 2, cols: 1, command: deleteTableColumn },
+  ])(
+    'removes the table when deleting its last row or column ($rows × $cols)',
+    async ({ rows, cols, command }) => {
+      const { editor } = await open(tableXml(rows, cols))
+      caretIn(editor, 0, 0)
+      expect(run(editor, command)).toBe(true)
+      expect(editor.state.doc.childCount).toBe(1)
+      expect(editor.state.doc.firstChild?.type.name).toBe('docParagraph')
+    },
+  )
 })
 
 describe('row dialog patch', () => {
@@ -612,5 +659,44 @@ describe('distribute and select', () => {
     expect((editor.state.selection as CellSelection).ranges).toHaveLength(1)
     run(editor, selectTablePart('table'))
     expect(editor.state.selection.constructor.name).toBe('NodeSelection')
+  })
+
+  it('skips leading gridGap cells when moving or splitting into a row with gridBefore', async () => {
+    const bodyXml =
+      `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/></w:tblPr>` +
+      `<w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>` +
+      `<w:tr>${cellXml('A1')}${cellXml('B1')}${cellXml('C1')}</w:tr>` +
+      `<w:tr><w:trPr><w:gridBefore w:val="1"/></w:trPr>${cellXml('B2')}${cellXml('C2')}</w:tr>` +
+      `</w:tbl>`
+    const { editor } = await open(bodyXml)
+    caretIn(editor, 1, 1)
+    expect(run(editor, splitTableAtSelection())).toBe(true)
+    const $head = editor.state.selection.$head
+    expect($head.parent.type.name).toBe('docParagraph')
+    expect($head.node(-1).attrs.gridGap).toBeFalsy()
+    expect($head.index(-2)).toBe(1)
+
+    // Tabbing from the last cell of the lower table appends a row and lands in a non-gridGap cell
+    const { node: lower } = tableAt(editor, 1)
+    const lowerMap = TableMap.get(lower)
+    const lastPos = tableAt(editor, 1).pos + 1 + lowerMap.map[lowerMap.width - 1]
+    editor.view.dispatch(
+      editor.state.tr.setSelection(TextSelection.near(editor.state.doc.resolve(lastPos + 1))),
+    )
+    expect(run(editor, tabInTable(1))).toBe(true)
+    expect(tableAt(editor, 1).node.childCount).toBe(2)
+    expect(editor.state.selection.$head.node(-1).attrs.gridGap).toBeFalsy()
+  })
+
+  it('ignores clicks on detached table cells while a table selection is active', async () => {
+    const { editor } = await open(tableXml(2, 2))
+    caretIn(editor, 0, 0)
+    run(editor, selectTablePart('row'))
+    expect(editor.state.selection).toBeInstanceOf(CellSelection)
+
+    const detachedTd = document.createElement('td')
+    const evt = new MouseEvent('click', { button: 0, bubbles: true })
+    Object.defineProperty(evt, 'target', { value: detachedTd })
+    expect(() => editor.view.someProp('handleClick', (fn) => fn(editor.view, 1, evt))).not.toThrow()
   })
 })

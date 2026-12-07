@@ -67,11 +67,9 @@ import { installProseMirrorPerf } from './prosemirror-perf'
 import type { EditorView } from '@tiptap/pm/view'
 import {
   CellSelection,
-  addRowAfter,
   columnResizing,
   columnResizingPluginKey,
   deleteTable,
-  goToNextCell,
   isInTable,
   tableEditing,
 } from '@tiptap/pm/tables'
@@ -216,6 +214,7 @@ import { WrapObstaclesExtension } from './wrap-obstacles'
 import { textboxBandBottom, textboxBandTop } from './obstacle-plan'
 export { textboxBandBottom, textboxBandTop } from './obstacle-plan'
 import { TableHandle } from './table-handle'
+import { clearTableCellContents, tabInTable } from './table-ops'
 import { TRACK_IGNORE, TrackChangesExtension } from './revisions'
 import {
   cellSpacingBorderPx,
@@ -1785,6 +1784,7 @@ export const DocListItem = Node.create({
       return $from.parentOffset === 0 || !$from.sameParent($to)
     }
     const changeLevel = (delta: number) => () => {
+      if (isInTable(this.editor.state)) return false
       if (!this.editor.isActive('docListItem')) return false
       if (!atLevelPoint()) {
         if (delta < 0) return true
@@ -3402,6 +3402,7 @@ export function shouldBlockCellSelection(
 
 export function tableTextDragPlugin(): Plugin {
   let activeCell: Element | null = null
+  let contextSelection: Selection | null = null
   // `Node` in this module is Tiptap's extension class, so use the DOM
   // constructors rather than the shadowed global type.
   const cellOf = (node: EventTarget | null): Element | null => {
@@ -3423,10 +3424,70 @@ export function tableTextDragPlugin(): Plugin {
       }
     },
     props: {
+      handleClick: (view, pos, event) => {
+        const { state } = view
+        const { selection } = state
+        const cellsSelected =
+          selection instanceof CellSelection ||
+          (selection instanceof NodeSelection && selection.node.type.spec.tableRole === 'table')
+        if (
+          !cellsSelected ||
+          event.button !== 0 ||
+          event.shiftKey ||
+          event.ctrlKey ||
+          event.metaKey
+        ) {
+          return false
+        }
+        const cell = cellOf(event.target)
+        if (!cell || cell.hasAttribute('data-grid-gap') || !view.dom.contains(cell)) return false
+        let start: number
+        try {
+          start = view.posAtDOM(cell, 0)
+        } catch {
+          return false
+        }
+        const $start = state.doc.resolve(start)
+        const role = $start.parent.type.spec.tableRole
+        if (role !== 'cell' && role !== 'header_cell') return false
+        const end = $start.end()
+        const caret = TextSelection.near(state.doc.resolve(Math.max(start, Math.min(pos, end))))
+        view.dispatch(state.tr.setSelection(caret))
+        return true
+      },
+      createSelectionBetween: (view, $anchor, $head) => {
+        if (!contextSelection || !contextSelection.eq(view.state.selection)) return null
+        if ($anchor.pos !== $head.pos) return null
+        return contextSelection.ranges.some(
+          ({ $from, $to }) => $head.pos >= $from.pos && $head.pos <= $to.pos,
+        )
+          ? view.state.selection
+          : null
+      },
       handleDOMEvents: {
         mousedown: (_view, event) => {
-          const target = event.target as HTMLElement | null
-          activeCell = event.button === 0 ? cellOf(target) : null
+          contextSelection = null
+          activeCell = event.button === 0 ? cellOf(event.target) : null
+          return false
+        },
+        keydown: () => {
+          contextSelection = null
+          return false
+        },
+        contextmenu: (view, event) => {
+          // Chromium may collapse its caret into the clicked cell after the
+          // menu opens. Keep the editor's selection when reading that caret.
+          const cell = cellOf(event.target)
+          const { selection } = view.state
+          if (
+            cell &&
+            ((selection instanceof CellSelection && cell.classList.contains('selectedCell')) ||
+              (selection instanceof NodeSelection &&
+                selection.node.type.spec.tableRole === 'table' &&
+                view.nodeDOM(selection.from)?.contains(cell)))
+          ) {
+            contextSelection = selection
+          }
           return false
         },
       },
@@ -4032,20 +4093,26 @@ export const NativeTableSupport = Extension.create({
     return {}
   },
   addKeyboardShortcuts() {
-    const deleteWholeTable = () =>
-      deleteSelectedWholeTable(this.editor.state, this.editor.view.dispatch)
+    const tab = (direction: 1 | -1) => () =>
+      this.editor.isEditable && tabInTable(direction)(this.editor.state, this.editor.view.dispatch)
     return {
-      Tab: () => {
-        const { view } = this.editor
-        if (goToNextCell(1)(this.editor.state, view.dispatch)) return true
-        // last cell: Word appends a row and moves into its first cell
-        if (!isInTable(this.editor.state)) return false
-        if (!addRowAfter(this.editor.state, view.dispatch)) return false
-        return goToNextCell(1)(this.editor.state, view.dispatch)
+      Tab: tab(1),
+      'Shift-Tab': tab(-1),
+      'Ctrl-Tab': () => {
+        const { state, view, isEditable } = this.editor
+        if (!isEditable || !isInTable(state) || !(state.selection instanceof TextSelection)) {
+          return false
+        }
+        if (!state.selection.$from.sameParent(state.selection.$to)) return false
+        view.dispatch(state.tr.insertText('\t').scrollIntoView())
+        return true
       },
-      'Shift-Tab': () => goToNextCell(-1)(this.editor.state, this.editor.view.dispatch),
-      Backspace: deleteWholeTable,
-      Delete: deleteWholeTable,
+      Backspace: () =>
+        this.editor.isEditable &&
+        deleteSelectedWholeTable(this.editor.state, this.editor.view.dispatch),
+      Delete: () =>
+        this.editor.isEditable &&
+        clearTableCellContents(this.editor.state, this.editor.view.dispatch),
     }
   },
   addProseMirrorPlugins() {

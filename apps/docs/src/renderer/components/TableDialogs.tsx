@@ -7,6 +7,7 @@ import {
   deleteCells,
   editableOrToast,
   insertRowsOrColumns,
+  mergeTableCells,
   splitCellsInto,
   type DeleteCellsMode,
 } from '../editor/table-ops'
@@ -83,7 +84,8 @@ export function SplitCellsDialog({ editor, onClose }: DialogProps) {
   const { t } = useI18n()
   const [cols, setCols] = useState(2)
   const [rows, setRows] = useState(1)
-  const [mergeFirst, setMergeFirst] = useState(true)
+  const canMerge = mergeTableCells(editor.state)
+  const [mergeFirst, setMergeFirst] = useState(canMerge)
   const num = (value: number, set: (n: number) => void, label: string) => (
     <label>
       {label}
@@ -102,20 +104,22 @@ export function SplitCellsDialog({ editor, onClose }: DialogProps) {
       title={t('ribbonSplitCellsDialog')}
       onClose={onClose}
       okDisabled={rows === 1 && cols === 1}
-      onOk={() => runAndClose(editor, splitCellsInto(rows, cols, mergeFirst), onClose)}
+      onOk={() => runAndClose(editor, splitCellsInto(rows, cols, mergeFirst && canMerge), onClose)}
     >
       <div className="table-dialog-grid">
         {num(cols, setCols, t('ribbonTableColsLabel'))}
         {num(rows, setRows, t('ribbonTableRowsLabel'))}
       </div>
-      <label className="table-dialog-check">
-        <input
-          type="checkbox"
-          checked={mergeFirst}
-          onChange={(e) => setMergeFirst(e.target.checked)}
-        />
-        {t('ribbonMergeBeforeSplit')}
-      </label>
+      {canMerge && (
+        <label className="table-dialog-check">
+          <input
+            type="checkbox"
+            checked={mergeFirst}
+            onChange={(e) => setMergeFirst(e.target.checked)}
+          />
+          {t('ribbonMergeBeforeSplit')}
+        </label>
+      )}
     </Frame>
   )
 }

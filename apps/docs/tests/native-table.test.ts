@@ -77,9 +77,9 @@ function selectLastCellTextEnd(editor: Editor): void {
   )
 }
 
-function pressKey(editor: Editor, key: string): void {
-  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
-  editor.view.someProp('handleKeyDown', (handler) => handler(editor.view, event))
+function pressKey(editor: Editor, key: string, modifiers: KeyboardEventInit = {}): boolean {
+  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...modifiers })
+  return !!editor.view.someProp('handleKeyDown', (handler) => handler(editor.view, event))
 }
 
 function clickBelowTrailingTable(editor: Editor): void {
@@ -674,28 +674,89 @@ describe('native editable tables', () => {
     editor.destroy()
   })
 
-  it('deletes a full CellSelection with forward Delete but preserves partial selections', async () => {
-    const partial = await openTable()
-    const partialCells = cellPositions(partial.editor)
-    partial.editor.view.dispatch(
-      partial.editor.state.tr.setSelection(
-        CellSelection.create(partial.editor.state.doc, partialCells[0], partialCells[1]),
-      ),
-    )
-    partial.editor.commands.keyboardShortcut('Delete')
-    expect(partial.editor.state.doc.firstChild?.type.name).toBe('docTable')
-    partial.editor.destroy()
+  it.each(['row', 'cells', 'table'])(
+    'forward Delete clears a selected %s without removing its grid',
+    async (kind) => {
+      const { editor } = await openTable()
+      const { state } = editor
+      const cells = cellPositions(editor)
+      const selection =
+        kind === 'table'
+          ? NodeSelection.create(state.doc, 0)
+          : CellSelection.create(state.doc, cells[0], kind === 'row' ? cells[1] : cells[3])
+      editor.view.dispatch(state.tr.setSelection(selection))
 
-    const whole = await openTable()
-    const allCells = cellPositions(whole.editor)
-    whole.editor.view.dispatch(
-      whole.editor.state.tr.setSelection(
-        CellSelection.create(whole.editor.state.doc, allCells[0], allCells.at(-1)!),
-      ),
-    )
-    expect(whole.editor.commands.keyboardShortcut('Delete')).toBe(true)
-    expect(whole.editor.state.doc.firstChild?.type.name).not.toBe('docTable')
-    whole.editor.destroy()
+      expect(pressKey(editor, 'Delete')).toBe(true)
+      const table = editor.state.doc.firstChild!
+      expect(table.type.name).toBe('docTable')
+      expect(table.childCount).toBe(2)
+      expect(table.child(0).childCount).toBe(2)
+      expect(table.textContent).toBe(kind === 'row' ? 'CD' : '')
+      expect(table.child(0).child(0).attrs.fill).toBe('D9EAF7')
+      expect(editor.commands.undo()).toBe(true)
+      expect(editor.state.doc.firstChild?.textContent).toBe('ABCD')
+      editor.destroy()
+    },
+  )
+
+  it('navigates in both directions without moving focus at the first cell', async () => {
+    const { editor } = await openTable()
+    const cells = cellPositions(editor)
+    editor.commands.setTextSelection(cells[0] + 2)
+
+    expect(pressKey(editor, 'Tab', { shiftKey: true })).toBe(true)
+    expect(editor.state.selection.from).toBe(cells[0] + 2)
+    expect(pressKey(editor, 'Tab')).toBe(true)
+    expect(
+      editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to),
+    ).toBe('B')
+    expect(pressKey(editor, 'Tab')).toBe(true)
+    expect(
+      editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to),
+    ).toBe('C')
+    expect(pressKey(editor, 'Tab', { shiftKey: true })).toBe(true)
+    expect(
+      editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to),
+    ).toBe('B')
+    expect(pressKey(editor, 'Tab', { ctrlKey: true })).toBe(true)
+    expect(editor.state.selection.$from.parent.textContent).toBe('\t')
+    editor.destroy()
+  })
+
+  it('skips omitted cells and appends a formatted row with Tab in one undo step', async () => {
+    const source = await buildDocx({
+      bodyXml: TABLE.replace('<w:tc><w:p><w:r><w:t>B</w:t></w:r></w:p></w:tc></w:tr>', '</w:tr>')
+        .replace(
+          '<w:tr><w:tc><w:tcPr>',
+          '<w:tr><w:trPr><w:gridAfter w:val="1"/></w:trPr><w:tc><w:tcPr>',
+        )
+        .replace(
+          '<w:tr><w:tc><w:p><w:r><w:t>C',
+          '<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="550"/></w:trPr><w:tc><w:p><w:r><w:t>C',
+        ),
+    })
+    const parsed = await parseDocx(source)
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: blocksToPmDoc(parsed.blocks) as never,
+    })
+    const cells = cellPositions(editor)
+    expect(editor.state.doc.nodeAt(cells[1])?.attrs.gridGap).toBe(true)
+    editor.commands.setTextSelection(cells[0] + 2)
+    expect(pressKey(editor, 'Tab')).toBe(true)
+    expect(editor.state.selection.$from.parent.textContent).toBe('C')
+    expect(pressKey(editor, 'Tab')).toBe(true)
+    expect(pressKey(editor, 'Tab')).toBe(true)
+    expect(editor.state.doc.firstChild!.child(2).attrs).toMatchObject({
+      cantSplit: true,
+      heightTwips: 550,
+    })
+    expect(editor.state.selection.$from.parent.textContent).toBe('')
+    expect(editor.commands.undo()).toBe(true)
+    expect(editor.state.doc.firstChild!.childCount).toBe(2)
+    expect(editor.state.selection.$from.parent.textContent).toBe('D')
+    editor.destroy()
   })
 
   it('wraps hRule="exact" row cells in a fixed-height clip box; atLeast rows stay unwrapped', async () => {

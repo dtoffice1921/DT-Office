@@ -160,6 +160,28 @@ test.describe('docs table ribbon (Word layout)', () => {
       )
       // 0.5 cm is 283.46 twips: the unit fields convert exactly
       expect(cellMar?.top).toBe(283)
+
+      await cell(0, 0).click()
+      await cell(1, 0).click({ modifiers: ['Shift'] })
+      await page.getByRole('button', { name: 'Insert Below' }).click()
+      await expect(table.locator('tr')).toHaveCount(6)
+      await expect(cell(2, 0)).toHaveText('')
+      await expect(cell(3, 0)).toHaveText('')
+      await expect(cell(4, 0)).toHaveText('A3')
+
+      await cell(5, 2).click()
+      await page.keyboard.press('Tab')
+      await expect(table.locator('tr')).toHaveCount(7)
+      await page.keyboard.insertText('Appended')
+      await expect(cell(6, 0)).toHaveText('Appended')
+
+      await cell(0, 0).click()
+      await cell(0, 1).click({ modifiers: ['Shift'] })
+      await page.keyboard.press('Delete')
+      await expect(table.locator('tr')).toHaveCount(7)
+      await expect(cell(0, 0)).toHaveText('')
+      await expect(cell(0, 1)).toHaveText('')
+      await expect(cell(0, 2)).toHaveText('C1')
     } finally {
       await closeAndSaveVideo(launched, 'docs-table-ribbon-word')
     }

@@ -54,10 +54,7 @@ export function deriveEd25519SpkiDer(privateKeyPem) {
  * (a) & (b): Require non-empty `UPDATE_PUBLIC_KEYS` and verify the private key's
  * derived SPKI public key matches an embedded public key.
  */
-export function assertReleaseSigningConfigured({
-  privateKeyPem,
-  publicKeys = UPDATE_PUBLIC_KEYS,
-}) {
+export function assertReleaseSigningConfigured({ privateKeyPem, publicKeys = UPDATE_PUBLIC_KEYS }) {
   if (!Array.isArray(publicKeys) || publicKeys.length === 0) {
     throw new Error(
       'Refusing release: UPDATE_PUBLIC_KEYS in apps/shell/src/shared/update-signing.ts is empty. Embed the release public key before building a signed release.',
@@ -119,8 +116,15 @@ export async function verifySignedReleaseArtifact({
 
   const lower = resolvedArtifact.toLowerCase()
   const targetPlatform =
-    platform ?? (lower.endsWith('.exe') ? 'win32' : lower.endsWith('.zip') ? 'darwin' : '')
-  if (targetPlatform !== 'win32' && targetPlatform !== 'darwin') {
+    platform ??
+    (lower.endsWith('.exe')
+      ? 'win32'
+      : lower.endsWith('.zip')
+        ? 'darwin'
+        : lower.endsWith('.appimage')
+          ? 'linux'
+          : '')
+  if (targetPlatform !== 'win32' && targetPlatform !== 'darwin' && targetPlatform !== 'linux') {
     throw new Error(`Unsupported or unrecognized release artifact platform: ${resolvedArtifact}`)
   }
   const expectedVersion = version ? normalizeUpdateVersion(version) : null

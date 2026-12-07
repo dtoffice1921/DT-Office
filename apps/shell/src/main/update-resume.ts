@@ -7,6 +7,7 @@ import { createReadStream, createWriteStream } from 'node:fs'
 import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { Readable } from 'node:stream'
+import { isAllowedUpdateDownloadUrl, MAX_UPDATE_ARCHIVE_BYTES } from '../shared/update-signing'
 
 /** the slices of builder-util-runtime's DownloadOptions / CancellationToken the wrapper reads */
 export interface ExecutorDownloadOptions {
@@ -32,12 +33,24 @@ const STALL_TIMEOUT_MS = 60_000
 // undici's fetch has no timeout and the stall watchdog only arms once a response exists
 const RESPONSE_TIMEOUT_MS = 30_000
 
+export interface ResumeDownloadOptions {
+  /** Additional approved HTTPS hosts (e.g. baked generic update feed host). */
+  allowedHosts?: readonly string[]
+  /** Override URL allowlist check (defaults to `isAllowedUpdateDownloadUrl`). */
+  isAllowedUrl?: (rawUrl: string) => boolean
+  /** Hard cap on total downloaded archive bytes (defaults to MAX_UPDATE_ARCHIVE_BYTES). */
+  maxArchiveBytes?: number
+}
+
+const MAX_REDIRECT_HOPS = 5
+
 export function installResumeDownload(
   updater: { httpExecutor: DownloadExecutor },
   /** shorter stall window for tests; production uses STALL_TIMEOUT_MS */
   stallTimeoutMs: number = STALL_TIMEOUT_MS,
   /** shorter response window for tests; production uses RESPONSE_TIMEOUT_MS */
   responseTimeoutMs: number = RESPONSE_TIMEOUT_MS,
+  securityOpts: ResumeDownloadOptions = {},
 ): void {
   const executor = updater.httpExecutor
   // a no-op on any unexpected shape (test doubles, a future electron-updater
@@ -45,7 +58,15 @@ export function installResumeDownload(
   if (!executor || typeof executor.download !== 'function') return
   const original = executor.download.bind(executor)
   executor.download = (url, destination, options) =>
-    resumeDownload(url, destination, options ?? {}, original, stallTimeoutMs, responseTimeoutMs)
+    resumeDownload(
+      url,
+      destination,
+      options ?? {},
+      original,
+      stallTimeoutMs,
+      responseTimeoutMs,
+      securityOpts,
+    )
 }
 
 // A sibling of `pending/`, not inside it: electron-updater empties
@@ -169,26 +190,79 @@ class RequestFailedError extends Error {
   }
 }
 
+function stripSensitiveCrossOriginHeaders(
+  headers: Record<string, string>,
+  fromOrigin: string,
+  toOrigin: string,
+): Record<string, string> {
+  if (fromOrigin === toOrigin) return { ...headers }
+  const next: Record<string, string> = {}
+  for (const [k, v] of Object.entries(headers)) {
+    const lower = k.toLowerCase()
+    if (lower === 'authorization' || lower === 'cookie' || lower === 'x-api-key') continue
+    next[k] = v
+  }
+  return next
+}
+
 async function placeRequest(
   url: URL,
   headers: Record<string, string>,
   abort: AbortController,
   timeoutMs: number,
+  isAllowedUrl: (rawUrl: string) => boolean,
 ): Promise<Response> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    return await Promise.race([
-      fetch(url, { headers, redirect: 'follow', signal: abort.signal }),
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => {
-          abort.abort()
-          reject(new RequestFailedError(`no response within ${timeoutMs / 1000} s`))
-        }, timeoutMs)
-      }),
-    ])
-  } finally {
-    if (timer) clearTimeout(timer)
+  let current = url
+  let currentHeaders = { ...headers }
+  for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
+    if (!isAllowedUrl(current.href)) {
+      throw new DownloadAbortedError(`blocked untrusted update URL host: ${current.hostname}`)
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let response: Response
+    try {
+      response = await Promise.race([
+        fetch(current, { headers: currentHeaders, redirect: 'manual', signal: abort.signal }),
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => {
+            abort.abort()
+            reject(new RequestFailedError(`no response within ${timeoutMs / 1000} s`))
+          }, timeoutMs)
+        }),
+      ])
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+
+    if (response.status >= 300 && response.status < 400) {
+      void response.body?.cancel?.().catch(() => {})
+      const location = response.headers.get('location')
+      if (!location) return response
+      if (hop === MAX_REDIRECT_HOPS) {
+        throw new DownloadAbortedError('too many redirects')
+      }
+      let nextUrl: URL
+      try {
+        nextUrl = new URL(location, current)
+      } catch {
+        throw new DownloadAbortedError('malformed redirect location')
+      }
+      if (!isAllowedUrl(nextUrl.href)) {
+        throw new DownloadAbortedError(
+          `blocked update redirect to untrusted URL: ${nextUrl.hostname}`,
+        )
+      }
+      currentHeaders = stripSensitiveCrossOriginHeaders(
+        currentHeaders,
+        current.origin,
+        nextUrl.origin,
+      )
+      current = nextUrl
+      continue
+    }
+    return response
   }
+  throw new DownloadAbortedError('too many redirects')
 }
 
 // A mid-stream failure is thrown with the .part kept; anything the wrapper
@@ -200,7 +274,15 @@ async function resumeDownload(
   fallback: (url: URL, destination: string, options: ExecutorDownloadOptions) => Promise<string>,
   stallTimeoutMs: number,
   responseTimeoutMs: number,
+  securityOpts: ResumeDownloadOptions = {},
 ): Promise<string> {
+  const isAllowedUrl =
+    securityOpts.isAllowedUrl ??
+    ((rawUrl: string) => isAllowedUpdateDownloadUrl(rawUrl, securityOpts.allowedHosts))
+  const maxArchiveBytes = securityOpts.maxArchiveBytes ?? MAX_UPDATE_ARCHIVE_BYTES
+  if (!isAllowedUrl(url.href)) {
+    throw new DownloadAbortedError(`blocked untrusted update URL host: ${url.hostname}`)
+  }
   // without a checksum a resumed file cannot be validated: keep stock behaviour
   if (!options.sha512) return fallback(url, destination, options)
   const expectedSha512 = options.sha512
@@ -237,7 +319,7 @@ async function resumeDownload(
       if (ifRange) headers['If-Range'] = ifRange
     }
     cancelCheck()
-    response = await placeRequest(url, headers, abort, responseTimeoutMs)
+    response = await placeRequest(url, headers, abort, responseTimeoutMs, isAllowedUrl)
   } catch (error) {
     // a cancellation during the wait is a cancellation, not a placement failure
     cancelCheck()
@@ -256,7 +338,7 @@ async function resumeDownload(
     delete headers['If-Range']
     try {
       cancelCheck()
-      response = await placeRequest(url, headers, abort, responseTimeoutMs)
+      response = await placeRequest(url, headers, abort, responseTimeoutMs, isAllowedUrl)
     } catch (error) {
       cancelCheck()
       if (error instanceof DownloadAbortedError) throw error
@@ -285,6 +367,11 @@ async function resumeDownload(
 
   const contentLength = Number(response.headers.get('content-length') ?? '0')
   const total = resumeFrom + (Number.isFinite(contentLength) ? contentLength : 0)
+  if (total > maxArchiveBytes || resumeFrom > maxArchiveBytes) {
+    void response.body?.cancel?.().catch(() => {})
+    await discardPart(partPath, metaPath)
+    throw new DownloadAbortedError('update archive exceeds maximum allowed size')
+  }
   let transferred = resumeFrom
   let lastProgressAt = 0
   const reportProgress = (delta: number, force = false): void => {
@@ -328,6 +415,11 @@ async function resumeDownload(
       cancelCheck()
       armStallWatchdog()
       const buf = chunk as Buffer
+      if (transferred + buf.length > maxArchiveBytes) {
+        await settle().catch(() => {})
+        await discardPart(partPath, metaPath)
+        throw new DownloadAbortedError('update archive exceeds maximum allowed size')
+      }
       if (!fileOut.write(buf)) {
         await new Promise<void>((resolve) => fileOut.once('drain', resolve))
       }

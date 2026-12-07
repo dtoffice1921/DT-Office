@@ -791,12 +791,11 @@ export function initAutoUpdater(
   // autoDownload=true enables checkForUpdatesAndNotify() to automatically download
   // new releases while streaming progress & completion events to React via IPC.
   autoUpdater.autoDownload = true
-  // On Windows, keep autoInstallOnAppQuit off until detached Ed25519 verification
-  // finishes cleanly (and re-verify right before every quitAndInstall).
-  autoUpdater.autoInstallOnAppQuit = process.platform !== 'win32'
+  // On Windows and Linux AppImage, keep autoInstallOnAppQuit off until detached
+  // Ed25519 verification finishes cleanly (and re-verify right before every quitAndInstall).
+  autoUpdater.autoInstallOnAppQuit = process.platform === 'darwin'
   // full-package policy: never attempt blockmap differential downloads
   autoUpdater.disableDifferentialDownload = true
-  installResumeDownload(autoUpdater as unknown as Parameters<typeof installResumeDownload>[0])
 
   const feedHost = (() => {
     const base = updateFeedBaseUrl()
@@ -807,6 +806,13 @@ export function initAutoUpdater(
       return []
     }
   })()
+
+  installResumeDownload(
+    autoUpdater as unknown as Parameters<typeof installResumeDownload>[0],
+    undefined,
+    undefined,
+    { allowedHosts: feedHost, maxArchiveBytes: MAX_UPDATE_ARCHIVE_BYTES },
+  )
 
   // Enforce HTTPS + approved GitHub Releases / baked feed host on every download request.
   const dlExecutor = (
@@ -851,7 +857,8 @@ export function initAutoUpdater(
     const files = Array.isArray(info.files) ? info.files : []
     const fileBase = filePath ? path.basename(filePath) : null
     const normalizedBase = fileBase ? fileBase.replace(/\s+/g, '.') : null
-    const targetExt = process.platform === 'win32' ? '.exe' : '.zip'
+    const targetExt =
+      process.platform === 'win32' ? '.exe' : process.platform === 'linux' ? '.appimage' : '.zip'
     const assetFile =
       (fileBase
         ? files.find((f) => {
@@ -867,7 +874,7 @@ export function initAutoUpdater(
       files.find((f) => f.url.toLowerCase().endsWith(targetExt)) ??
       files.find((f) => {
         const lower = f.url.toLowerCase()
-        return lower.endsWith('.zip') || lower.endsWith('.exe')
+        return lower.endsWith('.zip') || lower.endsWith('.exe') || lower.endsWith('.appimage')
       }) ??
       files[0]
     const rawEntry = assetFile?.url ?? (info as { path?: string }).path
@@ -993,7 +1000,7 @@ export function initAutoUpdater(
     clearDownloadedArtifact()
   }
 
-  const verifyWindowsDownloadedUpdate = async (
+  const verifySignedPlatformUpdate = async (
     stage: 'download' | 'pre-install',
   ): Promise<{ ok: boolean; error?: string }> => {
     const versionToVerify = latestSeenVersion ?? ''
@@ -1012,8 +1019,9 @@ export function initAutoUpdater(
     })
     if (!outcome.ok) {
       const msg =
-        outcome.error ?? 'Downloaded Windows installer failed Ed25519 signature verification.'
-      log(`Windows verification rejected (${stage}):`, msg)
+        outcome.error ??
+        `Downloaded ${process.platform} update failed Ed25519 signature verification.`
+      log(`${process.platform} verification rejected (${stage}):`, msg)
       await removeCachedWindowsUpdateFiles(downloadedFilePath)
       return { ok: false, error: msg }
     }
@@ -1115,13 +1123,13 @@ export function initAutoUpdater(
       }
     }
 
-    if (process.platform === 'win32') {
-      const winVerified = await verifyWindowsDownloadedUpdate('pre-install')
-      if (!winVerified.ok) {
+    if (process.platform === 'win32' || process.platform === 'linux') {
+      const verified = await verifySignedPlatformUpdate('pre-install')
+      if (!verified.ok) {
         installInFlight = false
         autoUpdater.autoInstallOnAppQuit = false
         onInstallFailed?.()
-        failToErrorOrManual(winVerified.error)
+        failToErrorOrManual(verified.error)
         return
       }
     }
@@ -1293,7 +1301,7 @@ export function initAutoUpdater(
     log('downloaded:', info.version)
     if (!isStrictlyNewerVersion(info.version, app.getVersion())) {
       log('downloaded update rejected (anti-downgrade):', info.version, '<=', app.getVersion())
-      if (process.platform === 'win32') {
+      if (process.platform === 'win32' || process.platform === 'linux') {
         autoUpdater.autoInstallOnAppQuit = false
       }
       clearDownloadedArtifact()
@@ -1304,7 +1312,7 @@ export function initAutoUpdater(
     const resolved = resolveDownloadedUpdateFile(info, autoUpdater)
     if (resolved.expectedSize !== null && resolved.expectedSize > MAX_UPDATE_ARCHIVE_BYTES) {
       log('downloaded update rejected (oversized):', resolved.expectedSize)
-      if (process.platform === 'win32') {
+      if (process.platform === 'win32' || process.platform === 'linux') {
         autoUpdater.autoInstallOnAppQuit = false
       }
       clearDownloadedArtifact()
@@ -1315,7 +1323,7 @@ export function initAutoUpdater(
     const resolvedUrl = resolved.downloadUrl ?? resolvedAssetUrlForInfo(info, resolved.filePath)
     if (resolvedUrl && !isAllowedUpdateDownloadUrl(resolvedUrl, feedHost)) {
       log('downloaded update rejected (untrusted host):', resolvedUrl)
-      if (process.platform === 'win32') {
+      if (process.platform === 'win32' || process.platform === 'linux') {
         autoUpdater.autoInstallOnAppQuit = false
       }
       clearDownloadedArtifact()
@@ -1329,21 +1337,21 @@ export function initAutoUpdater(
     downloadedSigUrl = resolved.sigUrl ?? null
     macSquirrelError = null
 
-    if (process.platform === 'win32') {
+    if (process.platform === 'win32' || process.platform === 'linux') {
       // BaseUpdater calls addQuitHandler() synchronously right after emitting
-      // 'update-downloaded'. Keep autoInstallOnAppQuit off permanently on Windows so
-      // shutdown never invokes BaseUpdater's sync install() bypassing pre-install
+      // 'update-downloaded'. Keep autoInstallOnAppQuit off permanently on Windows and Linux
+      // so shutdown never invokes BaseUpdater's sync install() bypassing pre-install
       // Ed25519 verification; users trigger verified install via Restart & Install.
       autoUpdater.autoInstallOnAppQuit = false
       setPhase({ phase: 'verifying', percent: 100 })
       const gen = downloadGen
       return (async () => {
-        const winVerified = await verifyWindowsDownloadedUpdate('download')
+        const verified = await verifySignedPlatformUpdate('download')
         if (gen !== downloadGen || info.version !== latestSeenVersion) return
         downloadInFlight = false
         autoUpdater.autoInstallOnAppQuit = false
-        if (!winVerified.ok) {
-          failToErrorOrManual(winVerified.error)
+        if (!verified.ok) {
+          failToErrorOrManual(verified.error)
           return
         }
         failedAttempts = 0

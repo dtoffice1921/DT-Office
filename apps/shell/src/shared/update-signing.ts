@@ -20,7 +20,7 @@ export const MAX_SIGNATURE_BYTES = 4096
 /** Domain separation prefix for v1 update manifests. */
 export const UPDATE_MANIFEST_DOMAIN_V1 = 'dt-office-update/v1'
 
-export type UpdateManifestPlatform = 'win32' | 'darwin'
+export type UpdateManifestPlatform = 'win32' | 'darwin' | 'linux'
 
 export interface SignedUpdateManifest {
   v: 1
@@ -207,7 +207,11 @@ function parseSemver(raw: string): ParsedSemver | null {
   const major = Number(match[1])
   const minor = Number(match[2])
   const patch = Number(match[3])
-  if (!Number.isSafeInteger(major) || !Number.isSafeInteger(minor) || !Number.isSafeInteger(patch)) {
+  if (
+    !Number.isSafeInteger(major) ||
+    !Number.isSafeInteger(minor) ||
+    !Number.isSafeInteger(patch)
+  ) {
     return null
   }
   const prerelease = match[4] ? match[4].split('.') : []
@@ -307,7 +311,7 @@ export function parseSignedUpdateManifest(
     if (!Object.hasOwn(obj, requiredKey)) return null
   }
   if (obj.v !== 1) return null
-  if (obj.platform !== 'win32' && obj.platform !== 'darwin') return null
+  if (obj.platform !== 'win32' && obj.platform !== 'darwin' && obj.platform !== 'linux') return null
   if (
     typeof obj.version !== 'string' ||
     !obj.version ||
@@ -449,7 +453,9 @@ export interface SignedUpdateVerifyOutcome {
 }
 
 function artifactFilenameOf(filePath: string): string {
-  return filePath.includes('\\') ? filePath.slice(filePath.lastIndexOf('\\') + 1) : basename(filePath)
+  return filePath.includes('\\')
+    ? filePath.slice(filePath.lastIndexOf('\\') + 1)
+    : basename(filePath)
 }
 
 /**
@@ -495,7 +501,7 @@ export async function verifySignedUpdateArtifact(
     }
   }
   const runtimePlatform = deps.platform ?? process.platform
-  if (runtimePlatform !== 'win32' && runtimePlatform !== 'darwin') {
+  if (runtimePlatform !== 'win32' && runtimePlatform !== 'darwin' && runtimePlatform !== 'linux') {
     return {
       ok: false,
       reason: 'integrity-failed',
@@ -517,7 +523,10 @@ export async function verifySignedUpdateArtifact(
       error: 'Downloaded update archive was not found. Please retry the download.',
     }
   }
-  if (deps.downloadUrl && !isAllowedUpdateDownloadUrl(deps.downloadUrl, deps.allowedDownloadHosts)) {
+  if (
+    deps.downloadUrl &&
+    !isAllowedUpdateDownloadUrl(deps.downloadUrl, deps.allowedDownloadHosts)
+  ) {
     return {
       ok: false,
       reason: 'integrity-failed',
@@ -676,9 +685,7 @@ export async function verifySignedUpdateArtifact(
     }
   }
 
-  const verifyEd =
-    customVerifyEd25519 ??
-    ((m, keys) => verifyManifestEd25519Signature(m, keys))
+  const verifyEd = customVerifyEd25519 ?? ((m, keys) => verifyManifestEd25519Signature(m, keys))
   if (!(await verifyEd(manifest, trustedKeys))) {
     return {
       ok: false,

@@ -50,7 +50,11 @@ const REST = Buffer.from('abcdefghijklmnopqrstuvwxyz')
 const FULL = Buffer.concat([PREFIX, REST])
 
 /** a minimal updater double whose httpExecutor records the fallback calls */
-function makeUpdater(stallTimeoutMs?: number, responseTimeoutMs?: number) {
+function makeUpdater(
+  stallTimeoutMs?: number,
+  responseTimeoutMs?: number,
+  extraOpts: { allowedHosts?: readonly string[]; maxArchiveBytes?: number } = {},
+) {
   const calls: Array<{ url: string; destination: string }> = []
   const executor = {
     download: async (url: URL, destination: string) => {
@@ -63,6 +67,7 @@ function makeUpdater(stallTimeoutMs?: number, responseTimeoutMs?: number) {
     // 50 ms: the stall window is behaviour under test, not the 60 s value
     stallTimeoutMs ?? 50,
     responseTimeoutMs ?? 30_000,
+    { allowedHosts: ['cdn.example.test'], ...extraOpts },
   )
   return { executor, fallbackCalls: calls }
 }
@@ -313,5 +318,50 @@ describe('resumable installer download', () => {
     const result = await executor.download(url, destOf(), { sha512: sha512(FULL) })
     expect(fallbackCalls).toHaveLength(1)
     expect(result).toBe(destOf())
+  })
+
+  it('rejects redirects to untrusted hosts or plain http without falling back to stock', async () => {
+    const { executor, fallbackCalls } = makeUpdater()
+    globalThis.fetch = vi.fn(async () =>
+      respond(302, Buffer.alloc(0), { location: 'https://evil.example.net/payload.exe' }),
+    ) as unknown as typeof fetch
+
+    await expect(executor.download(url, destOf(), { sha512: sha512(FULL) })).rejects.toThrow(
+      /blocked update redirect/i,
+    )
+    expect(fallbackCalls).toHaveLength(0)
+
+    globalThis.fetch = vi.fn(async () =>
+      respond(302, Buffer.alloc(0), { location: 'http://cdn.example.test/downgrade.exe' }),
+    ) as unknown as typeof fetch
+
+    await expect(executor.download(url, destOf(), { sha512: sha512(FULL) })).rejects.toThrow(
+      /blocked update redirect/i,
+    )
+    expect(fallbackCalls).toHaveLength(0)
+  })
+
+  it('follows redirects to approved HTTPS hosts and enforces maxArchiveBytes', async () => {
+    const { executor, fallbackCalls } = makeUpdater(undefined, undefined, {
+      allowedHosts: ['cdn.example.test', 'objects.githubusercontent.com'],
+      maxArchiveBytes: FULL.length - 1,
+    })
+    let hops = 0
+    globalThis.fetch = vi.fn(async (reqUrl: RequestInfo | URL) => {
+      hops++
+      if (hops === 1) {
+        expect(String(reqUrl)).toBe(url.href)
+        return respond(302, Buffer.alloc(0), {
+          location: 'https://objects.githubusercontent.com/signed-artifact.exe',
+        })
+      }
+      return respond(200, FULL, { 'content-length': String(FULL.length) })
+    }) as unknown as typeof fetch
+
+    await expect(executor.download(url, destOf(), { sha512: sha512(FULL) })).rejects.toThrow(
+      /maximum allowed size/i,
+    )
+    expect(hops).toBe(2)
+    expect(fallbackCalls).toHaveLength(0)
   })
 })

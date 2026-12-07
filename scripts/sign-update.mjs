@@ -26,7 +26,11 @@ function parseArgs(argv) {
   for (let i = 2; i < argv.length; i++) {
     const arg = argv[i]
     if (
-      (arg === '--file' || arg === '--artifact' || arg === '--zip' || arg === '-f' || arg === '-z') &&
+      (arg === '--file' ||
+        arg === '--artifact' ||
+        arg === '--zip' ||
+        arg === '-f' ||
+        arg === '-z') &&
       argv[i + 1]
     ) {
       filePath = argv[++i]
@@ -72,22 +76,29 @@ function streamSha512Base64(filePath) {
 
 function resolvePlatform(explicitPlatform, filePath) {
   if (explicitPlatform) {
-    if (explicitPlatform !== 'win32' && explicitPlatform !== 'darwin') {
-      throw new Error(`Unsupported --platform "${explicitPlatform}" (expected win32 or darwin).`)
+    if (
+      explicitPlatform !== 'win32' &&
+      explicitPlatform !== 'darwin' &&
+      explicitPlatform !== 'linux'
+    ) {
+      throw new Error(
+        `Unsupported --platform "${explicitPlatform}" (expected win32, darwin, or linux).`,
+      )
     }
     return explicitPlatform
   }
   const lower = filePath.toLowerCase()
   if (lower.endsWith('.exe')) return 'win32'
   if (lower.endsWith('.zip')) return 'darwin'
-  throw new Error('Cannot infer target platform from filename; pass --platform win32|darwin.')
+  if (lower.endsWith('.appimage')) return 'linux'
+  throw new Error('Cannot infer target platform from filename; pass --platform win32|darwin|linux.')
 }
 
 async function main() {
   const { filePath, keyPath, outPath, version, platform } = parseArgs(process.argv)
   if (!filePath || !version) {
     console.error(
-      'Usage: node scripts/sign-update.mjs --file <release.zip|Setup.exe> --version <x.y.z> [--platform win32|darwin] [--key <private.pem>] [--out <artifact.sig>]',
+      'Usage: node scripts/sign-update.mjs --file <release.zip|Setup.exe|DTOffice.AppImage> --version <x.y.z> [--platform win32|darwin|linux] [--key <private.pem>] [--out <artifact.sig>]',
     )
     process.exit(2)
   }

@@ -100,7 +100,12 @@ function makeRealUpdater(): { updater: AppUpdater; stockDownloads: string[] } {
   bag.httpExecutor = stockExecutor
   // 50 ms stall window so a wedged stream fails fast; the response window is
   // left at its production value because every fetch here answers immediately
-  installResumeDownload(updater as unknown as { httpExecutor: typeof stockExecutor }, 50)
+  installResumeDownload(
+    updater as unknown as { httpExecutor: typeof stockExecutor },
+    50,
+    undefined,
+    { allowedHosts: ['cdn.example.test'] },
+  )
   return { updater, stockDownloads }
 }
 

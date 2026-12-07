@@ -189,7 +189,7 @@ function createSignedFakeExe(options?: {
   withSig?: boolean
   signingPrivateKey?: string
   version?: string
-  platform?: 'win32' | 'darwin'
+  platform?: 'win32' | 'darwin' | 'linux'
   fileName?: string
 }): {
   dir: string
@@ -1161,6 +1161,91 @@ describe('checkForUpdatesNow (Settings & Help manual check)', () => {
       expect(quitAndInstall).not.toHaveBeenCalled()
     } finally {
       process.env.NODE_ENV = origEnv
+    }
+  })
+
+  it('enforces Ed25519 signature verification for Linux AppImage updates and disables autoInstallOnAppQuit', async () => {
+    setPlatform('linux')
+    const prevAppImage = process.env.APPIMAGE
+    process.env.APPIMAGE = '/opt/DTOffice/DTOffice.AppImage'
+    try {
+      const fixture = createSignedFakeExe({
+        platform: 'linux',
+        fileName: 'DTOffice-1.0.1.AppImage',
+      })
+      const fetchSig = vi.fn(async () => fixture.sigB64)
+      const { initAutoUpdater } = await loadUpdater()
+      initAutoUpdater(
+        () => null,
+        'stable',
+        () => true,
+        () => false,
+        () => true,
+        undefined,
+        undefined,
+        {
+          publicKeys: [WIN_TEST_KEYS.publicKey],
+          fetchSignature: fetchSig,
+        },
+      )
+      expect(updaterState.autoInstallOnAppQuit).toBe(false)
+
+      const files = [{ url: 'DTOffice-1.0.1.AppImage', sha512: fixture.sha512 }]
+      updaterState.listeners.get('update-available')!({ version: '1.0.1', files })
+      await updaterState.listeners.get('update-downloaded')!({
+        version: '1.0.1',
+        files,
+        downloadedFile: fixture.exeFile,
+      })
+      expect(updaterState.autoInstallOnAppQuit).toBe(false)
+      expect(pushUpdateState).toHaveBeenLastCalledWith({ phase: 'downloaded', percent: 100 })
+
+      await lastSyncedActions().onInstall()
+      vi.advanceTimersByTime(0)
+      expect(quitAndInstall).toHaveBeenCalledWith(true, true)
+    } finally {
+      if (prevAppImage === undefined) delete process.env.APPIMAGE
+      else process.env.APPIMAGE = prevAppImage
+    }
+  })
+
+  it('fails closed on unsigned Linux AppImage updates', async () => {
+    setPlatform('linux')
+    const prevAppImage = process.env.APPIMAGE
+    process.env.APPIMAGE = '/opt/DTOffice/DTOffice.AppImage'
+    try {
+      const fixture = createSignedFakeExe({
+        platform: 'linux',
+        fileName: 'DTOffice-1.0.1.AppImage',
+        withSig: false,
+      })
+      const { initAutoUpdater } = await loadUpdater()
+      initAutoUpdater(
+        () => null,
+        'stable',
+        () => true,
+        () => false,
+        () => true,
+        undefined,
+        undefined,
+        {
+          publicKeys: [WIN_TEST_KEYS.publicKey],
+          fetchSignature: async () => null,
+        },
+      )
+      const files = [{ url: 'DTOffice-1.0.1.AppImage', sha512: fixture.sha512 }]
+      updaterState.listeners.get('update-available')!({ version: '1.0.1', files })
+      await updaterState.listeners.get('update-downloaded')!({
+        version: '1.0.1',
+        files,
+        downloadedFile: fixture.exeFile,
+      })
+      expect(updaterState.autoInstallOnAppQuit).toBe(false)
+      expect(existsSync(fixture.exeFile)).toBe(false)
+      expect(quitAndInstall).not.toHaveBeenCalled()
+    } finally {
+      if (prevAppImage === undefined) delete process.env.APPIMAGE
+      else process.env.APPIMAGE = prevAppImage
     }
   })
 })

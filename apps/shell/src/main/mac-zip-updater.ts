@@ -167,7 +167,7 @@ export function resolveDownloadedUpdateFile(
       : undefined) ??
     files.find((f) => {
       const lower = decodedAssetBasename(f.url).toLowerCase()
-      return lower.endsWith('.zip') || lower.endsWith('.exe')
+      return lower.endsWith('.zip') || lower.endsWith('.exe') || lower.endsWith('.appimage')
     }) ??
     files[0]
 

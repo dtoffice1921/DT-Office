@@ -551,6 +551,7 @@ export interface HomeApi {
   ): Promise<{ ok: boolean; markdown?: string; error?: string }>
   pdf2wListRecentPdfs(): Promise<Pdf2wRecentPdf[]>
   pdf2wPickFile(kind: 'pdf' | 'text'): Promise<string | null>
+  pdf2wAuthorizeDroppedPdf(file: File): Promise<string | null>
   pdf2wReadFile(path: string): Promise<{ ok: boolean; content?: string; error?: string }>
   pdf2wReadClipboard(): Promise<string>
   pdf2wAnalyzePdf(
@@ -856,6 +857,7 @@ export const HOME_CHANNELS = {
   pdf2wGetChatMarkdown: 'pdf2w:get-chat-markdown',
   pdf2wListRecentPdfs: 'pdf2w:list-recent-pdfs',
   pdf2wPickFile: 'pdf2w:pick-file',
+  pdf2wAuthorizeDroppedPdf: 'pdf2w:authorize-dropped-pdf',
   pdf2wReadFile: 'pdf2w:read-file',
   pdf2wReadClipboard: 'pdf2w:read-clipboard',
   pdf2wAnalyzePdf: 'pdf2w:analyze-pdf',

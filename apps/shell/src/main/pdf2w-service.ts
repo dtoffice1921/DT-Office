@@ -6,10 +6,14 @@ import {
   realpathSync,
   statSync,
 } from 'node:fs'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { BrowserWindow, app, clipboard, dialog, ipcMain } from 'electron'
-import { atomicWriteFile } from '@dtoffice/electron-utils'
+import {
+  assertTrustedIpcSender,
+  atomicWriteFile,
+  isSafeAttachmentPath,
+} from '@dtoffice/electron-utils'
 import { DEFAULT_GEMINI_MODEL, decryptSecret, getGeminiApiKey } from '@dtoffice/ai-provider'
 import { convertPdfFileToDocxLocal, ensurePdfium } from './pdf2docx-local'
 import { chainPdfium } from '../../../pdf/src/main/wasm-path'
@@ -655,6 +659,69 @@ function cropDiagramFromPageRgba(
   return { pngBytes, width: cropW, height: cropH }
 }
 
+const GEMINI_VISION_TIMEOUT_MS = 90_000
+const MAX_DROPPED_PDF_BYTES = 256 * 1024 * 1024
+
+function renderPdfPageToPng(
+  pdfium: PdfiumModule,
+  doc: number,
+  idx: number,
+  scale: number,
+): { pngBytes: Uint8Array; width: number; height: number } | null {
+  const page = pdfium._FPDF_LoadPage(doc, idx)
+  if (!page) return null
+  try {
+    const widthPt = pdfium._FPDF_GetPageWidthF(page)
+    const heightPt = pdfium._FPDF_GetPageHeightF(page)
+    const width = Math.max(1, Math.round(widthPt * scale))
+    const height = Math.max(1, Math.round(heightPt * scale))
+    const bitmap = pdfium._FPDFBitmap_Create(width, height, 0)
+    if (!bitmap) return null
+    try {
+      pdfium._FPDFBitmap_FillRect(bitmap, 0, 0, width, height, 0xffffffff)
+      pdfium._FPDF_RenderPageBitmap(bitmap, page, 0, 0, width, height, 0, 0)
+      const rendered = bitmapToRgbaBuffer(pdfium, bitmap)
+      if (!rendered) return null
+      return {
+        width: rendered.width,
+        height: rendered.height,
+        pngBytes: encodeRgbaPng(rendered.rgba, rendered.width, rendered.height),
+      }
+    } finally {
+      pdfium._FPDFBitmap_Destroy(bitmap)
+    }
+  } finally {
+    pdfium._FPDF_ClosePage(page)
+  }
+}
+
+function renderPdfPageToRgba(
+  pdfium: PdfiumModule,
+  doc: number,
+  idx: number,
+  scale: number,
+): { rgba: Uint8Array; width: number; height: number } | null {
+  const page = pdfium._FPDF_LoadPage(doc, idx)
+  if (!page) return null
+  try {
+    const widthPt = pdfium._FPDF_GetPageWidthF(page)
+    const heightPt = pdfium._FPDF_GetPageHeightF(page)
+    const width = Math.max(1, Math.round(widthPt * scale))
+    const height = Math.max(1, Math.round(heightPt * scale))
+    const bitmap = pdfium._FPDFBitmap_Create(width, height, 0)
+    if (!bitmap) return null
+    try {
+      pdfium._FPDFBitmap_FillRect(bitmap, 0, 0, width, height, 0xffffffff)
+      pdfium._FPDF_RenderPageBitmap(bitmap, page, 0, 0, width, height, 0, 0)
+      return bitmapToRgbaBuffer(pdfium, bitmap)
+    } finally {
+      pdfium._FPDFBitmap_Destroy(bitmap)
+    }
+  } finally {
+    pdfium._FPDF_ClosePage(page)
+  }
+}
+
 const PDF2W_ABORT_MESSAGE = 'Đã hủy tác vụ phân tích PDF theo yêu cầu người dùng.'
 
 function isAbortError(err: unknown, signal?: AbortSignal): boolean {
@@ -713,12 +780,17 @@ async function callGeminiVisionForPage(
     try {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
         modelName,
-      )}:generateContent?key=${encodeURIComponent(apiKey)}`
+      )}:generateContent`
+      const reqTimeout = AbortSignal.timeout(GEMINI_VISION_TIMEOUT_MS)
+      const reqSignal = signal ? AbortSignal.any([signal, reqTimeout]) : reqTimeout
 
       const response = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        signal: reqSignal,
         body: JSON.stringify({
           systemInstruction: {
             parts: [{ text: EXAM_SYSTEM_PROMPT }],
@@ -912,116 +984,92 @@ export async function analyzePdfForExam(
     const pagesData: Pdf2wPageExtraction[] = []
     let usedModelName = preferredModel
 
-    const totalPages = await chainPdfium(async () => {
+    const renderedPages = await chainPdfium(async () => {
       const pdfium = await ensurePdfium()
-      return withPdfDocument(pdfium, pdfBytes, (doc) => pdfium._FPDF_GetPageCount(doc))
+      return withPdfDocument(pdfium, pdfBytes, (doc) => {
+        const count = pdfium._FPDF_GetPageCount(doc)
+        if (count <= 0) return null
+        const items: Array<{
+          idx: number
+          pngBytes: Uint8Array
+          width: number
+          height: number
+        } | null> = []
+        for (let idx = 0; idx < count; idx++) {
+          if (signal?.aborted) break
+          const pageImg = renderPdfPageToPng(pdfium, doc, idx, scale)
+          items.push(pageImg ? { idx, ...pageImg } : null)
+        }
+        return items
+      })
     })
-    if (totalPages <= 0) {
+    if (!renderedPages || renderedPages.length === 0) {
       return { ok: false as const, error: 'Tệp PDF không có trang nào hoặc không thể đọc được.' }
     }
+    const totalPages = renderedPages.length
+    const diagramCropJobs: Array<{ idx: number; extractedPage: Pdf2wPageExtraction }> = []
 
     for (let idx = 0; idx < totalPages; idx++) {
       if (signal?.aborted) {
         return { ok: false as const, cancelled: true, error: PDF2W_ABORT_MESSAGE }
       }
-      let pageRgba: Uint8Array | null = null
-      let pageWidth = 0
-      let pageHeight = 0
-      let pagePngBytes: Uint8Array | null = null
+      const renderedPage = renderedPages[idx]
+      renderedPages[idx] = null
+      if (!renderedPage) continue
 
-      try {
-        // Lock PDFium only while rendering this single page so Gemini HTTP awaits
-        // (and any nested convertPdfLocally fallback) never hold or deadlock the mutex.
-        const renderedPage = await chainPdfium(async () => {
-          if (signal?.aborted) return null
-          const pdfium = await ensurePdfium()
-          return withPdfDocument(pdfium, pdfBytes, (doc) => {
-            const page = pdfium._FPDF_LoadPage(doc, idx)
-            if (!page) return null
-            try {
-              const widthPt = pdfium._FPDF_GetPageWidthF(page)
-              const heightPt = pdfium._FPDF_GetPageHeightF(page)
-              const width = Math.max(1, Math.round(widthPt * scale))
-              const height = Math.max(1, Math.round(heightPt * scale))
-              const bitmap = pdfium._FPDFBitmap_Create(width, height, 0)
-              if (!bitmap) return null
-              try {
-                pdfium._FPDFBitmap_FillRect(bitmap, 0, 0, width, height, 0xffffffff)
-                pdfium._FPDF_RenderPageBitmap(bitmap, page, 0, 0, width, height, 0, 0)
-                const rendered = bitmapToRgbaBuffer(pdfium, bitmap)
-                if (!rendered) return null
-                return {
-                  rgba: rendered.rgba,
-                  width: rendered.width,
-                  height: rendered.height,
-                  pngBytes: encodeRgbaPng(rendered.rgba, rendered.width, rendered.height),
+      onProgress({
+        pageIndex: idx + 1,
+        totalPages,
+        message: `Đang phân tích AI trang ${idx + 1}/${totalPages} (300 DPI — Google Gemini)...`,
+      })
+
+      const { page: extractedPage, modelUsed } = await callGeminiVisionForPage(
+        renderedPage.pngBytes,
+        apiKey,
+        preferredModel,
+        signal,
+      )
+      usedModelName = modelUsed
+
+      if (signal?.aborted) {
+        return { ok: false as const, cancelled: true, error: PDF2W_ABORT_MESSAGE }
+      }
+
+      const needsDiagramCrop = extractedPage.questions.some(
+        (q) => q.has_image && Array.isArray(q.image_bbox) && q.image_bbox.length === 4,
+      )
+      if (needsDiagramCrop) {
+        diagramCropJobs.push({ idx, extractedPage })
+      }
+      pagesData.push(extractedPage)
+    }
+
+    if (diagramCropJobs.length > 0 && !signal?.aborted) {
+      await chainPdfium(async () => {
+        const pdfium = await ensurePdfium()
+        return withPdfDocument(pdfium, pdfBytes, (doc) => {
+          for (const job of diagramCropJobs) {
+            if (signal?.aborted) break
+            const rendered = renderPdfPageToRgba(pdfium, doc, job.idx, scale)
+            if (!rendered) continue
+            for (const q of job.extractedPage.questions) {
+              if (q.has_image && Array.isArray(q.image_bbox) && q.image_bbox.length === 4) {
+                const cropped = cropDiagramFromPageRgba(
+                  rendered.rgba,
+                  rendered.width,
+                  rendered.height,
+                  q.image_bbox,
+                )
+                if (cropped) {
+                  q.cropped_image_base64 = Buffer.from(cropped.pngBytes).toString('base64')
+                  q.cropped_image_width = cropped.width
+                  q.cropped_image_height = cropped.height
                 }
-              } finally {
-                pdfium._FPDFBitmap_Destroy(bitmap)
-              }
-            } finally {
-              pdfium._FPDF_ClosePage(page)
-            }
-          })
-        })
-        if (renderedPage) {
-          pageRgba = renderedPage.rgba
-          pageWidth = renderedPage.width
-          pageHeight = renderedPage.height
-          pagePngBytes = renderedPage.pngBytes
-        }
-
-        if (!pageRgba || !pagePngBytes) continue
-        if (signal?.aborted) {
-          return { ok: false as const, cancelled: true, error: PDF2W_ABORT_MESSAGE }
-        }
-
-        onProgress({
-          pageIndex: idx + 1,
-          totalPages,
-          message: `Đang phân tích AI trang ${idx + 1}/${totalPages} (300 DPI — Google Gemini)...`,
-        })
-
-        const { page: extractedPage, modelUsed } = await callGeminiVisionForPage(
-          pagePngBytes,
-          apiKey,
-          preferredModel,
-          signal,
-        )
-        // Release full-page PNG buffer immediately after Gemini Vision call completes
-        pagePngBytes = null
-        usedModelName = modelUsed
-
-        if (signal?.aborted) {
-          return { ok: false as const, cancelled: true, error: PDF2W_ABORT_MESSAGE }
-        }
-
-        const needsDiagramCrop = extractedPage.questions.some(
-          (q) => q.has_image && Array.isArray(q.image_bbox) && q.image_bbox.length === 4,
-        )
-        if (!needsDiagramCrop) {
-          // No diagrams to crop on this page — release RGBA buffer immediately
-          pageRgba = null
-        } else {
-          // Crop diagrams if any question has has_image + image_bbox
-          for (const q of extractedPage.questions) {
-            if (q.has_image && Array.isArray(q.image_bbox) && q.image_bbox.length === 4) {
-              const cropped = cropDiagramFromPageRgba(pageRgba, pageWidth, pageHeight, q.image_bbox)
-              if (cropped) {
-                q.cropped_image_base64 = Buffer.from(cropped.pngBytes).toString('base64')
-                q.cropped_image_width = cropped.width
-                q.cropped_image_height = cropped.height
               }
             }
           }
-          // Release RGBA buffer immediately after finishing diagram crops for this page
-          pageRgba = null
-        }
-
-        pagesData.push(extractedPage)
-      } finally {
-        // block-scoped loop buffers are eligible for GC on scope exit
-      }
+        })
+      })
     }
 
     if (pagesData.length === 0) {
@@ -1229,6 +1277,41 @@ export function registerPdf2wIpc(deps: {
     return picked
   })
 
+  ipcMain.handle(HOME_CHANNELS.pdf2wAuthorizeDroppedPdf, (event, rawPath: unknown) => {
+    assertTrustedIpcSender(event, {
+      isDev: !app.isPackaged,
+      allowedFileRoots: [join(__dirname, '../renderer')],
+    })
+    if (
+      typeof rawPath !== 'string' ||
+      !rawPath ||
+      rawPath.includes('\0') ||
+      !rawPath.toLowerCase().endsWith('.pdf')
+    ) {
+      return null
+    }
+    if (
+      !isSafeAttachmentPath(rawPath, {
+        blockedRoots: [app.getPath('userData'), app.getPath('appData')],
+        allowedRoots: [
+          join(app.getPath('userData'), 'external-cache'),
+          join(app.getPath('temp'), 'genoffice-pasted'),
+        ],
+      })
+    ) {
+      return null
+    }
+    const canon = canonicalPath(rawPath)
+    try {
+      const st = statSync(canon)
+      if (!st.isFile() || st.size === 0 || st.size > MAX_DROPPED_PDF_BYTES) return null
+    } catch {
+      return null
+    }
+    authorizePickedPdf(event.sender, canon)
+    return canon
+  })
+
   ipcMain.handle(
     HOME_CHANNELS.pdf2wReadFile,
     async (
@@ -1325,7 +1408,7 @@ export function registerPdf2wIpc(deps: {
 
   ipcMain.handle(
     HOME_CHANNELS.pdf2wSaveDocx,
-    async (_event, raw: unknown): Promise<{ ok: boolean; path?: string; error?: string }> => {
+    async (event, raw: unknown): Promise<{ ok: boolean; path?: string; error?: string }> => {
       try {
         const input = (raw ?? {}) as {
           bytes?: Uint8Array
@@ -1346,7 +1429,20 @@ export function registerPdf2wIpc(deps: {
         if (input.preferredDir && typeof input.preferredDir === 'string') {
           const resolvedPref = canonicalPath(input.preferredDir)
           const resolvedDefault = canonicalPath(defaultDir)
-          if (resolvedPref === resolvedDefault && existsSync(resolvedPref)) {
+          const authorizedDirs = new Set<string>([resolvedDefault])
+          for (const p of authorizedPickedPdfBySender.get(event.sender.id) ?? []) {
+            authorizedDirs.add(canonicalPath(dirname(p)))
+          }
+          for (const p of authorizedRecentPdfPaths) {
+            authorizedDirs.add(canonicalPath(dirname(p)))
+          }
+          if (
+            authorizedDirs.has(resolvedPref) &&
+            existsSync(resolvedPref) &&
+            isSafeAttachmentPath(resolvedPref, {
+              blockedRoots: [app.getPath('userData'), app.getPath('appData')],
+            })
+          ) {
             targetDir = resolvedPref
           }
         }

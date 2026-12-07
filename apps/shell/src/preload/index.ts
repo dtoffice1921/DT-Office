@@ -752,6 +752,13 @@ const homeApi: HomeApi = {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.pdf2wPickFile, kind)
     return typeof result === 'string' && result ? result : null
   },
+  async pdf2wAuthorizeDroppedPdf(file) {
+    if (!(file instanceof File)) return null
+    const path = webUtils.getPathForFile(file)
+    if (!path) return null
+    const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.pdf2wAuthorizeDroppedPdf, path)
+    return typeof result === 'string' && result ? result : null
+  },
   async pdf2wReadFile(path) {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.pdf2wReadFile, path)
     return (result ?? { ok: false, error: 'Failed to read file' }) as {

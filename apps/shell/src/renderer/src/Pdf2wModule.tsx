@@ -40,7 +40,7 @@ $$\\Phi = N \\cdot B \\cdot S \\cdot \\cos(\\alpha)$$
 | Từ thông | $\\Phi$ | $\\Phi = B \\cdot S \\cdot \\cos\\alpha$ | Weber ($\\text{Wb}$) |
 | Suất điện động cảm ứng | $e_c$ | $e_c = -\\frac{\\Delta \\Phi}{\\Delta t}$ | Vôn ($\\text{V}$) |
 | Cảm ứng từ trong ống dây | $B$ | $B = 4\\pi \\cdot 10^{-7} \\cdot \\frac{N}{l} \\cdot I$ | Tesla ($\\text{T}$) |
-| Lực từ (Lực Амpe) | $F$ | $F = B \\cdot I \\cdot l \\cdot \\sin\\theta$ | Newton ($\\text{N}$) |
+| Lực từ (Lực Ampe) | $F$ | $F = B \\cdot I \\cdot l \\cdot \\sin\\theta$ | Newton ($\\text{N}$) |
 
 ## 2. Đề luyện tập chuẩn cấu trúc mới
 
@@ -155,15 +155,6 @@ export function cleanLatex(latexStr: string): string {
     s = s.split(k).join(v)
   }
   s = s.replace(/\\(displaystyle|textstyle|scriptstyle|scriptscriptstyle|limits|nolimits)\b/g, '')
-  s = s.replace(
-    /\\left\s*(\.|[()[\]|]|\\\{|\\\}|\\langle|\\rangle|\\lfloor|\\lceil)/g,
-    (_m, d: string) => (d === '.' ? '' : d),
-  )
-  s = s.replace(
-    /\\right\s*(\.|[()[\]|]|\\\{|\\\}|\\langle|\\rangle|\\lfloor|\\rceil)/g,
-    (_m, d: string) => (d === '.' ? '' : d),
-  )
-  s = s.replace(/\\(text|mathrm|mbox|textbf|textit|operatorname)\s*\{([^{}]*)\}/g, '$2')
   s = s.replace(/\\(d|t)?frac\s*([0-9a-zA-Z])\s*([0-9a-zA-Z])(?![0-9a-zA-Z{])/g, '\\frac{$2}{$3}')
   s = s.replace(/\\sqrt\s*([0-9a-zA-Z])(?![0-9a-zA-Z{])/g, '\\sqrt{$1}')
 
@@ -2097,7 +2088,7 @@ async function packageDocxFromBodyXml(
             xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
   <w:zoom w:percent="100"/>
   <m:mathPr>
-    <m:mathFont m:val="Times New Roman"/>
+    <m:mathFont m:val="Cambria Math"/>
     <m:brkBin m:val="before"/>
     <m:brkBinSub m:val="--"/>
     <m:smallFrac m:val="0"/>
@@ -2237,8 +2228,7 @@ export function Pdf2wModule({ onOpenDocxPath, onRevealPath, onOpenAiSettings }: 
       const settings = await window.aiOffice.getAiSettings()
       const geminiCfg = settings?.providers?.gemini
       const hasKey = Boolean(geminiCfg?.apiKey && geminiCfg.apiKey.trim().length > 5)
-      // Note: .env key may also be active even if ai-settings.json is empty
-      setGeminiConfigured(hasKey || true)
+      setGeminiConfigured(hasKey)
       if (
         geminiCfg?.model &&
         !geminiCfg.model.includes('1.5') &&
@@ -2389,9 +2379,11 @@ export function Pdf2wModule({ onOpenDocxPath, onRevealPath, onOpenAiSettings }: 
     const fileName = filePath.split(/[\\/]/).pop() || 'De_Thi.pdf'
     const base = fileName.replace(/\.pdf$/i, '')
     setOutputFileName(`${base}_Word`)
-    const idx = filePath.lastIndexOf('/')
-    if (idx > 0) {
-      setSaveDir(filePath.slice(0, idx))
+    const sepIdx = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'))
+    if (sepIdx > 0) {
+      setSaveDir(
+        sepIdx === 2 && filePath[1] === ':' ? filePath.slice(0, 3) : filePath.slice(0, sepIdx),
+      )
     }
     setStatusMessage(`Đã chọn tệp PDF: ${fileName} — Bấm nút Chuyển Đổi để bắt đầu!`)
     setStatusTone('info')
@@ -2648,8 +2640,15 @@ export function Pdf2wModule({ onOpenDocxPath, onRevealPath, onOpenAiSettings }: 
                       const files = Array.from(e.dataTransfer.files)
                       const pdfFile = files.find((f) => f.name.toLowerCase().endsWith('.pdf'))
                       if (pdfFile) {
-                        const p = window.aiOffice.pathForFile(pdfFile)
-                        if (p) selectPdfFile(p)
+                        void window.aiOffice.pdf2wAuthorizeDroppedPdf(pdfFile).then((p) => {
+                          if (p) selectPdfFile(p)
+                          else {
+                            setStatusMessage(
+                              'Tệp PDF kéo-thả không hợp lệ hoặc không thể truy cập.',
+                            )
+                            setStatusTone('error')
+                          }
+                        })
                       }
                     }}
                   >

@@ -333,6 +333,7 @@ describe('Settings → Integrations', () => {
     expect(buttonWithText('Skills')).toBeUndefined()
     await click(buttonWithText('About'))
     expect(host.textContent).not.toContain('github.com/genspark-ai/genoffice')
-    expect(host.textContent).toContain('DTOffice v1.0 được phát triển bởi Van Loi Nguyen')
+    expect(host.textContent).toContain('DTOffice v1.0.0 is developed by Van Loi Nguyen')
+    expect(host.textContent).toContain('v1.0.0 · Van Loi Nguyen')
   })
 })

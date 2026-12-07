@@ -55,6 +55,11 @@ import { exportSlidesPdf } from './pdf-export'
 import { printSlidesHtml } from './print-window'
 import { loadPrintHtml } from '@dtoffice/electron-utils/print-window'
 import {
+  buildStrictPrintCsp,
+  hardenHiddenPrintWebContents,
+  injectPrintCspMeta,
+} from '@dtoffice/electron-utils/hidden-print-guard'
+import {
   printOutcome,
   printJobOptions,
   resolveCupsDuplexJob,
@@ -4819,7 +4824,45 @@ export function registerSlidesIpc(): void {
 
   // ── Export (PDF / images): the renderer renders hi-res PNGs with offscreen Konva; the main process handles dialogs/writing ──
 
-  ipcMain.handle('slides:pick-export-dir', async () => {
+  const authorizedExportDirs = new Map<number, Set<string>>()
+  const authorizedExportPdfPaths = new Map<number, Set<string>>()
+  const cleanupExportAuth = (sender: { id: number; once?: unknown }) => {
+    const wcId = sender.id
+    if (typeof sender.once === 'function') {
+      ;(sender as { once: (ev: string, fn: () => void) => void }).once('destroyed', () => {
+        authorizedExportDirs.delete(wcId)
+        authorizedExportPdfPaths.delete(wcId)
+      })
+    }
+  }
+  const grantExportDir = (sender: { id: number; once?: unknown }, dirPath: string) => {
+    let set = authorizedExportDirs.get(sender.id)
+    if (!set) {
+      set = new Set()
+      authorizedExportDirs.set(sender.id, set)
+      cleanupExportAuth(sender)
+    }
+    set.add(resolve(dirPath))
+  }
+  const grantExportPdfPath = (sender: { id: number; once?: unknown }, filePath: string) => {
+    let set = authorizedExportPdfPaths.get(sender.id)
+    if (!set) {
+      set = new Set()
+      authorizedExportPdfPaths.set(sender.id, set)
+      cleanupExportAuth(sender)
+    }
+    set.add(resolve(filePath))
+  }
+  const isValidImageMagic = (buf: Buffer, ext: 'png' | 'jpg'): boolean => {
+    if (ext === 'png') {
+      return (
+        buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47
+      )
+    }
+    return buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff
+  }
+
+  ipcMain.handle('slides:pick-export-dir', async (e) => {
     const parent = dialogParent()
     const options = {
       title: tm('dlgPickExportDir'),
@@ -4827,17 +4870,42 @@ export function registerSlidesIpc(): void {
       properties: ['openDirectory' as const, 'createDirectory' as const],
     }
     const r = await showOpenDialogWithMemory(dialog, parent, options)
-    return r.canceled || !r.filePaths[0] ? null : r.filePaths[0]
+    if (r.canceled || !r.filePaths[0]) return null
+    grantExportDir(e.sender, r.filePaths[0])
+    return r.filePaths[0]
   })
 
   ipcMain.handle(
     'slides:export-images',
-    async (_e, op: ExportImagesOp): Promise<ExportImagesResult> => {
+    async (e, op: ExportImagesOp): Promise<ExportImagesResult> => {
       try {
+        if (typeof op?.dir !== 'string' || !op.dir.trim()) {
+          return { ok: false, error: 'Invalid export directory' }
+        }
+        const resolvedDir = resolve(op.dir)
+        if (!authorizedExportDirs.get(e.sender.id)?.has(resolvedDir)) {
+          return { ok: false, error: 'Unauthorized export directory' }
+        }
+        if (
+          !Array.isArray(op.pngsBase64) ||
+          op.pngsBase64.length === 0 ||
+          op.pngsBase64.length > 2000
+        ) {
+          return { ok: false, error: 'Invalid slide image payload' }
+        }
         const ext = op.format === 'jpg' ? 'jpg' : 'png'
-        const paths = buildExportImagePaths(op.dir, op.baseName, op.pngsBase64.length, ext)
+        const buffers: Buffer[] = []
+        for (const raw of op.pngsBase64) {
+          if (typeof raw !== 'string') return { ok: false, error: 'Invalid image data' }
+          const buf = Buffer.from(raw, 'base64')
+          if (!isValidImageMagic(buf, ext)) {
+            return { ok: false, error: `Invalid ${ext.toUpperCase()} image signature` }
+          }
+          buffers.push(buf)
+        }
+        const paths = buildExportImagePaths(resolvedDir, op.baseName, buffers.length, ext)
         for (let i = 0; i < paths.length; i++) {
-          await writeFile(paths[i], Buffer.from(op.pngsBase64[i], 'base64'))
+          await writeFile(paths[i], buffers[i])
         }
         return { ok: true, paths }
       } catch (err) {
@@ -4846,7 +4914,7 @@ export function registerSlidesIpc(): void {
     },
   )
 
-  ipcMain.handle('slides:pick-export-pdf-path', async (_e, defaultName: string) => {
+  ipcMain.handle('slides:pick-export-pdf-path', async (e, defaultName: string) => {
     const parent = dialogParent()
     const options = {
       title: tm('dlgExportPdf'),
@@ -4854,7 +4922,9 @@ export function registerSlidesIpc(): void {
       filters: [{ name: 'PDF', extensions: ['pdf'] }],
     }
     const r = await showSaveDialogWithMemory(dialog, parent, options, getDraftsDir())
-    return r.canceled || !r.filePath ? null : r.filePath
+    if (r.canceled || !r.filePath) return null
+    grantExportPdfPath(e.sender, r.filePath)
+    return r.filePath
   })
 
   ipcMain.handle(
@@ -4876,18 +4946,47 @@ export function registerSlidesIpc(): void {
     },
   )
 
-  ipcMain.handle('slides:export-pdf', async (_e, op: ExportPdfOp): Promise<ExportPdfResult> => {
-    return exportSlidesPdf({
-      ...op,
-      // hidden window: without this, throttled timers/rAF stall the
-      // PRINT_READY_SCRIPT settle wait (same as the headless export window)
-      createWindow: () =>
-        new BrowserWindow({
-          show: false,
-          webPreferences: { sandbox: true, backgroundThrottling: false },
-        }),
-      openExportedPdf,
-    })
+  ipcMain.handle('slides:export-pdf', async (e, op: ExportPdfOp): Promise<ExportPdfResult> => {
+    if (typeof op?.filePath !== 'string' || !op.filePath.trim()) {
+      return { ok: false, error: 'Invalid PDF export path' }
+    }
+    const resolvedTarget = resolve(op.filePath)
+    if (!authorizedExportPdfPaths.get(e.sender.id)?.has(resolvedTarget)) {
+      return { ok: false, error: 'Unauthorized PDF export path' }
+    }
+    const csp = buildStrictPrintCsp({ allowScripts: false, allowPublicHttps: false })
+    const guardRef: { current: ReturnType<typeof hardenHiddenPrintWebContents> | null } = {
+      current: null,
+    }
+    try {
+      return await exportSlidesPdf({
+        ...op,
+        filePath: resolvedTarget,
+        csp,
+        onTempDir: (dir) => guardRef.current?.updateTempDir(dir),
+        // hidden window: without this, throttled timers/rAF stall the
+        // PRINT_READY_SCRIPT settle wait (same as the headless export window)
+        createWindow: () => {
+          const win = new BrowserWindow({
+            show: false,
+            webPreferences: {
+              sandbox: true,
+              contextIsolation: true,
+              nodeIntegration: false,
+              backgroundThrottling: false,
+            },
+          })
+          guardRef.current = hardenHiddenPrintWebContents(win.webContents, {
+            allowedSchemes: [],
+            allowPublicHttps: false,
+          })
+          return win
+        },
+        openExportedPdf,
+      })
+    } finally {
+      guardRef.current?.dispose()
+    }
   })
 
   // The driver option groups one queue advertises, for the print dialog's
@@ -4910,7 +5009,7 @@ export function registerSlidesIpc(): void {
     'slides:print',
     async (e, op: PrintSlidesOp): Promise<{ ok: boolean; error?: string }> => {
       // Page assembly is shared with the renderer's print-preview pane (print-html.ts)
-      const html = buildPrintDocumentHtml({
+      const rawHtml = buildPrintDocumentHtml({
         srcs: op.pngsBase64.map((b64) => `data:image/png;base64,${b64}`),
         ratio: op.widthPx / op.heightPx,
         layout: op.layout ?? 'full',
@@ -4919,6 +5018,8 @@ export function registerSlidesIpc(): void {
         ...(op.order ? { order: op.order } : {}),
         ...(op.frame ? { frame: true } : {}),
       })
+      const csp = buildStrictPrintCsp({ allowScripts: false, allowPublicHttps: false })
+      const html = injectPrintCspMeta(rawHtml, csp)
       const owner = hostWindowFor(e.sender) ?? dialogParent()
       const buildWindow = (visibleDialog: boolean) =>
         new BrowserWindow({
@@ -4935,15 +5036,26 @@ export function registerSlidesIpc(): void {
                 skipTaskbar: true,
               }
             : {}),
-          webPreferences: { sandbox: true },
+          webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
         })
       const opts = printJobOptions(op.job)
       if (opts.silent) {
         const win = buildWindow(false)
+        const guard = hardenHiddenPrintWebContents(win.webContents as never, {
+          allowedSchemes: [],
+          allowPublicHttps: false,
+        })
         let tempDir: string | null = null
         try {
-          tempDir = (await loadPrintHtml(win, html, 'slides.html', 'genoffice-slides-print-'))
-            .tempDir
+          tempDir = (
+            await loadPrintHtml(
+              win,
+              html,
+              'slides.html',
+              'genoffice-slides-print-',
+              guard.updateTempDir,
+            )
+          ).tempDir
           if (process.platform === 'darwin') {
             // Chromium's silent print can drop a job outright on macOS — no
             // queue entry, no callback error (genoffice#2347). Bake the sheets
@@ -4977,12 +5089,21 @@ export function registerSlidesIpc(): void {
         } catch (err) {
           return { ok: false, error: err instanceof Error ? err.message : String(err) }
         } finally {
+          guard.dispose()
           if (tempDir) await rm(tempDir, { recursive: true, force: true })
           if (!win.isDestroyed()) win.destroy()
         }
       }
       const win = buildWindow(true)
-      return printSlidesHtml(html, win)
+      const guard = hardenHiddenPrintWebContents(win.webContents as never, {
+        allowedSchemes: [],
+        allowPublicHttps: false,
+      })
+      try {
+        return await printSlidesHtml(html, win, process.platform, guard.updateTempDir)
+      } finally {
+        guard.dispose()
+      }
     },
   )
 
@@ -4993,6 +5114,7 @@ export function registerSlidesIpc(): void {
   ipcMain.handle('slides:consume-headless-export', (e): string | null => {
     const target = headlessExportTargets.get(e.sender.id) ?? null
     headlessExportTargets.delete(e.sender.id)
+    if (target) grantExportPdfPath(e.sender, target)
     return target
   })
 

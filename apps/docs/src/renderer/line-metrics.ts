@@ -791,7 +791,7 @@ export function unloadedBundledPrimary(chain: string): string | null {
  * while layout later resolves the loaded alias (0.69/0.25em) as primary.
  */
 function isWebFace(family: string): boolean {
-  return isBundledFont(family) || / GO$/.test(family) || /^DTOffice /.test(family)
+  return isBundledFont(family) || / GO$/.test(family) || /^(?:DTOffice|GenOffice) /.test(family)
 }
 
 /** bundled web face a chain resolves to before any installed family or generic */

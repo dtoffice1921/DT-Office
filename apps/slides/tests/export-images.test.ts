@@ -49,9 +49,15 @@ describe('buildExportImagePaths', () => {
     ])
   })
 
-  it('joins nested directories and yields no paths for an empty deck', () => {
+  it('sanitizes path traversal / separators in baseName and yields no paths for an empty deck', () => {
     expect(buildExportImagePaths('/tmp/out', 'a/b', 1, 'png')).toEqual([
-      join('/tmp/out', 'a/b-01.png'),
+      join('/tmp/out', 'b-01.png'),
+    ])
+    expect(buildExportImagePaths('/tmp/out', '../../evil', 1, 'png')).toEqual([
+      join('/tmp/out', 'evil-01.png'),
+    ])
+    expect(buildExportImagePaths('/tmp/out', '..', 1, 'png')).toEqual([
+      join('/tmp/out', 'slide-01.png'),
     ])
     expect(buildExportImagePaths('/tmp/out', 'deck', 0, 'png')).toEqual([])
   })

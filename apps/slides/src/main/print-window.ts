@@ -7,6 +7,7 @@ export async function printSlidesHtml(
   html: string,
   win: PrintWindow,
   platform: NodeJS.Platform = process.platform,
+  onTempDir?: (dir: string) => void,
 ): Promise<{ ok: boolean; error?: string }> {
   const outcome = await printHtmlDocument({
     html,
@@ -14,6 +15,7 @@ export async function printSlidesHtml(
     fileName: 'slides.html',
     dirPrefix: 'genoffice-slides-print-',
     platform,
+    onTempDir,
   })
   if (!outcome.ok) return { ok: false, error: outcome.error }
   if ('canceled' in outcome) return { ok: false }

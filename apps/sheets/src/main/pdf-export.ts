@@ -9,6 +9,11 @@ import { join } from 'node:path'
 import { BrowserWindow, dialog } from 'electron'
 
 import { isHeadlessMode, showSaveDialogWithMemory } from '@dtoffice/electron-utils'
+import {
+  buildStrictPrintCsp,
+  hardenHiddenPrintWebContents,
+  injectPrintCspMeta,
+} from '@dtoffice/electron-utils/hidden-print-guard'
 
 import { atomicWriteFile } from './atomic-write'
 import { evenPageRanges, stitchPlan, type PageVariant } from './pdf-page-variants'
@@ -42,18 +47,30 @@ export async function exportPdf(
 
   const workDir = await mkdtemp(join(tmpdir(), 'ai-excel-pdf-'))
   const htmlPath = join(workDir, 'print.html')
+  const csp = buildStrictPrintCsp({ allowScripts: false, allowPublicHttps: false })
   const window = new BrowserWindow({
     show: false,
-    webPreferences: { sandbox: true, javascript: false },
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      javascript: false,
+    },
   })
+  const guard = hardenHiddenPrintWebContents(window.webContents, {
+    allowedSchemes: [],
+    allowPublicHttps: false,
+  })
+  guard.updateTempDir(workDir)
   try {
-    await writeFile(htmlPath, request.html, 'utf8')
+    await writeFile(htmlPath, injectPrintCspMeta(request.html, csp), 'utf8')
     await window.loadFile(htmlPath)
     const pdf = await renderPdf(window.webContents, request)
     await atomicWriteFile(selection.filePath, pdf)
     return { canceled: false, path: selection.filePath }
   } finally {
-    window.destroy()
+    guard.dispose()
+    if (!window.isDestroyed()) window.destroy()
     await rm(workDir, { recursive: true, force: true })
   }
 }
@@ -78,6 +95,7 @@ export async function printWorkbook(
   const owner = BrowserWindow.fromWebContents(event.sender)
   const workDir = await mkdtemp(join(tmpdir(), 'ai-excel-print-'))
   const htmlPath = join(workDir, 'print.html')
+  const csp = buildStrictPrintCsp({ allowScripts: false, allowPublicHttps: false })
   const window = new BrowserWindow({
     show: false,
     ...(owner && !owner.isDestroyed() ? { parent: owner } : {}),
@@ -86,10 +104,20 @@ export async function printWorkbook(
     ...(process.platform === 'win32' && request.deviceName === undefined
       ? { width: 900, height: 700, autoHideMenuBar: true, closable: false, skipTaskbar: true }
       : {}),
-    webPreferences: { sandbox: true, javascript: false },
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      javascript: false,
+    },
   })
+  const guard = hardenHiddenPrintWebContents(window.webContents, {
+    allowedSchemes: [],
+    allowPublicHttps: false,
+  })
+  guard.updateTempDir(workDir)
   try {
-    await writeFile(htmlPath, request.html, 'utf8')
+    await writeFile(htmlPath, injectPrintCspMeta(request.html, csp), 'utf8')
     await window.loadFile(htmlPath)
     if (process.platform === 'win32' && request.deviceName === undefined) {
       window.show()
@@ -142,7 +170,8 @@ export async function printWorkbook(
   } catch (error: unknown) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
   } finally {
-    window.destroy()
+    guard.dispose()
+    if (!window.isDestroyed()) window.destroy()
     await rm(workDir, { recursive: true, force: true })
   }
 }

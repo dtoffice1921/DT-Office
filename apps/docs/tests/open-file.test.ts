@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { runGuardedCandidate, runGuardedDocumentAction } from '../src/renderer/doc-dirty'
@@ -6,7 +7,9 @@ import {
   OPENABLE_DOC_EXTENSIONS,
   decodeOpenFilePath,
   docImportKindForPath,
+  exportAttachmentFromAppleNotes,
   findOpenableDocPath,
+  isAppleNotesAttachmentPath,
   isOpenableDocPath,
 } from '../src/shared/open-file'
 
@@ -200,5 +203,38 @@ describe('runGuardedDocumentAction', () => {
       ),
     ).resolves.toBe(true)
     expect(calls).toEqual(['guard', 'replace'])
+  })
+})
+
+describe('Apple Notes attachment export guard', () => {
+  it('blocks leading-dash filenames and passes -- before arguments', () => {
+    const execSpy = vi.fn(() => 'OK')
+    expect(exportAttachmentFromAppleNotes('-e evil', '/tmp/out.docx', execSpy as never)).toBe(false)
+    expect(exportAttachmentFromAppleNotes('foo\0bar', '/tmp/out.docx', execSpy as never)).toBe(
+      false,
+    )
+    expect(execSpy).not.toHaveBeenCalled()
+
+    if (process.platform === 'darwin') {
+      exportAttachmentFromAppleNotes('note.docx', '/tmp/out.docx', execSpy as never)
+      expect(execSpy).toHaveBeenCalledTimes(1)
+      const args = (execSpy.mock.calls[0] as unknown as [string, string[]])[1]
+      expect(args[2]).toBe('--')
+      expect(args[3]).toBe('note.docx')
+    }
+
+    expect(isAppleNotesAttachmentPath('/Users/other/Notes/-eEvil.docx')).toBe(false)
+    expect(
+      isAppleNotesAttachmentPath(
+        join(
+          homedir(),
+          'Library',
+          'Group Containers',
+          'group.com.apple.notes',
+          'Accounts',
+          'a.docx',
+        ),
+      ),
+    ).toBe(true)
   })
 })

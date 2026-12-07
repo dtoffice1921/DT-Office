@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 
 import {
   collectLaunchPaths,
   decodeOpenFilePath,
+  exportAttachmentFromAppleNotes,
+  isAppleNotesAttachmentPath,
   isReadableFile,
   isTemporaryOrCachePath,
   preserveTempOrCacheFile,
@@ -161,5 +165,32 @@ describe('collectLaunchPaths', () => {
     expect(
       preserveTempOrCacheFile('/private/var/folders/qf/xyz/T/non-existent.docx', fakeUserData),
     ).toBe('/private/var/folders/qf/xyz/T/non-existent.docx')
+  })
+
+  it('rejects leading-dash attachment names and arbitrary /Notes/ paths for osascript', () => {
+    const execSpy = vi.fn(() => 'OK')
+    expect(
+      exportAttachmentFromAppleNotes('-e do shell script "id"', '/tmp/out.docx', execSpy as never),
+    ).toBe(false)
+    expect(exportAttachmentFromAppleNotes('a/b.docx', '/tmp/out.docx', execSpy as never)).toBe(
+      false,
+    )
+    expect(execSpy).not.toHaveBeenCalled()
+
+    if (process.platform === 'darwin') {
+      exportAttachmentFromAppleNotes('valid.docx', '/tmp/nonexistent-out.docx', execSpy as never)
+      expect(execSpy).toHaveBeenCalledTimes(1)
+      const args = (execSpy.mock.calls[0] as unknown as [string, string[]])[1]
+      expect(args[2]).toBe('--')
+      expect(args[3]).toBe('valid.docx')
+    }
+
+    expect(isAppleNotesAttachmentPath('/tmp/Notes/-ePayload.docx')).toBe(false)
+    expect(isAppleNotesAttachmentPath('/Users/someone/Documents/Notes/file.docx')).toBe(false)
+    expect(
+      isAppleNotesAttachmentPath(
+        join(homedir(), 'Library', 'Group Containers', 'group.com.apple.notes', 'Media', 'x.docx'),
+      ),
+    ).toBe(true)
   })
 })

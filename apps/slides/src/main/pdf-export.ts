@@ -1,6 +1,10 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import {
+  buildStrictPrintCsp,
+  injectPrintCspMeta,
+} from '@dtoffice/electron-utils/hidden-print-guard'
 import type { ExportPdfLink, ExportPdfPage } from '../shared/ipc'
 
 export interface PdfExportWindow {
@@ -25,6 +29,10 @@ export interface ExportSlidesPdfOptions {
   openExportedPdf(path: string): void
   /** Watchdog for a hung renderer (default 300s, matching the headless export) */
   timeoutMs?: number
+  /** Notify caller of the temp dir path so hidden-print webRequest guards can allow it. */
+  onTempDir?: (dir: string) => void
+  /** Optional CSP header string; defaults to strict script-disabled hidden print CSP. */
+  csp?: string
 }
 
 export interface ExportSlidesPdfResult {
@@ -68,8 +76,18 @@ function safeCss(css: string | undefined): string {
   return css ? css.replace(/<\/style/gi, '') : ''
 }
 
+function sanitizeSvgMarkup(svg: string): string {
+  return svg
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<foreignObject\b[^>]*>[\s\S]*?<\/foreignObject>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href|xlink:href)\s*=\s*(["'])\s*(?:javascript:|vbscript:|file:)[^"']*\2/gi, '')
+}
+
 function pageMarkup(page: ExportPdfPage): string {
-  return 'svg' in page ? page.svg : `<img src="data:image/png;base64,${page.png}">`
+  if ('svg' in page) return sanitizeSvgMarkup(page.svg)
+  const cleanB64 = typeof page.png === 'string' ? page.png.replace(/[^A-Za-z0-9+/=]/g, '') : ''
+  return `<img src="data:image/png;base64,${cleanB64}">`
 }
 
 export function buildPdfExportHtml(
@@ -145,6 +163,8 @@ export async function exportSlidesPdf({
   createWindow,
   openExportedPdf,
   timeoutMs = PDF_EXPORT_TIMEOUT_MS,
+  onTempDir,
+  csp,
 }: ExportSlidesPdfOptions): Promise<ExportSlidesPdfResult> {
   // PDF page size: fixed 7.5in height, width by slide ratio (16:9 -> 13.333in, 4:3 -> 10in)
   const heightIn = PDF_EXPORT_HEIGHT_IN
@@ -154,8 +174,12 @@ export async function exportSlidesPdf({
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     tempDir = await mkdtemp(join(tmpdir(), 'genoffice-slides-pdf-'))
+    onTempDir?.(tempDir)
     const htmlPath = join(tempDir, 'slides.html')
-    await writeFile(htmlPath, buildPdfExportHtml(pages, widthIn, heightIn, links, fontCss), 'utf8')
+    const rawHtml = buildPdfExportHtml(pages, widthIn, heightIn, links, fontCss)
+    const effectiveCsp =
+      csp ?? buildStrictPrintCsp({ allowScripts: false, allowPublicHttps: false })
+    await writeFile(htmlPath, injectPrintCspMeta(rawHtml, effectiveCsp), 'utf8')
     const result = await Promise.race([
       (async (): Promise<ExportSlidesPdfResult> => {
         await win.loadFile(htmlPath)

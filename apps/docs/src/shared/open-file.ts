@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { closeSync, copyFileSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, join, resolve, sep } from 'node:path'
 
 /**
  * The documents the Docs app opens. `.odt`/`.ott`, legacy Word `.doc`/`.dot`
@@ -87,8 +87,36 @@ export function isReadableFile(filePath: string): boolean {
  * Standard POSIX open throws EPERM, but AppleScript talking to Notes.app can export the
  * attachment into a readable destination.
  */
-export function exportAttachmentFromAppleNotes(fileName: string, targetPath: string): boolean {
-  if (process.platform !== 'darwin' || !fileName || !targetPath) return false
+function hasControlOrSeparator(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i)
+    if (code < 0x20 || code === 0x7f || s[i] === '/' || s[i] === '\\') return true
+  }
+  return false
+}
+
+function isValidAppleNotesAttachmentName(fileName: string): boolean {
+  if (!fileName || typeof fileName !== 'string') return false
+  if (fileName.startsWith('-')) return false
+  if (hasControlOrSeparator(fileName)) return false
+  return fileName !== '.' && fileName !== '..'
+}
+
+export function isAppleNotesAttachmentPath(decodedPath: string): boolean {
+  if (!decodedPath || typeof decodedPath !== 'string') return false
+  const notesRoot = resolve(homedir(), 'Library', 'Group Containers', 'group.com.apple.notes')
+  const resolved = resolve(decodedPath)
+  const prefix = notesRoot.endsWith(sep) ? notesRoot : `${notesRoot}${sep}`
+  return resolved.startsWith(prefix)
+}
+
+export function exportAttachmentFromAppleNotes(
+  fileName: string,
+  targetPath: string,
+  execFn: typeof execFileSync = execFileSync,
+): boolean {
+  if (process.platform !== 'darwin' || !targetPath) return false
+  if (!isValidAppleNotesAttachmentName(fileName)) return false
   try {
     try {
       rmSync(targetPath, { force: true })
@@ -113,11 +141,13 @@ export function exportAttachmentFromAppleNotes(fileName: string, targetPath: str
         return "NOT_FOUND"
       end run
     `
-    const result = execFileSync('osascript', ['-e', script, fileName, targetPath], {
-      encoding: 'utf-8',
-      timeout: 5000,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim()
+    const result = String(
+      execFn('osascript', ['-e', script, '--', fileName, targetPath], {
+        encoding: 'utf-8',
+        timeout: 5000,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }),
+    ).trim()
     return result === 'OK' && isReadableFile(targetPath)
   } catch (err) {
     console.warn('[open-file] Failed to export attachment from Apple Notes:', err)
@@ -152,7 +182,7 @@ export function preserveTempOrCacheFile(filePath: string, userDataDir?: string):
   if (!decoded) return decoded
 
   const fileName = basename(decoded).normalize('NFC')
-  const isAppleNotes = decoded.includes('group.com.apple.notes') || decoded.includes('/Notes/')
+  const isAppleNotes = isAppleNotesAttachmentPath(decoded)
   if (
     (process.env.DTOFFICE_SKIP_EXTERNAL_CACHE ?? process.env.GENOFFICE_SKIP_EXTERNAL_CACHE) ===
       '1' &&

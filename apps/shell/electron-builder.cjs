@@ -132,6 +132,9 @@ const LINUX_SIDECAR =
 
 function assertExtraResourceSources() {
   for (const rel of [
+    '../../LICENSE',
+    '../../NOTICE',
+    '../../LICENSE-UNICODE.txt',
     '../../node_modules/electron/dist/LICENSES.chromium.html',
     '../../node_modules/@embedpdf/pdfium/dist/pdfium.wasm',
     '../pdf/node_modules/harfbuzzjs/hb-subset.wasm',
@@ -646,6 +649,18 @@ const config = {
     {
       from: 'build/dt-office.png',
       to: 'icon.png',
+    },
+    {
+      from: '../../LICENSE',
+      to: 'LICENSE',
+    },
+    {
+      from: '../../NOTICE',
+      to: 'NOTICE',
+    },
+    {
+      from: '../../LICENSE-UNICODE.txt',
+      to: 'LICENSE-UNICODE.txt',
     },
     {
       from: 'build/THIRD-PARTY-NOTICES.txt',

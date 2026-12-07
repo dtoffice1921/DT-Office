@@ -39,5 +39,13 @@ describe('third-party license aggregation', () => {
     }
     const builder = readFileSync(join(root, 'apps/shell/electron-builder.cjs'), 'utf8')
     expect(builder).toContain('ensureThirdPartyNotices()')
+    for (const noticeFile of [
+      "to: 'LICENSE'",
+      "to: 'NOTICE'",
+      "to: 'LICENSE-UNICODE.txt'",
+      "to: 'THIRD-PARTY-NOTICES.txt'",
+    ]) {
+      expect(builder).toContain(noticeFile)
+    }
   })
 })

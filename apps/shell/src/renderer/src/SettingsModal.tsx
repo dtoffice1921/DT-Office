@@ -2603,6 +2603,7 @@ export function SettingsModal({ onClose, onFileSearchChange, target }: SettingsM
                       <div className="set-field-desc">
                         DTOffice v1.0 được phát triển bởi Van Loi Nguyen
                       </div>
+                      <div className="set-field-desc">{t('setAboutDerivedFrom')}</div>
                     </div>
                     <span className="set-about-badge">v1.0 · Van Loi Nguyen</span>
                   </div>

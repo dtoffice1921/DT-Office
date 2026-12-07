@@ -113,6 +113,9 @@ describe('Settings > About update controls', () => {
 
     expect(host.textContent).toContain('Ready to install v1.0.1')
     expect(host.textContent).toContain('v1.0.0 → v1.0.1')
+    expect(host.textContent).toContain(
+      'Derived from GenOffice (Copyright © 2026 Mainfunc, Inc. · Apache-2.0)',
+    )
 
     const restartBtn = Array.from(host.querySelectorAll<HTMLButtonElement>('.set-update-btn')).find(
       (btn) => btn.textContent?.includes('Restart & install'),

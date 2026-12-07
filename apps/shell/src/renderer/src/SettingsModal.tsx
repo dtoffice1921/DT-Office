@@ -278,6 +278,17 @@ function foldModels(providerId: string, models: string[]) {
     )
 }
 
+const MASKED_INPUT_PATTERN = /^(?:\u2022{8,}|\u2022{4}[^\u2022]{1,4})$/
+
+function nextSecretInputValue(prev: string, nextRaw: string): string {
+  const next = nextRaw.trim()
+  if (MASKED_INPUT_PATTERN.test(prev.trim())) {
+    if (next.startsWith(prev.trim())) return next.slice(prev.trim().length).trim()
+    if (next.includes('\u2022')) return next.replace(/\u2022+/g, '').trim()
+  }
+  return next
+}
+
 /** AI model pane: provider / model / key / base URL, saved to userData/ai-settings.json */
 function AiModelPane({ t }: { t: TFunc }) {
   const [catalog, setCatalog] = useState<AiCatalogEntry[]>(
@@ -820,7 +831,10 @@ function AiModelPane({ t }: { t: TFunc }) {
               }
               spellCheck={false}
               autoComplete="off"
-              onChange={(e) => updateConfig({ apiKey: e.target.value.trim() })}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) =>
+                updateConfig({ apiKey: nextSecretInputValue(config.apiKey, e.target.value) })
+              }
             />
           </div>
           <div className="set-field">
@@ -1444,7 +1458,8 @@ function AiMediaPane({
         placeholder={unreadable && !value.trim() ? t('setAiKeyUnreadable') : placeholder}
         spellCheck={false}
         autoComplete="off"
-        onChange={(e) => onChange(e.target.value.trim())}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => onChange(nextSecretInputValue(value, e.target.value))}
       />
     </div>
   )
@@ -1473,7 +1488,8 @@ function AiMediaPane({
         placeholder={placeholder}
         spellCheck={false}
         autoComplete="off"
-        onChange={(e) => onChange(e.target.value.trim())}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => onChange(nextSecretInputValue(value, e.target.value))}
       />
     </div>
   )

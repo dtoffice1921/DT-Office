@@ -6,7 +6,7 @@
  */
 import dotenv from 'dotenv'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, extname, join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 const slideHome = homedir()
 for (const p of [
@@ -75,6 +75,7 @@ import { setGskProxyUrl } from '@dtoffice/ai-search'
 import {
   appMenuLabels,
   appMenuTemplate,
+  assertTrustedIpcSender,
   configuredDefaultSaveDir,
   contextMenuLabels,
   fetchRemoteImage,
@@ -82,7 +83,9 @@ import {
   installNavigationGuard,
   installSessionPermissionGuard,
   isHeadlessMode,
+  isSafeAttachmentPath,
   isTrustedRendererOrigin,
+  resolveMediaCorsHeaders,
   safeExternalUrl,
   saveAsSuggestion,
   showOpenDialogWithMemory,
@@ -1491,13 +1494,19 @@ export function registerSlidesIpc(): void {
   void app.whenReady().then(() => {
     installSessionPermissionGuard(electronSession.defaultSession, { isDev: !app.isPackaged })
     electronSession.defaultSession.protocol.handle('genoffice-slide-media', (request) => {
+      const cors = resolveMediaCorsHeaders(
+        request.headers?.get?.('origin'),
+        'slides',
+        !app.isPackaged,
+      )
+      if (!cors.ok) return new Response(null, { status: 403 })
       const media = readSlideMedia(request.url)
       if (!media) return new Response(null, { status: 404 })
       return new Response(media.body as BodyInit, {
         headers: {
           'Content-Type': media.mime,
           'Content-Length': String(media.body.byteLength),
-          'Access-Control-Allow-Origin': '*',
+          ...cors.headers,
           'Cache-Control': 'no-store',
         },
       })
@@ -1615,7 +1624,21 @@ export function registerSlidesIpc(): void {
   })
 
   ipcMain.handle('slides:open-path', async (e, path: string, fitWidthPx: number) => {
-    if (!path || !existsSync(path)) return null
+    assertTrustedIpcSender(e, { isDev: !app.isPackaged })
+    if (typeof path !== 'string' || !path || path.length > 4096 || !existsSync(path)) return null
+    if (
+      !isSafeAttachmentPath(path, {
+        blockedRoots: [app.getPath('userData'), app.getPath('appData')],
+        allowedRoots: [
+          join(app.getPath('userData'), 'external-cache'),
+          join(app.getPath('temp'), 'genoffice-pasted'),
+        ],
+      })
+    ) {
+      return null
+    }
+    const ext = extname(path).slice(1).toLowerCase()
+    if (!new Set(['pptx', 'ppt', 'ppsx', 'potx', 'pptm', 'odp', 'otp']).has(ext)) return null
     const prepared = await preparePresentationForOpen(path)
     if (!prepared) return null
     if (await rejectLegacyPpt(prepared)) return null

@@ -11,12 +11,14 @@ import {
   net,
   protocol,
   safeStorage,
+  session as electronSession,
   shell,
   webContents,
 } from 'electron'
 import type { WebContents } from 'electron'
 import {
   getResolvedAiSettingsFromFile,
+  maskAiSettingsForIpc,
   registerSecretCipher,
   saveSanitizedAiSettingsToFile,
 } from '@dtoffice/ai-provider'
@@ -29,6 +31,7 @@ import {
   contextMenuLabels,
   installContextMenu,
   installNavigationGuard,
+  installSessionPermissionGuard,
   isHeadlessMode,
   safeExternalUrl,
   showOpenDialogWithMemory,
@@ -39,6 +42,13 @@ import {
 } from '@dtoffice/electron-utils'
 import { createI18n, getUiLang } from '@dtoffice/i18n'
 import { generateImageTool, documentMediaRoots } from '@dtoffice/ai-search'
+import {
+  maskImageHostForIpc,
+  readImageHostConfigFromFile,
+  readMarkdownSettingsFile,
+  saveImageHostConfigToFile,
+  writeMarkdownSettingsFile,
+} from './markdown-settings'
 import { ImageExportSessions } from './image-export'
 import { printMarkdownPdf } from './print-pdf'
 import { atomicWriteFile } from './atomic-write'
@@ -83,7 +93,7 @@ import { createWikiNote } from './wiki-create'
 import { wikiHeads } from './wiki-heads'
 import { nodeVaultFs, warmWikiIndex, wikiBacklinks, wikiGraph, wikiTags } from './wiki-index'
 import { rememberWikiFragment, takeWikiFragment } from './wiki-fragment'
-import { isImageHostUsable, normalizeImageHostConfig, uploadImageToHost } from './image-host'
+import { isImageHostUsable, uploadImageToHost } from './image-host'
 import {
   EXPORT_IMAGE_EXTS,
   EXPORT_IMAGE_MIME_BY_EXT,
@@ -1074,60 +1084,35 @@ export function registerMarkdownIpc(): void {
   // with the local assets/ copy kept as the renderer's fallback ----
   const imageHostConfigPath = (): string => join(app.getPath('userData'), 'markdown-settings.json')
 
-  const readImageHostConfig = async (): Promise<ImageHostConfig | null> => {
-    try {
-      const raw = JSON.parse(await readFile(imageHostConfigPath(), 'utf8'))
-      return normalizeImageHostConfig(raw?.imageHost ?? null)
-    } catch {
-      return null
-    }
-  }
+  const readImageHostConfig = async (): Promise<ImageHostConfig | null> =>
+    readImageHostConfigFromFile(imageHostConfigPath())
 
   ipcMain.handle(MARKDOWN_CHANNELS.getImageHost, async (): Promise<ImageHostConfig | null> => {
-    return readImageHostConfig()
+    return maskImageHostForIpc(await readImageHostConfig())
   })
 
   ipcMain.handle(
     MARKDOWN_CHANNELS.setImageHost,
     async (_e, config: unknown): Promise<ImageHostConfig | null> => {
-      // null clears the host: pastes return to the local-assets behaviour
-      const normalized = normalizeImageHostConfig(config)
-      // an incomplete form is rejected without touching the stored host
-      if (normalized === null && config !== null) return null
-      let file: Record<string, unknown>
-      try {
-        file = JSON.parse(await readFile(imageHostConfigPath(), 'utf8'))
-      } catch {
-        file = {}
-      }
-      file.imageHost = normalized
-      await atomicWriteFile(imageHostConfigPath(), Buffer.from(JSON.stringify(file, null, 2)))
-      return normalized
+      const res = await saveImageHostConfigToFile(imageHostConfigPath(), config)
+      if (!res.ok) return null
+      return maskImageHostForIpc(res.saved)
     },
   )
 
   // ---- document paper theme (rendered via data-markdown-theme) ----
   ipcMain.handle(MARKDOWN_CHANNELS.getMarkdownTheme, async (): Promise<MarkdownTheme> => {
-    try {
-      const raw = JSON.parse(await readFile(imageHostConfigPath(), 'utf8'))
-      return normalizeMarkdownTheme(raw?.markdownTheme)
-    } catch {
-      return 'default'
-    }
+    const raw = await readMarkdownSettingsFile(imageHostConfigPath())
+    return normalizeMarkdownTheme(raw.markdownTheme)
   })
 
   ipcMain.handle(
     MARKDOWN_CHANNELS.setMarkdownTheme,
     async (_e, theme: unknown): Promise<MarkdownTheme> => {
       const normalized = normalizeMarkdownTheme(theme)
-      let file: Record<string, unknown>
-      try {
-        file = JSON.parse(await readFile(imageHostConfigPath(), 'utf8'))
-      } catch {
-        file = {}
-      }
+      const file = await readMarkdownSettingsFile(imageHostConfigPath())
       file.markdownTheme = normalized
-      await atomicWriteFile(imageHostConfigPath(), Buffer.from(JSON.stringify(file, null, 2)))
+      await writeMarkdownSettingsFile(imageHostConfigPath(), file)
       return normalized
     },
   )
@@ -1452,7 +1437,9 @@ export function registerMarkdownStandaloneAiSettingsIpc(): void {
   if (standaloneAiSettingsIpcRegistered) return
   standaloneAiSettingsIpcRegistered = true
   const settingsPath = () => join(app.getPath('userData'), 'ai-settings.json')
-  ipcMain.handle(AI_CHANNELS.getSettings, () => getResolvedAiSettingsFromFile(settingsPath()))
+  ipcMain.handle(AI_CHANNELS.getSettings, () =>
+    maskAiSettingsForIpc(getResolvedAiSettingsFromFile(settingsPath())),
+  )
   ipcMain.handle(AI_CHANNELS.setSettings, (_event, settings: unknown) => {
     const saved = saveSanitizedAiSettingsToFile(settingsPath(), settings)
     if (!saved.ok) {
@@ -1491,6 +1478,7 @@ export function startMarkdownStandalone(): void {
     rendererFile: join(__dirname, '../renderer/index.html'),
   })
   void app.whenReady().then(() => {
+    installSessionPermissionGuard(electronSession.defaultSession, { isDev: !app.isPackaged })
     registerSecretCipher({
       isAvailable: () => safeStorage.isEncryptionAvailable(),
       encryptString: (plain) => safeStorage.encryptString(plain),

@@ -14,6 +14,25 @@ import { activeProvider, defaultAiSettings, resolveAiSettings } from './provider
 import type { AiSettings, LegacyAiSettings } from './types'
 
 export const ENCRYPTED_SECRET_PREFIX = 'enc:v1:'
+export const MASKED_SECRET_SENTINEL = '\u2022'.repeat(8)
+
+const MASKED_SECRET_PATTERN = /^(?:\u2022{8,}|\u2022{4}[^\u2022]{1,4})$/
+
+/** Return true when `value` is a masked IPC sentinel (never a real secret to persist). */
+export function isMaskedSecretValue(value: unknown): boolean {
+  if (typeof value !== 'string') return false
+  const trimmed = value.trim()
+  return trimmed.length > 0 && MASKED_SECRET_PATTERN.test(trimmed)
+}
+
+/** Mask a plaintext secret for display/IPC (preserves truthy >=8 char shape without exposing secret). */
+export function maskSecretForDisplay(secret: string): string {
+  const trimmed = secret.trim()
+  if (!trimmed) return ''
+  if (isMaskedSecretValue(trimmed)) return trimmed
+  if (trimmed.length <= 4) return MASKED_SECRET_SENTINEL
+  return `${'\u2022'.repeat(4)}${trimmed.slice(-4)}`
+}
 
 /** Host-provided cipher (e.g. Electron safeStorage) registered once after app.whenReady(). */
 export interface SecretCipher {
@@ -323,6 +342,66 @@ export function decryptAiSettingsSecretsWithReport<T>(
   return { value, errors, failedSlots }
 }
 
+function collectAiSettingsSlotValues(raw: unknown): Map<string, string> {
+  const slots = new Map<string, string>()
+  transformAiSettingsObject(raw, (val, slotPath) => {
+    if (typeof val === 'string' && val.trim()) slots.set(slotPath, val.trim())
+    return val
+  })
+  return slots
+}
+
+/** Mask every populated API key in `raw` before crossing IPC to renderer. */
+export function maskAiSettingsForIpc<T>(raw: T): T {
+  return transformAiSettingsObject(raw, (val) => maskSecretForDisplay(val)).value
+}
+
+/** Mask every populated entry in a key-map record before crossing IPC to renderer. */
+export function maskKeyRecordForIpc(
+  keys: Record<string, string> | undefined | null,
+): Record<string, string> {
+  const masked: Record<string, string> = {}
+  if (!keys || typeof keys !== 'object') return masked
+  for (const [k, v] of Object.entries(keys)) {
+    if (typeof v !== 'string') continue
+    const val = maskSecretForDisplay(v)
+    if (val) masked[k] = val
+    else masked[k] = ''
+  }
+  return masked
+}
+
+/**
+ * Replace any masked sentinel in `incoming` with the corresponding decrypted
+ * value from `resolvedExisting` (used before running main-process AI requests).
+ */
+export function hydrateMaskedAiSettings<T>(incoming: T, resolvedExisting: unknown): T {
+  const existingSlots = collectAiSettingsSlotValues(resolvedExisting)
+  return transformAiSettingsObject(incoming, (val, slotPath) => {
+    if (!isMaskedSecretValue(val)) return val
+    return existingSlots.get(slotPath) ?? ''
+  }).value
+}
+
+/** Replace any masked sentinel in `incomingKeys` with the value in `existingDecryptedKeys`. */
+export function hydrateMaskedKeyRecord(
+  incomingKeys: Record<string, unknown> | undefined | null,
+  existingDecryptedKeys: Record<string, string> | undefined | null,
+): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (!incomingKeys || typeof incomingKeys !== 'object') return out
+  for (const [k, rawVal] of Object.entries(incomingKeys)) {
+    if (typeof rawVal !== 'string') continue
+    if (isMaskedSecretValue(rawVal)) {
+      const existing = existingDecryptedKeys?.[k]
+      out[k] = typeof existing === 'string' ? existing : ''
+    } else {
+      out[k] = rawVal
+    }
+  }
+  return out
+}
+
 function collectUnreadableEncryptedSlots(
   raw: unknown,
   cipher: SafeStorageLike | null,
@@ -362,7 +441,12 @@ export function prepareAiSettingsForSave<T>(
   storage: SafeStorageLike | SecretCipher | null = registeredCipher,
 ): T {
   const cipher = normalizeCipher(storage)
-  const encrypted = encryptAiSettingsSecrets(incoming, cipher)
+  const existingSlots = collectAiSettingsSlotValues(existingOnDisk)
+  const resolvedIncoming = transformAiSettingsObject(incoming, (val, slotPath) => {
+    if (!isMaskedSecretValue(val)) return val
+    return existingSlots.get(slotPath) ?? ''
+  }).value
+  const encrypted = encryptAiSettingsSecrets(resolvedIncoming, cipher)
   if (!encrypted || typeof encrypted !== 'object' || Array.isArray(encrypted)) {
     return encrypted
   }
@@ -498,7 +582,24 @@ export function prepareKeyRecordForSave(
   storage: SafeStorageLike | SecretCipher | null = registeredCipher,
 ): Record<string, string> {
   const cipher = normalizeCipher(storage)
-  const next = encryptKeyRecord(incomingKeys, cipher).next
+  const existingObj =
+    existingOnDiskKeys &&
+    typeof existingOnDiskKeys === 'object' &&
+    !Array.isArray(existingOnDiskKeys)
+      ? (existingOnDiskKeys as Record<string, unknown>)
+      : null
+  const hydratedInput: Record<string, unknown> = {}
+  if (incomingKeys && typeof incomingKeys === 'object') {
+    for (const [k, rawVal] of Object.entries(incomingKeys)) {
+      if (typeof rawVal === 'string' && isMaskedSecretValue(rawVal)) {
+        const prev = existingObj?.[k]
+        hydratedInput[k] = typeof prev === 'string' ? prev.trim() : ''
+      } else {
+        hydratedInput[k] = rawVal
+      }
+    }
+  }
+  const next = encryptKeyRecord(hydratedInput, cipher).next
   if (
     !existingOnDiskKeys ||
     typeof existingOnDiskKeys !== 'object' ||
@@ -843,14 +944,17 @@ export function saveSanitizedAiSettingsToFile(
 ): { ok: true; settings: AiSettings } | { ok: false } {
   const sanitized = sanitizeAiSettings(rawInput)
   if (!sanitized) return { ok: false }
-  if (sanitized.providers?.gemini?.apiKey?.trim()) {
-    process.env.GEMINI_API_KEY = sanitized.providers.gemini.apiKey.trim()
+  const { decrypted } = readDecryptedAiSettingsFile(filePath, storage)
+  const hydrated = hydrateMaskedAiSettings(sanitized, decrypted)
+  const geminiKey = hydrated.providers?.gemini?.apiKey?.trim()
+  if (geminiKey && !isMaskedSecretValue(geminiKey)) {
+    process.env.GEMINI_API_KEY = geminiKey
   }
-  if (sanitized.providers?.gemini?.model?.trim()) {
-    process.env.GEMINI_MODEL = sanitized.providers.gemini.model.trim()
+  if (hydrated.providers?.gemini?.model?.trim()) {
+    process.env.GEMINI_MODEL = hydrated.providers.gemini.model.trim()
   }
-  writeProtectedAiSettingsFile(filePath, sanitized, storage)
-  return { ok: true, settings: sanitized }
+  writeProtectedAiSettingsFile(filePath, hydrated, storage)
+  return { ok: true, settings: hydrated }
 }
 
 export function defaultUserConfigRoots(

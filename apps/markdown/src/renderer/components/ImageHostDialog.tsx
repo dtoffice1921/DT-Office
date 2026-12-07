@@ -47,8 +47,24 @@ export function ImageHostDialog({
   }, [])
 
   const field = (key: string): string => fields[key] ?? ''
-  const setField = (key: string) => (e: React.ChangeEvent<HTMLInputElement>) =>
-    setFields((prev) => ({ ...prev, [key]: e.target.value }))
+  const isMaskedSecret = (val: string): boolean =>
+    /^(?:\u2022{8,}|\u2022{4}[^\u2022]{1,4})$/.test(val.trim())
+  const setField =
+    (key: string, isSecret?: boolean) => (e: React.ChangeEvent<HTMLInputElement>) => {
+      const nextRaw = e.target.value
+      setFields((prev) => {
+        const cur = prev[key] ?? ''
+        if (isSecret && isMaskedSecret(cur)) {
+          if (nextRaw.startsWith(cur)) {
+            return { ...prev, [key]: nextRaw.slice(cur.length) }
+          }
+          if (nextRaw.includes('\u2022')) {
+            return { ...prev, [key]: nextRaw.replace(/\u2022+/g, '') }
+          }
+        }
+        return { ...prev, [key]: nextRaw }
+      })
+    }
 
   /** build the config from the form; '' empties stay undefined so validation sees them */
   const buildConfig = (): ImageHostConfig | null => {
@@ -93,16 +109,21 @@ export function ImageHostDialog({
     }
   }
 
-  const textRow = (key: string, labelKey: StringKey, opts?: { placeholder?: string }) => (
+  const textRow = (
+    key: string,
+    labelKey: StringKey,
+    opts?: { placeholder?: string; secret?: boolean },
+  ) => (
     <label className="image-host-row" key={key}>
       <span className="image-host-label">{t(labelKey)}</span>
       <input
-        type="text"
+        type={opts?.secret ? 'password' : 'text'}
         className="image-host-input"
         value={field(key)}
-        onChange={setField(key)}
+        onFocus={opts?.secret ? (e) => e.currentTarget.select() : undefined}
+        onChange={setField(key, opts?.secret)}
         placeholder={opts?.placeholder}
-        autoComplete="off"
+        autoComplete={opts?.secret ? 'new-password' : 'off'}
         spellCheck={false}
       />
     </label>
@@ -139,15 +160,15 @@ export function ImageHostDialog({
                 {textRow('region', 'imageHostRegion', { placeholder: 'auto' })}
                 {textRow('bucket', 'imageHostBucket')}
                 {textRow('accessKeyId', 'imageHostAccessKeyId')}
-                {textRow('secretAccessKey', 'imageHostSecretKey')}
+                {textRow('secretAccessKey', 'imageHostSecretKey', { secret: true })}
                 {textRow('prefix', 'imageHostPrefix', { placeholder: 'notes/' })}
                 {textRow('publicBase', 'imageHostPublicBase')}
               </>
             )}
-            {kind === 'smms' && textRow('token', 'imageHostToken')}
+            {kind === 'smms' && textRow('token', 'imageHostToken', { secret: true })}
             {kind === 'github' && (
               <>
-                {textRow('token', 'imageHostToken')}
+                {textRow('token', 'imageHostToken', { secret: true })}
                 {textRow('owner', 'imageHostOwner')}
                 {textRow('repo', 'imageHostRepo')}
                 {textRow('branch', 'imageHostBranch', { placeholder: 'main' })}

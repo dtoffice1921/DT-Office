@@ -50,6 +50,9 @@ const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
 export async function startHttp(opts: HttpServeOptions): Promise<HttpHandle> {
   // '' would bypass the loopback default and bind every interface
   const host = opts.host?.trim() || '127.0.0.1'
+  if (!opts.token && !LOOPBACK_HOSTS.has(host.toLowerCase())) {
+    throw new Error('Refusing to bind MCP HTTP server on a non-loopback host without --token')
+  }
   const files = new FileStore(
     join(tmpdir(), `genoffice-mcp-http-${process.pid}-${randomBytes(4).toString('hex')}`),
   )
@@ -65,6 +68,7 @@ export async function startHttp(opts: HttpServeOptions): Promise<HttpHandle> {
   const json = (res: ServerResponse, status: number, body: unknown): void => {
     res.statusCode = status
     res.setHeader('content-type', 'application/json')
+    res.setHeader('x-content-type-options', 'nosniff')
     res.end(JSON.stringify(body))
   }
   const rpcError = (res: ServerResponse, status: number, code: number, message: string): void =>
@@ -227,6 +231,7 @@ export async function startHttp(opts: HttpServeOptions): Promise<HttpHandle> {
     res.statusCode = 200
     res.setHeader('content-type', mimeOf(stored.path))
     res.setHeader('content-length', String(size))
+    res.setHeader('x-content-type-options', 'nosniff')
     res.setHeader(
       'content-disposition',
       `attachment; filename*=UTF-8''${encodeURIComponent(stored.name)}`,
@@ -237,6 +242,7 @@ export async function startHttp(opts: HttpServeOptions): Promise<HttpHandle> {
     }
     const stream = createReadStream(stored.path)
     stream.on('error', () => res.destroy())
+    res.on('close', () => stream.destroy())
     stream.pipe(res)
   }
 
@@ -246,12 +252,25 @@ export async function startHttp(opts: HttpServeOptions): Promise<HttpHandle> {
       json(res, 200, { status: 'ok', server: 'dtoffice', sessions: sessions.size })
       return
     }
-    // no token and a loopback bind: refuse Host headers a rebound DNS name would carry
-    if (!opts.token && LOOPBACK_HOSTS.has(host)) {
+    // no token and a loopback bind: refuse Host and Origin headers a browser/DNS rebind could abuse
+    if (!opts.token && LOOPBACK_HOSTS.has(host.toLowerCase())) {
       const hostname = hostnameOf(header(req.headers.host) ?? '')
-      if (!LOOPBACK_HOSTS.has(hostname)) {
+      if (!LOOPBACK_HOSTS.has(hostname.toLowerCase())) {
         json(res, 403, { error: 'host not allowed' })
         return
+      }
+      const origin = header(req.headers.origin)
+      if (origin !== undefined) {
+        let originHost: string
+        try {
+          originHost = new URL(origin).hostname.toLowerCase()
+        } catch {
+          originHost = ''
+        }
+        if (!LOOPBACK_HOSTS.has(originHost)) {
+          json(res, 403, { error: 'origin not allowed' })
+          return
+        }
       }
     }
     if (!authorized(req)) {

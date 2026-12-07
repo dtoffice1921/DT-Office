@@ -3,8 +3,8 @@ import { createReadStream } from 'node:fs'
 import { open, stat } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { inflateRaw } from 'node:zlib'
-import { protocol } from 'electron'
-import { DOCX_MEDIA_SCHEME_PRIVILEGE } from '@dtoffice/electron-utils'
+import { app, protocol } from 'electron'
+import { DOCX_MEDIA_SCHEME_PRIVILEGE, resolveMediaCorsHeaders } from '@dtoffice/electron-utils'
 import { takeHandoff } from './byte-handoff'
 import {
   LAZY_MEDIA_SCHEME,
@@ -27,6 +27,8 @@ import {
  *  and the undo history each) — cheap enough for a screenshot or two, not for
  *  a photo-heavy report */
 const LAZY_MEDIA_MIN_BYTES = 1024 * 1024
+const MAX_LAZY_MEDIA_ENTRY_BYTES = 128 * 1024 * 1024
+const MAX_FALLBACK_PATHS = 16
 
 const inflateRawAsync = promisify(inflateRaw)
 
@@ -73,6 +75,10 @@ function registerSource(hash: string, path: string, wcId: number): void {
   if (source) {
     if (source.path !== path) {
       source.fallbackPaths ??= new Set()
+      if (source.fallbackPaths.size >= MAX_FALLBACK_PATHS) {
+        const oldest = source.fallbackPaths.values().next().value
+        if (oldest !== undefined) source.fallbackPaths.delete(oldest)
+      }
       source.fallbackPaths.add(source.path)
       source.table = undefined
     }
@@ -172,6 +178,9 @@ async function entriesOf(source: Source): Promise<Map<string, ZipEntry> | null> 
 }
 
 async function readRange(path: string, offset: number, length: number): Promise<Buffer> {
+  if (!Number.isSafeInteger(length) || length < 0 || length > MAX_LAZY_MEDIA_ENTRY_BYTES) {
+    throw new Error(`lazy media: invalid entry length ${length}`)
+  }
   const fh = await open(path, 'r')
   try {
     const buf = Buffer.alloc(length)
@@ -201,8 +210,9 @@ async function sourceZipFromEntry(source: Source): Promise<ZipFile | null> {
   }
   const entries = await entriesOf(source)
   if (!entries) return null
+  const size = source.table?.size ?? (await stat(source.path)).size
   return {
-    size: (await stat(source.path)).size,
+    size,
     entries,
     read: (offset, length) => {
       // the file's offsets mean nothing once the source moved to memory
@@ -275,28 +285,42 @@ export async function readLazyMedia(url: string): Promise<{ body: Buffer; mime: 
   let entry: ZipEntry | undefined
   let raw: Buffer | null = null
   for (const source of byOwner.values()) {
-    const zip = await sourceZipFromEntry(source)
-    const hit = zip?.entries.get(ref.partPath)
-    if (zip && hit && (hit.method === 0 || hit.method === 8)) {
-      entry = hit
-      raw = await zip.read(hit.dataOffset, hit.csize)
-      break
+    try {
+      const zip = await sourceZipFromEntry(source)
+      const hit = zip?.entries.get(ref.partPath)
+      if (zip && hit && (hit.method === 0 || hit.method === 8)) {
+        entry = hit
+        raw = await zip.read(hit.dataOffset, hit.csize)
+        break
+      }
+    } catch {
+      entry = undefined
+      raw = null
     }
     for (const fbPath of source.fallbackPaths ?? []) {
-      const fbEntries = await entriesOfPath(fbPath).catch(() => null)
-      const fbEntry = fbEntries?.get(ref.partPath)
-      if (fbEntry && (fbEntry.method === 0 || fbEntry.method === 8)) {
-        entry = fbEntry
-        raw = await readRange(fbPath, fbEntry.dataOffset, fbEntry.csize)
-        break
+      try {
+        const fbEntries = await entriesOfPath(fbPath).catch(() => null)
+        const fbEntry = fbEntries?.get(ref.partPath)
+        if (fbEntry && (fbEntry.method === 0 || fbEntry.method === 8)) {
+          entry = fbEntry
+          raw = await readRange(fbPath, fbEntry.dataOffset, fbEntry.csize)
+          break
+        }
+      } catch {
+        entry = undefined
+        raw = null
       }
     }
     if (entry && raw) break
   }
   if (!entry || !raw) return null
+  if (entry.usize > MAX_LAZY_MEDIA_ENTRY_BYTES) return null
   const ext = ref.partPath.split('.').pop()?.toLowerCase() ?? ''
   return {
-    body: entry.method === 0 ? raw : await inflateRawAsync(raw),
+    body:
+      entry.method === 0
+        ? raw
+        : await inflateRawAsync(raw, { maxOutputLength: MAX_LAZY_MEDIA_ENTRY_BYTES }),
     mime: MIME[ext] ?? 'application/octet-stream',
   }
 }
@@ -307,23 +331,34 @@ export function registerLazyMediaProtocol(): void {
   }
   if (protocol.isProtocolHandled(LAZY_MEDIA_SCHEME)) return
   protocol.handle(LAZY_MEDIA_SCHEME, async (request) => {
-    const handed = takeHandoff(request.url)
-    if (handed) {
-      return new Response(new Uint8Array(handed), {
+    try {
+      const cors = resolveMediaCorsHeaders(
+        request.headers?.get?.('origin'),
+        'docs',
+        app ? !app.isPackaged : false,
+      )
+      if (!cors.ok) return new Response(null, { status: 403 })
+
+      const handed = takeHandoff(request.url)
+      if (handed) {
+        return new Response(new Uint8Array(handed), {
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'Content-Length': String(handed.byteLength),
+            ...cors.headers,
+          },
+        })
+      }
+      const media = await readLazyMedia(request.url)
+      if (!media) return new Response(null, { status: 404 })
+      return new Response(new Uint8Array(media.body), {
         headers: {
-          'Content-Type': 'application/octet-stream',
-          'Content-Length': String(handed.byteLength),
-          'Access-Control-Allow-Origin': '*',
+          'Content-Type': media.mime,
+          ...cors.headers,
         },
       })
+    } catch {
+      return new Response(null, { status: 404 })
     }
-    const media = await readLazyMedia(request.url)
-    if (!media) return new Response(null, { status: 404 })
-    return new Response(new Uint8Array(media.body), {
-      headers: {
-        'Content-Type': media.mime,
-        'Access-Control-Allow-Origin': '*',
-      },
-    })
   })
 }

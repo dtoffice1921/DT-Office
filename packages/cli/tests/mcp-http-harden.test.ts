@@ -292,6 +292,32 @@ describe('mcp http loopback Host guard', () => {
   it('never reports a rejected Host as a server error', () => {
     expect(logs.some((line) => /invalid url|TypeError/i.test(line))).toBe(false)
   })
+
+  it('refuses non-loopback host binding without --token', async () => {
+    await expect(
+      startHttp({
+        port: 0,
+        host: '0.0.0.0',
+        cwd: tempDir(),
+        env: { DTOFFICE_AUDIT_LOG: 'off' },
+        log: () => {},
+        registry: defaultRegistry(),
+      }),
+    ).rejects.toThrow(/non-loopback host without --token/)
+  })
+
+  it('rejects non-loopback Origin when unauthenticated on loopback and sets nosniff header', async () => {
+    const res = await fetch(`${handle.url}/mcp`, {
+      method: 'POST',
+      headers: {
+        origin: 'https://evil.example',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+    })
+    expect(res.status).toBe(403)
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff')
+  })
 })
 
 /** Writes a raw request so a test can control the Host header byte for byte. */

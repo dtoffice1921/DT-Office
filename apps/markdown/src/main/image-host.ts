@@ -5,6 +5,8 @@
 // SM.MS, GitHub — and all run in the main process, so no renderer CORS
 // applies and the credentials never enter a web context.
 import { createHash, createHmac } from 'node:crypto'
+import { isIP } from 'node:net'
+import { fetchWithSsrfGuard, isBlockedAddress } from '@dtoffice/electron-utils'
 import type { ImageHostConfig, ImageUploadResult, ImageHostKind } from '../shared/ipc'
 
 const UPLOAD_TIMEOUT_MS = 20_000
@@ -24,6 +26,7 @@ type FetchLike = (
     headers?: Record<string, string>
     body?: unknown
     signal?: AbortSignal
+    redirect?: 'follow' | 'error' | 'manual'
   },
 ) => Promise<{
   ok: boolean
@@ -31,6 +34,39 @@ type FetchLike = (
   headers?: { get?: (name: string) => string | null }
   text?: () => Promise<string>
 }>
+
+const GITHUB_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/
+const BLOCKED_HOST_SUFFIXES: readonly string[] = ['.localhost', '.local', '.internal']
+
+function isValidGithubSlug(val: string): boolean {
+  return Boolean(val) && !val.includes('..') && val !== '.' && GITHUB_SLUG_RE.test(val)
+}
+
+function isHttpsUrlString(raw: string): boolean {
+  try {
+    const parsed = new URL(raw)
+    return (
+      parsed.protocol === 'https:' &&
+      !parsed.username &&
+      !parsed.password &&
+      Boolean(parsed.hostname)
+    )
+  } catch {
+    return false
+  }
+}
+
+/** Synchronous SSRF precheck for literal private/loopback/metadata IPs and internal hostnames. */
+function isUnsafeTargetHostSync(url: URL): boolean {
+  const host = url.hostname
+    .replace(/^\[|\]$/g, '')
+    .toLowerCase()
+    .replace(/\.+$/, '')
+  if (!host || host === 'localhost') return true
+  if (BLOCKED_HOST_SUFFIXES.some((s) => host.endsWith(s))) return true
+  if (isIP(host) !== 0 && isBlockedAddress(host)) return true
+  return false
+}
 
 /** the config file shape is what the dialog hands over; anything malformed disables the host */
 export function normalizeImageHostConfig(raw: unknown): ImageHostConfig | null {
@@ -52,7 +88,9 @@ export function normalizeImageHostConfig(raw: unknown): ImageHostConfig | null {
     config.publicBase = str(c.publicBase)
     if (!config.endpoint || !config.bucket || !config.accessKeyId || !config.secretAccessKey)
       return null
-    if (!/^https:\/\//i.test(config.endpoint)) return null
+    if (!isHttpsUrlString(config.endpoint)) return null
+    if (isUnsafeTargetHostSync(new URL(config.endpoint))) return null
+    if (config.publicBase && !isHttpsUrlString(config.publicBase)) return null
   } else if (kind === 'smms') {
     config.token = str(c.token, 256)
     if (!config.token) return null
@@ -63,7 +101,9 @@ export function normalizeImageHostConfig(raw: unknown): ImageHostConfig | null {
     config.branch = str(c.branch, 128) || 'main'
     config.dir = str(c.dir, 256) || 'images/'
     config.urlPrefix = str(c.urlPrefix)
-    if (!config.token || !config.owner || !config.repo) return null
+    if (!config.token || !isValidGithubSlug(config.owner) || !isValidGithubSlug(config.repo))
+      return null
+    if (config.urlPrefix && !isHttpsUrlString(config.urlPrefix)) return null
   }
   return config
 }
@@ -167,10 +207,14 @@ async function uploadS3(
   ext: string,
   now: Date,
   fetchImpl: FetchLike,
+  useSsrfGuard: boolean,
 ): Promise<ImageUploadResult> {
   const key = imageObjectKey(config.prefix, ext, now)
   const endpoint = trimSlash(config.endpoint!)
   const url = new URL(`${endpoint}/${config.bucket}/${key}`)
+  if (url.protocol !== 'https:' || isUnsafeTargetHostSync(url)) {
+    return { ok: false, error: 'S3 endpoint rejected: unsafe or non-HTTPS host' }
+  }
   const amzDate = now
     .toISOString()
     .replace(/[-:]/g, '')
@@ -193,7 +237,18 @@ async function uploadS3(
     },
     amzDate,
   )
-  const response = await fetchImpl(url.href, { method: 'PUT', headers, body: bytes })
+  const response = useSsrfGuard
+    ? await fetchWithSsrfGuard(url.href, {
+        method: 'PUT',
+        maxRedirects: 0,
+        headers,
+        body: bytes,
+        signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+      })
+    : await fetchImpl(url.href, { method: 'PUT', headers, body: bytes, redirect: 'error' })
+  if (!response) {
+    return { ok: false, error: 'S3 upload blocked by SSRF policy or redirect rejected' }
+  }
   if (!response.ok) {
     const body = await readCapped(response).catch(() => '')
     return { ok: false, error: `S3 ${response.status}: ${body.slice(0, 200) || 'upload rejected'}` }
@@ -247,7 +302,7 @@ async function uploadGithub(
   const path = imageObjectKey(config.dir, ext, now)
   const branch = config.branch || 'main'
   const url = new URL(
-    `https://api.github.com/repos/${config.owner}/${config.repo}/contents/${path}`,
+    `https://api.github.com/repos/${encodeURIComponent(config.owner!)}/${encodeURIComponent(config.repo!)}/contents/${path}`,
   )
   const response = await fetchImpl(url.href, {
     method: 'PUT',
@@ -292,15 +347,18 @@ export async function uploadImageToHost(
   if (input.bytes.length === 0) return { ok: false, error: 'empty image' }
   if (input.bytes.length > MAX_UPLOAD_BYTES)
     return { ok: false, error: `image exceeds ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)} MB` }
+  const hasCustomFetch = Boolean(input.fetchImpl)
   const baseFetch = input.fetchImpl ?? (fetch as unknown as FetchLike)
   // a wedged host must not hang the paste path: every adapter call carries the
   // same abort deadline (covers connect, body streaming and response read)
   const fetchImpl: FetchLike = (url, init) =>
     baseFetch(url, { ...init, signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) })
   const now = input.now ?? new Date()
-  const run =
-    normalized.kind === 's3' ? uploadS3 : normalized.kind === 'smms' ? uploadSmms : uploadGithub
   try {
+    if (normalized.kind === 's3') {
+      return await uploadS3(normalized, input.bytes, input.ext, now, fetchImpl, !hasCustomFetch)
+    }
+    const run = normalized.kind === 'smms' ? uploadSmms : uploadGithub
     return await run(normalized, input.bytes, input.ext, now, fetchImpl)
   } catch (error) {
     return {

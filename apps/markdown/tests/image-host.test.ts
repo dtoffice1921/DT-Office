@@ -46,6 +46,61 @@ describe('normalizeImageHostConfig', () => {
     expect(normalizeImageHostConfig(null)).toBeNull()
   })
 
+  it('rejects private/loopback/metadata S3 hosts, path-traversal GitHub slugs, and non-https public URLs', () => {
+    for (const badEndpoint of [
+      'https://127.0.0.1:9000',
+      'https://169.254.169.254',
+      'https://[::1]/s3',
+      'https://minio.local',
+      'https://user:pass@r2.example.com',
+    ]) {
+      expect(
+        normalizeImageHostConfig({
+          kind: 's3',
+          endpoint: badEndpoint,
+          bucket: 'notes',
+          accessKeyId: 'a',
+          secretAccessKey: 's',
+        }),
+      ).toBeNull()
+    }
+    expect(
+      normalizeImageHostConfig({
+        kind: 's3',
+        endpoint: 'https://r2.example.com',
+        bucket: 'notes',
+        accessKeyId: 'a',
+        secretAccessKey: 's',
+        publicBase: 'http://insecure.example.com',
+      }),
+    ).toBeNull()
+    expect(
+      normalizeImageHostConfig({
+        kind: 'github',
+        token: 'tok',
+        owner: '../evil',
+        repo: 'notes',
+      }),
+    ).toBeNull()
+    expect(
+      normalizeImageHostConfig({
+        kind: 'github',
+        token: 'tok',
+        owner: 'owner',
+        repo: 'a/b',
+      }),
+    ).toBeNull()
+    expect(
+      normalizeImageHostConfig({
+        kind: 'github',
+        token: 'tok',
+        owner: 'owner',
+        repo: 'repo',
+        urlPrefix: 'javascript:alert(1)',
+      }),
+    ).toBeNull()
+  })
+
   it('isImageHostUsable mirrors the normalization', () => {
     expect(isImageHostUsable({ kind: 'smms', token: 't' })).toBe(true)
     expect(isImageHostUsable({ kind: 'smms' })).toBe(false)

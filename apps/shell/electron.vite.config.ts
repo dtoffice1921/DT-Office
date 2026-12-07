@@ -24,7 +24,16 @@ export default defineConfig({
     },
   },
   renderer: {
-    plugins: [react()],
+    plugins: [
+      react(),
+      {
+        name: 'strip-dev-ws-csp',
+        apply: 'build',
+        transformIndexHtml(html: string) {
+          return html.replace(/\s+ws:\/\/localhost:\*/g, '').replace(/ws:\/\/localhost:\*\s*/g, '')
+        },
+      },
+    ],
     build: {
       rollupOptions: {
         input: {

@@ -30,6 +30,15 @@ export default defineConfig({
     plugins: [externalizeDepsPlugin({ exclude: ['@dtoffice/electron-utils'] })],
   },
   renderer: {
-    plugins: [react()],
+    plugins: [
+      react(),
+      {
+        name: 'strip-dev-ws-csp',
+        apply: 'build',
+        transformIndexHtml(html: string) {
+          return html.replace(/\s+ws:\/\/localhost:\*/g, '').replace(/ws:\/\/localhost:\*\s*/g, '')
+        },
+      },
+    ],
   },
 })

@@ -95,12 +95,14 @@ import {
   isEncryptedOoxml,
   appMenuLabels,
   appMenuTemplate,
+  assertTrustedIpcSender,
   buildPrintableHtml,
   configuredDefaultSaveDir,
   contextMenuLabels,
   fetchRemoteImage,
   installContextMenu,
   installNavigationGuard,
+  installSessionPermissionGuard,
   isHeadlessMode,
   isSafeAttachmentPath,
   printHtmlToPdf,
@@ -137,6 +139,8 @@ import {
   activeProvider,
   getGeminiApiKey,
   hardenSettingsFilePermissions,
+  hydrateMaskedAiSettings,
+  maskAiSettingsForIpc,
   prepareAiSettingsForSave,
   registerSecretCipher,
   maxOutputTokensOf,
@@ -4387,7 +4391,13 @@ export function registerSheetsIpc(): void {
   }
   const isAuthorizedAttachmentPath = (wcId: number, filePath: unknown): filePath is string => {
     if (typeof filePath !== 'string' || !filePath || filePath.includes('\0')) return false
-    return authorizedAttachmentPaths.get(wcId)?.has(resolve(filePath)) === true
+    return (
+      authorizedAttachmentPaths.get(wcId)?.has(resolve(filePath)) === true &&
+      isSafeAttachmentPath(filePath, {
+        blockedRoots: [app.getPath('userData'), app.getPath('appData')],
+        allowedRoots: [join(app.getPath('temp'), 'genoffice-pasted')],
+      })
+    )
   }
 
   ipcMain.handle(IPC_CHANNELS.filesPick, async (event): Promise<AttachmentAddResult | null> => {
@@ -4406,6 +4416,7 @@ export function registerSheetsIpc(): void {
   })
 
   ipcMain.handle(IPC_CHANNELS.filesAdd, (event, paths: unknown): AttachmentAddResult => {
+    assertTrustedIpcSender(event, { isDev: !app.isPackaged })
     sessionFor(event)
     return grantAttachmentPaths(
       event.sender,
@@ -4499,8 +4510,7 @@ export function registerSheetsAiIpc(): void {
   setRescueFetch((url, init) => net.fetch(url, init))
   setAiUserAgent(`DTOffice/${app.getVersion()}`)
 
-  ipcMain.handle(IPC_CHANNELS.aiGetSettings, (event): AiSettings => {
-    sessionFor(event)
+  const readResolvedAiSettings = (): AiSettings => {
     const stored = decryptAiSettingsSecrets(
       readJson<Partial<AiSettings> & LegacyAiSettings>(SETTINGS_PATH(), {}),
     )
@@ -4508,6 +4518,11 @@ export function registerSheetsAiIpc(): void {
     // a stored BYOK provider is honored when usable; half-filled configs fall back to genspark
     settings.provider = activeProvider(settings)
     return settings
+  }
+
+  ipcMain.handle(IPC_CHANNELS.aiGetSettings, (event): AiSettings => {
+    sessionFor(event)
+    return maskAiSettingsForIpc(readResolvedAiSettings())
   })
 
   ipcMain.handle(
@@ -4544,8 +4559,9 @@ export function registerSheetsAiIpc(): void {
   ipcMain.handle(IPC_CHANNELS.aiChat, async (event, input: unknown) => {
     sessionFor(event)
     const request = aiChatRequestSchema.parse(input)
-    const provider = (request.settings.provider as AiProviderId) || 'gemini'
-    let config = request.settings.providers[provider]
+    const resolvedSettings = hydrateMaskedAiSettings(request.settings, readResolvedAiSettings())
+    const provider = (resolvedSettings.provider as AiProviderId) || 'gemini'
+    let config = resolvedSettings.providers[provider]
     if (provider === 'gemini') {
       if (!config) config = { apiKey: '', model: 'gemini-3.5-flash-lite' }
       if (!config.apiKey) {
@@ -4608,11 +4624,12 @@ export function registerSheetsAiIpc(): void {
   ipcMain.handle(IPC_CHANNELS.aiStream, async (event, input: unknown) => {
     const entry = sessionFor(event)
     const request = aiStreamRequestSchema.parse(input)
+    const resolvedSettings = hydrateMaskedAiSettings(request.settings, readResolvedAiSettings())
     const { requestId, system, messages } = request
     const tools = request.tools ?? []
-    const maxTokens = request.maxTokens ?? maxOutputTokensOf(request.settings)
-    const provider = (request.settings.provider as AiProviderId) || 'gemini'
-    let config = request.settings.providers[provider]
+    const maxTokens = request.maxTokens ?? maxOutputTokensOf(resolvedSettings)
+    const provider = (resolvedSettings.provider as AiProviderId) || 'gemini'
+    let config = resolvedSettings.providers[provider]
     if (provider === 'gemini') {
       if (!config) config = { apiKey: '', model: 'gemini-3.5-flash-lite' }
       if (!config.apiKey) {
@@ -5845,6 +5862,7 @@ export function startSheetsStandalone(): void {
   }
   void applyMainProcessProxy()
   app.whenReady().then(() => {
+    installSessionPermissionGuard(electronSession.defaultSession, { isDev: !app.isPackaged })
     registerSecretCipher({
       isAvailable: () => safeStorage.isEncryptionAvailable(),
       encryptString: (plain) => safeStorage.encryptString(plain),

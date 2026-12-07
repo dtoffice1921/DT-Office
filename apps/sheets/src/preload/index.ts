@@ -888,7 +888,11 @@ const desktopApi: DesktopApi = {
   },
   async addAttachmentFiles(files) {
     const paths = Array.isArray(files)
-      ? files.map((f) => webUtils.getPathForFile(f)).filter(Boolean)
+      ? files
+          .filter((f): f is File => f instanceof File)
+          .slice(0, 50)
+          .map((f) => webUtils.getPathForFile(f))
+          .filter(Boolean)
       : []
     if (paths.length === 0 || paths.length > 50) {
       throw new Error('Invalid attachment files.')

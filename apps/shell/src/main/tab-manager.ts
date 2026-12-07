@@ -567,7 +567,7 @@ export class TabManager {
     if (this.shellWindow.isDestroyed() || !this.shellWindow.isFocused()) return
     const target = this.tabs.find((t) => t.id === this.activeId)
     if (!target) return
-    if (target.view) target.view.webContents.focus()
+    if (target.view && !target.view.webContents.isDestroyed()) target.view.webContents.focus()
     else this.shellWindow.webContents.focus()
   }
 
@@ -578,9 +578,22 @@ export class TabManager {
   refreshActiveTargets(): void {
     const target = this.tabs.find((t) => t.id === this.activeId)
     if (!target) return
-    setActiveDocsResolver(target.kind === 'docs' ? () => target.view!.webContents : () => null)
-    if (target.kind === 'sheets' && target.view) setActiveSheetsWebContents(target.view.webContents)
-    if (target.kind === 'slides' && target.view) setActiveSlidesWebContents(target.view.webContents)
+    setActiveDocsResolver(
+      target.kind === 'docs'
+        ? () =>
+            target.view && !target.view.webContents.isDestroyed() ? target.view.webContents : null
+        : () => null,
+    )
+    setActiveSheetsWebContents(
+      target.kind === 'sheets' && target.view && !target.view.webContents.isDestroyed()
+        ? target.view.webContents
+        : null,
+    )
+    setActiveSlidesWebContents(
+      target.kind === 'slides' && target.view && !target.view.webContents.isDestroyed()
+        ? target.view.webContents
+        : null,
+    )
     this.applyMenuFor(target.present ? 'home' : target.kind)
   }
 

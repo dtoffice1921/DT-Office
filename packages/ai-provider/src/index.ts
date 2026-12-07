@@ -132,6 +132,7 @@ export type { StreamWatchdog } from './watchdog'
 export {
   CLI_ENCRYPTED_KEY_HINT,
   ENCRYPTED_SECRET_PREFIX,
+  MASKED_SECRET_SENTINEL,
   SecretCipherError,
   decryptAiSettingsSecrets,
   decryptAiSettingsSecretsWithReport,
@@ -145,7 +146,13 @@ export {
   getRegisteredSecretCipher,
   getResolvedAiSettingsFromFile,
   hardenSettingsFilePermissions,
+  hydrateMaskedAiSettings,
+  hydrateMaskedKeyRecord,
   isEncryptedSecret,
+  isMaskedSecretValue,
+  maskAiSettingsForIpc,
+  maskKeyRecordForIpc,
+  maskSecretForDisplay,
   migrateLegacyPlaintextSecrets,
   prepareAiSettingsForSave,
   prepareKeyRecordForSave,
@@ -163,4 +170,3 @@ export {
   type SecretDecryptErrorCode,
 } from './secret-store'
 export * from './geminiService'
-

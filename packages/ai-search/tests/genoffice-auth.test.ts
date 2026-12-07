@@ -3,6 +3,12 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+  ENCRYPTED_SECRET_PREFIX,
+  registerSecretCipher,
+  setSafeStorageForTests,
+  type SafeStorageLike,
+} from '@dtoffice/ai-provider'
+import {
   classifyMintResponse,
   FRESH_AUTH_REQUIRED,
   invalidateGenofficeKey,
@@ -638,5 +644,60 @@ describe('sign-out during recovery', () => {
     expect(opener).not.toHaveBeenCalled()
     expect(genofficeLoginInFlight()).toBe(false)
     expect(genofficeApiKey()).toBe('')
+  })
+
+  it('encrypts auth.json secrets via registered cipher and lazily migrates legacy plaintext', async () => {
+    const mockStorage: SafeStorageLike = {
+      isEncryptionAvailable: () => true,
+      encryptString: (plain) => Buffer.from(`SEALED:${plain}`, 'utf8'),
+      decryptString: (buf) => {
+        const s = buf.toString('utf8')
+        if (!s.startsWith('SEALED:')) throw new Error('bad ciphertext')
+        return s.slice('SEALED:'.length)
+      },
+    }
+    setSafeStorageForTests(undefined)
+    registerSecretCipher({
+      isAvailable: () => mockStorage.isEncryptionAvailable(),
+      encryptString: (p) => mockStorage.encryptString(p),
+      decryptString: (b) => mockStorage.decryptString(b),
+    })
+
+    try {
+      // Legacy plaintext auth.json gets migrated on first read
+      writeFileSync(
+        genofficeAuthPath(),
+        JSON.stringify({
+          api_key: 'gsk-legacy-plain',
+          key_id: 'kid-legacy',
+          access_token: 'bearer-legacy',
+        }),
+        { mode: 0o644 },
+      )
+      resetGenofficeAuthCache()
+      const loaded = loadGenofficeAuth()
+      expect(loaded?.apiKey).toBe('gsk-legacy-plain')
+      expect(loaded?.accessToken).toBe('bearer-legacy')
+
+      const migratedDisk = JSON.parse(readFileSync(genofficeAuthPath(), 'utf8')) as {
+        api_key: string
+        access_token: string
+      }
+      expect(migratedDisk.api_key.startsWith(ENCRYPTED_SECRET_PREFIX)).toBe(true)
+      expect(migratedDisk.access_token.startsWith(ENCRYPTED_SECRET_PREFIX)).toBe(true)
+      expect(migratedDisk.api_key).not.toContain('gsk-legacy-plain')
+      expect(migratedDisk.access_token).not.toContain('bearer-legacy')
+      if (process.platform !== 'win32') {
+        expect(statSync(genofficeAuthPath()).mode & 0o777).toBe(0o600)
+      }
+
+      // Unregistered/different cipher fails closed instead of throwing
+      registerSecretCipher(null)
+      resetGenofficeAuthCache()
+      expect(loadGenofficeAuth()).toBeNull()
+    } finally {
+      registerSecretCipher(null)
+      resetGenofficeAuthCache()
+    }
   })
 })

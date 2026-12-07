@@ -98,11 +98,13 @@ import {
   GITHUB_REPO_URL,
   appMenuLabels,
   appMenuTemplate,
+  assertTrustedIpcSender,
   contextMenuLabels,
   editMenuTemplate,
   installContextMenu,
   installNavigationGuard,
   installSessionPermissionGuard,
+  isSafeAttachmentPath,
   isUsableSaveDir,
   HEADLESS_EXIT,
   formatHeadlessEnvelope,
@@ -168,6 +170,8 @@ import {
   decryptKeyRecord,
   defaultUserConfigRoots,
   hardenSettingsFilePermissions,
+  hydrateMaskedKeyRecord,
+  maskKeyRecordForIpc,
   migrateLegacyPlaintextSecrets,
   prepareKeyRecordForSave,
   registerSecretCipher,
@@ -4886,13 +4890,41 @@ function registerHomeIpc(): void {
     }
   })
 
+  const HOME_OPEN_PATH_EXTS = new Set([
+    ...OPEN_DIALOG_EXTENSIONS,
+    'dotx',
+    'docm',
+    'ott',
+    'rtf',
+    'ppsx',
+    'potx',
+    'pptm',
+  ])
+  const trustedRendererRoots = [join(__dirname, '../renderer')]
+  const assertShellOrTabSender = (event: Electron.IpcMainInvokeEvent): void =>
+    assertTrustedIpcSender(event, {
+      isDev: !app.isPackaged,
+      allowedFileRoots: trustedRendererRoots,
+    })
+  const assertShellHomeSender = (event: Electron.IpcMainInvokeEvent): void =>
+    assertTrustedIpcSender(event, {
+      isDev: !app.isPackaged,
+      allowedFileRoots: trustedRendererRoots,
+      requiredWebContentsId:
+        shellWindow && !shellWindow.isDestroyed() ? shellWindow.webContents.id : undefined,
+    })
+
   // Knowledge-base channel: the AI-side read access to the reader's starred
   // files (docs wires these into its panel; see knowledge-base.ts). Path
   // arguments are validated against the starred set — a corpus file is the
   // only thing a knowledge tool may read.
-  ipcMain.handle('kb:list', (): unknown => listKnowledgeFiles(readStarredFiles()))
+  ipcMain.handle('kb:list', (event): unknown => {
+    assertShellOrTabSender(event)
+    return listKnowledgeFiles(readStarredFiles())
+  })
 
-  ipcMain.handle('kb:search', (_event, raw: unknown): unknown => {
+  ipcMain.handle('kb:search', (event, raw: unknown): unknown => {
+    assertShellOrTabSender(event)
     const query = (raw && typeof raw === 'object' ? raw : {}) as { q?: unknown; limit?: unknown }
     const q = typeof query.q === 'string' ? query.q : ''
     const limitRaw = Number(query.limit)
@@ -4916,7 +4948,8 @@ function registerHomeIpc(): void {
     return hits
   })
 
-  ipcMain.handle('kb:read', async (_event, raw: unknown): Promise<unknown> => {
+  ipcMain.handle('kb:read', async (event, raw: unknown): Promise<unknown> => {
+    assertShellOrTabSender(event)
     const req = (raw && typeof raw === 'object' ? raw : {}) as {
       path?: unknown
       offset?: unknown
@@ -4936,7 +4969,8 @@ function registerHomeIpc(): void {
     return readKnowledgeFilePage(realPath, offset)
   })
 
-  ipcMain.handle('kb:create-document', async (_event, raw: unknown): Promise<unknown> => {
+  ipcMain.handle('kb:create-document', async (event, raw: unknown): Promise<unknown> => {
+    assertShellOrTabSender(event)
     const req = parseKbCreateRequest(raw)
     return createKnowledgeDocument(
       {
@@ -4977,10 +5011,12 @@ function registerHomeIpc(): void {
       }
     },
   }
-  ipcMain.handle('kb:cli-context', (_event, sessionId: unknown): unknown =>
-    homeCliContext(homeCliDeps, typeof sessionId === 'string' ? sessionId : ''),
-  )
+  ipcMain.handle('kb:cli-context', (event, sessionId: unknown): unknown => {
+    assertShellOrTabSender(event)
+    return homeCliContext(homeCliDeps, typeof sessionId === 'string' ? sessionId : '')
+  })
   ipcMain.handle('kb:run-cli', async (event, raw: unknown): Promise<unknown> => {
+    assertShellOrTabSender(event)
     const req = (raw && typeof raw === 'object' ? raw : {}) as {
       sessionId?: unknown
       args?: unknown
@@ -5005,7 +5041,8 @@ function registerHomeIpc(): void {
 
   ipcMain.handle(
     HOME_CHANNELS.rerankSearch,
-    async (_event, raw: unknown): Promise<FileSearchRerank | null> => {
+    async (event, raw: unknown): Promise<FileSearchRerank | null> => {
+      assertShellHomeSender(event)
       const settings = readFileSearchSettings()
       if (!settings.rerank) return null
       const query = (raw && typeof raw === 'object' ? raw : {}) as { q?: unknown; paths?: unknown }
@@ -5019,20 +5056,24 @@ function registerHomeIpc(): void {
     },
   )
 
-  ipcMain.handle(HOME_CHANNELS.getFileSearchSettings, (): FileSearchSettings =>
-    readFileSearchSettings(),
-  )
+  ipcMain.handle(HOME_CHANNELS.getFileSearchSettings, (event): FileSearchSettings => {
+    assertShellHomeSender(event)
+    const current = readFileSearchSettings()
+    return { ...current, keys: maskKeyRecordForIpc(current.keys) }
+  })
 
-  ipcMain.handle(HOME_CHANNELS.unreadableSecrets, () =>
-    collectUnreadableSecrets(
+  ipcMain.handle(HOME_CHANNELS.unreadableSecrets, (event) => {
+    assertShellHomeSender(event)
+    return collectUnreadableSecrets(
       join(app.getPath('userData'), 'ai-settings.json'),
       APP_SETTINGS_PATH(),
-    ),
-  )
+    )
+  })
 
   ipcMain.handle(
     HOME_CHANNELS.setFileSearchSettings,
-    (_event, patch: unknown): FileSearchSettings => {
+    (event, patch: unknown): FileSearchSettings => {
+      assertShellHomeSender(event)
       const current = readFileSearchSettings()
       const rawApp = readAppSettings(APP_SETTINGS_PATH())
       const rawFs =
@@ -5042,10 +5083,11 @@ function registerHomeIpc(): void {
           ? (rawApp.fileSearch as Record<string, unknown>)
           : {}
       const p = (patch && typeof patch === 'object' ? patch : {}) as Partial<FileSearchSettings>
+      const hydratedPatchKeys = hydrateMaskedKeyRecord(p.keys, current.keys)
       const next = normalizeFileSearchSettings({
         ...current,
         ...p,
-        keys: { ...current.keys, ...(p.keys ?? {}) },
+        keys: { ...current.keys, ...(p.keys ? hydratedPatchKeys : {}) },
       })
       const persisted: Record<string, unknown> = {
         ...next,
@@ -5059,13 +5101,19 @@ function registerHomeIpc(): void {
       }
       writeAppSetting(APP_SETTINGS_PATH(), 'fileSearch', persisted)
       hardenSettingsFilePermissions(APP_SETTINGS_PATH())
-      return next
+      return { ...next, keys: maskKeyRecordForIpc(readFileSearchSettings().keys) }
     },
   )
 
-  ipcMain.handle(HOME_CHANNELS.testFileSearchRerank, (_event, input: unknown) =>
-    probeDecision(normalizeFileSearchSettings(input)),
-  )
+  ipcMain.handle(HOME_CHANNELS.testFileSearchRerank, (event, input: unknown) => {
+    assertShellHomeSender(event)
+    const normalized = normalizeFileSearchSettings(input)
+    const decrypted = readFileSearchSettings()
+    return probeDecision({
+      ...normalized,
+      keys: hydrateMaskedKeyRecord(normalized.keys, decrypted.keys),
+    })
+  })
 
   // Starred files sort by mtime, which requires stat-ing them all first; they are hand-picked and few, so this is fine
   ipcMain.handle(HOME_CHANNELS.starred, async (_event, query: unknown): Promise<RecentPage> => {
@@ -5100,7 +5148,8 @@ function registerHomeIpc(): void {
     statEntries(capStatPaths(stringPaths(paths))),
   )
 
-  ipcMain.handle(HOME_CHANNELS.toggleStar, (_event, path: unknown) => {
+  ipcMain.handle(HOME_CHANNELS.toggleStar, (event, path: unknown) => {
+    assertShellHomeSender(event)
     if (typeof path !== 'string' || !path) return
     if (readStarredFiles().includes(path)) {
       toggleStarredFile(path)
@@ -5117,9 +5166,24 @@ function registerHomeIpc(): void {
     toggleStarredFile(validPath)
   })
 
-  ipcMain.handle(HOME_CHANNELS.openPath, (_event, path: unknown) => {
+  ipcMain.handle(HOME_CHANNELS.openPath, (event, path: unknown) => {
+    assertShellOrTabSender(event)
     if (typeof path !== 'string' || !path || path.length > 4096) return
-    openDocumentPath(path)
+    const decoded = preserveTempOrCacheFile(path, app.getPath('userData'))
+    if (
+      !isSafeAttachmentPath(decoded, {
+        blockedRoots: [app.getPath('userData'), app.getPath('appData')],
+        allowedRoots: [
+          join(app.getPath('userData'), 'external-cache'),
+          join(app.getPath('temp'), 'genoffice-pasted'),
+        ],
+      })
+    ) {
+      return
+    }
+    const ext = extname(decoded).slice(1).toLowerCase()
+    if (!HOME_OPEN_PATH_EXTS.has(ext)) return
+    openDocumentPath(decoded)
     fileIndexer?.refresh()
   })
 
@@ -5255,7 +5319,8 @@ function registerHomeIpc(): void {
     removeStarredFiles(list)
   })
 
-  ipcMain.handle(HOME_CHANNELS.openTrash, () => {
+  ipcMain.handle(HOME_CHANNELS.openTrash, (event) => {
+    assertShellHomeSender(event)
     if (process.platform === 'darwin') {
       void shell.openPath(join(app.getPath('home'), '.Trash'))
     } else if (process.platform === 'win32') {
@@ -5422,9 +5487,13 @@ function registerHomeIpc(): void {
     })
   })
 
-  ipcMain.handle(HOME_CHANNELS.getMcpStatus, () => mcpStatus())
+  ipcMain.handle(HOME_CHANNELS.getMcpStatus, (event) => {
+    assertShellHomeSender(event)
+    return mcpStatus()
+  })
 
-  ipcMain.handle(HOME_CHANNELS.setMcpSettings, async (_event, patch: unknown) => {
+  ipcMain.handle(HOME_CHANNELS.setMcpSettings, async (event, patch: unknown) => {
+    assertShellHomeSender(event)
     if (!patch || typeof patch !== 'object') return mcpStatus()
     const request = patch as {
       enabled?: unknown

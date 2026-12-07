@@ -180,10 +180,7 @@ export {
   writeLegacyImportSkip,
   type LegacyImportKind,
 } from './legacy-import-prefs'
-export {
-  isSafeAttachmentPath,
-  type SafeAttachmentPathOptions,
-} from './safe-attachment-path'
+export { isSafeAttachmentPath, type SafeAttachmentPathOptions } from './safe-attachment-path'
 export {
   installSessionPermissionGuard,
   isAllowedSessionPermission,
@@ -191,6 +188,16 @@ export {
   type PermissionDetailsLike,
   type PermissionSessionLike,
 } from './permission-guard'
+export {
+  assertTrustedIpcSender,
+  isTrustedIpcSender,
+  isTrustedIpcUrl,
+  resolveMediaCorsHeaders,
+  type IpcEventLike,
+  type IpcFrameLike,
+  type IpcSenderLike,
+  type TrustedIpcSenderOptions,
+} from './ipc-sender-guard'
 export {
   buildStrictPrintCsp,
   hardenHiddenPrintWebContents,

@@ -32,6 +32,13 @@ export default defineConfig({
   renderer: {
     plugins: [
       react(),
+      {
+        name: 'strip-dev-ws-csp',
+        apply: 'build',
+        transformIndexHtml(html: string) {
+          return html.replace(/\s+ws:\/\/localhost:\*/g, '').replace(/ws:\/\/localhost:\*\s*/g, '')
+        },
+      },
       viteStaticCopy({
         targets: [
           { src: pdfjsDir('cmaps'), dest: 'pdfjs' },

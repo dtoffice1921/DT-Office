@@ -220,7 +220,11 @@ const homeApi: HomeApi = {
   },
   async addAttachmentFiles(files) {
     const paths = Array.isArray(files)
-      ? files.map((f) => webUtils.getPathForFile(f)).filter(Boolean)
+      ? files
+          .filter((f): f is File => f instanceof File)
+          .slice(0, 50)
+          .map((f) => webUtils.getPathForFile(f))
+          .filter(Boolean)
       : []
     return ipcRenderer.invoke('files:add', paths)
   },

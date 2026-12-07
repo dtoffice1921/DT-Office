@@ -117,10 +117,23 @@ describe('createIpcTransport', () => {
     expect(cb.onDone).toHaveBeenCalledTimes(1)
   })
 
-  it('cancel forwards the requestId to the bridge', () => {
-    const { started, cancelled, handle } = setup()
-    handle.cancel()
-    expect(cancelled).toEqual([started[0]!.requestId])
+  it('cancel forwards the requestId to the bridge, unsubscribes, disarms silence timer, and ignores late chunks', () => {
+    vi.useFakeTimers()
+    try {
+      const { started, cancelled, cb, emit, unsubscribe, handle } = setup()
+      handle.cancel()
+      expect(cancelled).toEqual([started[0]!.requestId])
+      expect(unsubscribe).toHaveBeenCalledTimes(1)
+
+      // Late chunks or timer expiration after cancel must be no-ops
+      emit({ type: 'delta', text: 'late' })
+      vi.advanceTimersByTime(300_000)
+      expect(cb.onDelta).not.toHaveBeenCalled()
+      expect(cb.onError).not.toHaveBeenCalled()
+      expect(cancelled).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('maps a timeout error code to the localized timeout message', () => {

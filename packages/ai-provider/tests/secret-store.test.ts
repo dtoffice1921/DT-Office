@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   CLI_ENCRYPTED_KEY_HINT,
   ENCRYPTED_SECRET_PREFIX,
+  MASKED_SECRET_SENTINEL,
   SecretCipherError,
   decryptAiSettingsSecrets,
   decryptAiSettingsSecretsWithReport,
@@ -22,7 +23,13 @@ import {
   encryptSecret,
   getRegisteredSecretCipher,
   getResolvedAiSettingsFromFile,
+  hydrateMaskedAiSettings,
+  hydrateMaskedKeyRecord,
   isEncryptedSecret,
+  isMaskedSecretValue,
+  maskAiSettingsForIpc,
+  maskKeyRecordForIpc,
+  maskSecretForDisplay,
   migrateLegacyPlaintextSecrets,
   prepareAiSettingsForSave,
   prepareKeyRecordForSave,
@@ -594,6 +601,100 @@ describe('secret-store', () => {
       expect(encryptedAfter).not.toBe(unreadableBlob)
       expect(decryptSecret(encryptedAfter)).toBe('AIza-new-key')
     } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('masks secrets for IPC and preserves/hydrates existing encrypted keys across saves', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'genoffice-masked-ipc-'))
+    const filePath = join(dir, 'ai-settings.json')
+    const storage = makeMockSafeStorage(true)
+    registerSecretCipher(storage)
+    const prevEnvKey = process.env.GEMINI_API_KEY
+    delete process.env.GEMINI_API_KEY
+
+    try {
+      const initialSave = saveSanitizedAiSettingsToFile(
+        filePath,
+        {
+          provider: 'gemini',
+          maxOutputTokens: 4096,
+          providers: {
+            gemini: { apiKey: 'AIzaSyRealSecret9876', model: 'gemini-3.5-flash' },
+            openai: { apiKey: 'ab', model: 'gpt-5' },
+          },
+          customEndpoints: [
+            {
+              id: 'c1',
+              name: 'Custom',
+              baseUrl: 'https://x.test',
+              apiKey: 'sk-custom-5432',
+              model: 'm',
+            },
+          ],
+        },
+        storage,
+      )
+      expect(initialSave.ok).toBe(true)
+
+      const resolved = getResolvedAiSettingsFromFile(filePath, storage)
+      const masked = maskAiSettingsForIpc(resolved)
+      expect(masked.providers.gemini.apiKey).toBe('••••9876')
+      expect(masked.providers.openai.apiKey).toBe(MASKED_SECRET_SENTINEL)
+      expect(masked.customEndpoints?.[0]!.apiKey).toBe('••••5432')
+      expect(isMaskedSecretValue(masked.providers.gemini.apiKey)).toBe(true)
+      expect(isMaskedSecretValue(MASKED_SECRET_SENTINEL)).toBe(true)
+      expect(isMaskedSecretValue('AIzaSyRealSecret9876')).toBe(false)
+      expect(maskSecretForDisplay('')).toBe('')
+
+      // Saving masked payload with an unrelated edit preserves real encrypted secrets on disk
+      const resave = saveSanitizedAiSettingsToFile(
+        filePath,
+        { ...masked, maxOutputTokens: 8192 },
+        storage,
+      )
+      expect(resave.ok).toBe(true)
+      if (resave.ok) {
+        expect(resave.settings.providers.gemini.apiKey).toBe('AIzaSyRealSecret9876')
+      }
+      expect(process.env.GEMINI_API_KEY).toBe('AIzaSyRealSecret9876')
+
+      const reRead = getResolvedAiSettingsFromFile(filePath, storage)
+      expect(reRead.maxOutputTokens).toBe(8192)
+      expect(reRead.providers.gemini.apiKey).toBe('AIzaSyRealSecret9876')
+      expect(reRead.providers.openai.apiKey).toBe('ab')
+      expect(reRead.customEndpoints?.[0]!.apiKey).toBe('sk-custom-5432')
+
+      // Forged masked value with no on-disk key does not persist bullet characters
+      const hydratedMissing = hydrateMaskedAiSettings(
+        { providers: { anthropic: { apiKey: '••••9999', model: 'claude' } } },
+        reRead,
+      )
+      expect(hydratedMissing.providers.anthropic.apiKey).toBe('')
+
+      // Key-record masking + preservation
+      const onDiskKeys = {
+        serper: encryptSecret('serp-1234', storage),
+        tavily: encryptSecret('tav-5678', storage),
+      }
+      const maskedKeys = maskKeyRecordForIpc({ serper: 'serp-1234', tavily: 'tav-5678' })
+      expect(maskedKeys).toEqual({ serper: '••••1234', tavily: '••••5678' })
+      const savedKeys = prepareKeyRecordForSave(
+        { serper: '••••1234', tavily: 'new-tav-9999' },
+        onDiskKeys,
+        storage,
+      )
+      expect(decryptSecret(savedKeys.serper, storage)).toBe('serp-1234')
+      expect(decryptSecret(savedKeys.tavily, storage)).toBe('new-tav-9999')
+      expect(
+        hydrateMaskedKeyRecord(
+          { serper: '••••1234', missing: '••••0000' },
+          { serper: 'serp-1234' },
+        ),
+      ).toEqual({ serper: 'serp-1234', missing: '' })
+    } finally {
+      if (prevEnvKey === undefined) delete process.env.GEMINI_API_KEY
+      else process.env.GEMINI_API_KEY = prevEnvKey
       rmSync(dir, { recursive: true, force: true })
     }
   })

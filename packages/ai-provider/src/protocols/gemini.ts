@@ -264,7 +264,7 @@ async function geminiTurn(
   onBytes()
   if (!response.ok || !response.body) {
     const status = response.status
-    if (status === 503 || status === 404 || status === 429) {
+    if ((status === 503 || status === 404 || status === 429) && !wd.signal.aborted) {
       const nextModel = nextGeminiFallbackModel(config.model)
       if (nextModel) {
         await response.body?.cancel?.().catch(() => {})
@@ -284,13 +284,13 @@ async function geminiTurn(
     if (status === 429) {
       await response.body?.cancel?.().catch(() => {})
       throw new Error(
-        'Quá giới hạn số lượng yêu cầu (Rate Limit 429) từ Gemini API. Vui lòng thử lại sau giây lát.',
+        'Gemini HTTP 429 (Rate Limit): Quá giới hạn số lượng yêu cầu từ Gemini API. Vui lòng thử lại sau giây lát.',
       )
     }
     if (status === 503) {
       await response.body?.cancel?.().catch(() => {})
       throw new Error(
-        'Mô hình Gemini hiện đang quá tải tạm thời (503 Service Unavailable). Vui lòng thử lại sau giây lát.',
+        'Gemini HTTP 503 (503 Service Unavailable): Mô hình Gemini hiện đang quá tải tạm thời. Vui lòng thử lại sau giây lát.',
       )
     }
     if (status === 401 || status === 403) {
@@ -406,27 +406,31 @@ export async function chatGemini(
   wd.touch()
   if (!response.ok) {
     const status = response.status
-    if (status === 503 || status === 404 || status === 429) {
+    if ((status === 503 || status === 404 || status === 429) && !wd.signal.aborted) {
       const nextModel = nextGeminiFallbackModel(config.model)
       if (nextModel) {
+        await response.body?.cancel?.().catch(() => {})
         return chatGemini(wd, { ...config, model: nextModel }, system, user, baseUrl, options)
       }
     }
     if (status === 429) {
+      await response.body?.cancel?.().catch(() => {})
       return {
         ok: false,
         error:
-          'Quá giới hạn số lượng yêu cầu (Rate Limit 429) từ Gemini API. Vui lòng thử lại sau giây lát.',
+          'Gemini HTTP 429 (Rate Limit): Quá giới hạn số lượng yêu cầu từ Gemini API. Vui lòng thử lại sau giây lát.',
       }
     }
     if (status === 503) {
+      await response.body?.cancel?.().catch(() => {})
       return {
         ok: false,
         error:
-          'Mô hình Gemini hiện đang quá tải tạm thời (503 Service Unavailable). Vui lòng thử lại sau giây lát.',
+          'Gemini HTTP 503 (503 Service Unavailable): Mô hình Gemini hiện đang quá tải tạm thời. Vui lòng thử lại sau giây lát.',
       }
     }
     if (status === 401 || status === 403) {
+      await response.body?.cancel?.().catch(() => {})
       return {
         ok: false,
         error:

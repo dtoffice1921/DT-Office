@@ -571,14 +571,20 @@ const filesApi: DesktopFilesApi = {
   addAttachmentFiles: (files: readonly File[]) =>
     ipcRenderer.invoke(
       'slides:files-add',
-      Array.isArray(files) ? files.map((f) => webUtils.getPathForFile(f)).filter(Boolean) : [],
+      Array.isArray(files)
+        ? files
+            .filter((f): f is File => f instanceof File)
+            .slice(0, 50)
+            .map((f) => webUtils.getPathForFile(f))
+            .filter(Boolean)
+        : [],
     ),
   addPastedImage: (data: ArrayBuffer, ext: string) =>
     ipcRenderer.invoke('slides:files-add-pasted-image', data, ext),
   readAttachment: (path: string, offset: number, maxChars: number) =>
     ipcRenderer.invoke('slides:files-read', path, offset, maxChars),
   readAttachmentImage: (path: string) => ipcRenderer.invoke('slides:files-read-image', path),
-  getPathForFile: (file: File) => webUtils.getPathForFile(file),
+  getPathForFile: (file: File) => (file instanceof File ? webUtils.getPathForFile(file) : ''),
 }
 
 contextBridge.exposeInMainWorld('desktop', filesApi)

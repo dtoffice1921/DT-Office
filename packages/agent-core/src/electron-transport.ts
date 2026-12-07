@@ -158,7 +158,13 @@ export function createIpcTransport<S>(options: IpcTransportOptions<S>): AgentTra
       } catch (err) {
         fail(err instanceof Error ? err.message : options.unknownErrorText())
       }
-      return { cancel: () => options.cancel(requestId) }
+      return {
+        cancel: () => {
+          if (settled) return
+          settle()
+          options.cancel(requestId)
+        },
+      }
     },
   }
 }

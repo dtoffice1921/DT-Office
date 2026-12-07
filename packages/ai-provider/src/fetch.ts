@@ -80,7 +80,11 @@ export async function aiFetch(url: string, rawInit: RequestInit): Promise<Respon
     )
     try {
       const rescued = await rescueFetch(url, init)
-      if (!isBlockPage(rescued)) return rescued
+      if (!isBlockPage(rescued)) {
+        void response.body?.cancel?.().catch(() => {})
+        return rescued
+      }
+      void rescued.body?.cancel?.().catch(() => {})
     } catch {
       // fall through to the primary response
     }

@@ -477,6 +477,11 @@ export function createDetachedEditorWindow(options: {
     // native frame: the editor view fills the window, so the OS title bar is
     // the only drag surface / window-controls host
     autoHideMenuBar: true,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
   })
   const wcId = view.webContents.id
   let closeConfirmed = false

@@ -74,7 +74,16 @@ export default defineConfig({
   },
   renderer: {
     resolve: { alias: workspaceAlias },
-    plugins: [react()],
+    plugins: [
+      react(),
+      {
+        name: 'strip-dev-ws-csp',
+        apply: 'build',
+        transformIndexHtml(html: string) {
+          return html.replace(/\s+ws:\/\/localhost:\*/g, '').replace(/ws:\/\/localhost:\*\s*/g, '')
+        },
+      },
+    ],
     server: {
       port: Number(process.env.SLIDES_DEV_PORT) || 5175,
       strictPort: Boolean(process.env.SLIDES_DEV_PORT),

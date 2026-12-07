@@ -21,6 +21,7 @@ import {
   net,
   protocol,
   safeStorage,
+  session as electronSession,
   shell,
   webContents,
   webFrameMain,
@@ -28,10 +29,12 @@ import {
 import type { WebContents } from 'electron'
 import {
   getResolvedAiSettingsFromFile,
+  maskAiSettingsForIpc,
   registerSecretCipher,
   saveSanitizedAiSettingsToFile,
 } from '@dtoffice/ai-provider'
 import {
+  assertTrustedIpcSender,
   buildStrictPrintCsp,
   configuredDefaultSaveDir,
   contextMenuLabels,
@@ -40,6 +43,7 @@ import {
   injectPrintCspMeta,
   installContextMenu,
   installNavigationGuard,
+  installSessionPermissionGuard,
   isHeadlessMode,
   isSafeAttachmentPath,
   safeExternalUrl,
@@ -1604,7 +1608,13 @@ export function registerHtmlIpc(): void {
 
   function isAuthorizedAttachmentPath(wcId: number, filePath: unknown): filePath is string {
     if (typeof filePath !== 'string' || !filePath || filePath.includes('\0')) return false
-    return authorizedAttachmentPaths.get(wcId)?.has(resolve(filePath)) === true
+    return (
+      authorizedAttachmentPaths.get(wcId)?.has(resolve(filePath)) === true &&
+      isSafeAttachmentPath(filePath, {
+        blockedRoots: [app.getPath('userData'), app.getPath('appData')],
+        allowedRoots: [join(app.getPath('temp'), 'genoffice-pasted')],
+      })
+    )
   }
 
   ipcMain.handle(HTML_CHANNELS.filesPick, async (e): Promise<AttachmentAddResult | null> => {
@@ -1622,12 +1632,13 @@ export function registerHtmlIpc(): void {
     return grantAttachmentPaths(e.sender, collectAttachments(picked.filePaths))
   })
 
-  ipcMain.handle(HTML_CHANNELS.filesAdd, (e, paths: unknown) =>
-    grantAttachmentPaths(
-      e.sender,
-      collectAttachments(Array.isArray(paths) ? paths.filter((p) => typeof p === 'string') : []),
-    ),
-  )
+  ipcMain.handle(HTML_CHANNELS.filesAdd, (e, paths: unknown) => {
+    assertTrustedIpcSender(e, { isDev: !app.isPackaged })
+    const cleanPaths = Array.isArray(paths)
+      ? paths.filter((p): p is string => typeof p === 'string').slice(0, 50)
+      : []
+    return grantAttachmentPaths(e.sender, collectAttachments(cleanPaths))
+  })
 
   ipcMain.handle(
     HTML_CHANNELS.filesAddPastedImage,
@@ -2183,7 +2194,9 @@ export function registerHtmlStandaloneAiSettingsIpc(): void {
   if (standaloneAiSettingsIpcRegistered) return
   standaloneAiSettingsIpcRegistered = true
   const settingsPath = () => join(app.getPath('userData'), 'ai-settings.json')
-  ipcMain.handle(AI_CHANNELS.getSettings, () => getResolvedAiSettingsFromFile(settingsPath()))
+  ipcMain.handle(AI_CHANNELS.getSettings, () =>
+    maskAiSettingsForIpc(getResolvedAiSettingsFromFile(settingsPath())),
+  )
   ipcMain.handle(AI_CHANNELS.setSettings, (_event, settings: unknown) => {
     const saved = saveSanitizedAiSettingsToFile(settingsPath(), settings)
     if (!saved.ok) {
@@ -2222,6 +2235,7 @@ export function startHtmlStandalone(): void {
     rendererFile: join(__dirname, '../renderer/index.html'),
   })
   void app.whenReady().then(() => {
+    installSessionPermissionGuard(electronSession.defaultSession, { isDev: !app.isPackaged })
     registerSecretCipher({
       isAvailable: () => safeStorage.isEncryptionAvailable(),
       encryptString: (plain) => safeStorage.encryptString(plain),

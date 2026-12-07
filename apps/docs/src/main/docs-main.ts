@@ -78,6 +78,7 @@ import {
   abortOnDestroyed,
   appMenuLabels,
   appMenuTemplate,
+  assertTrustedIpcSender,
   buildPrintableHtml,
   configuredDefaultSaveDir,
   contextMenuLabels,
@@ -85,6 +86,7 @@ import {
   installContextMenu,
   setContextMenuInterceptor,
   installNavigationGuard,
+  installSessionPermissionGuard,
   isHeadlessMode,
   isSafeAttachmentPath,
   printHtmlToPdf,
@@ -138,6 +140,9 @@ import {
   decryptAiSettingsSecretsWithReport,
   getGeminiApiKey,
   hardenSettingsFilePermissions,
+  hydrateMaskedAiSettings,
+  isMaskedSecretValue,
+  maskAiSettingsForIpc,
   prepareAiSettingsForSave,
   registerSecretCipher,
   type AiMediaProviderConfig,
@@ -4075,21 +4080,41 @@ function releaseSpellIgnores(wcId: number): void {
 /** Per-webContents allowlist of local attachment paths picked, dropped, or pasted by the user. */
 const authorizedAttachmentPaths = new Map<number, Set<string>>()
 
-function grantAttachmentPaths(wcId: number, res: AttachmentAddResult): AttachmentAddResult {
+type AttachmentSenderLike =
+  number | { id: number; once?: (event: 'destroyed', listener: () => void) => void }
+
+function grantAttachmentPaths(
+  senderOrWcId: AttachmentSenderLike,
+  res: AttachmentAddResult,
+): AttachmentAddResult {
+  const wcId = typeof senderOrWcId === 'number' ? senderOrWcId : senderOrWcId.id
   if (res.accepted.length > 0) {
     let set = authorizedAttachmentPaths.get(wcId)
     if (!set) {
       set = new Set<string>()
       authorizedAttachmentPaths.set(wcId, set)
+      if (typeof senderOrWcId === 'object' && typeof senderOrWcId.once === 'function') {
+        senderOrWcId.once('destroyed', () => authorizedAttachmentPaths.delete(wcId))
+      }
     }
     for (const item of res.accepted) set.add(resolve(item.path))
   }
   return res
 }
 
+function attachmentPathOptions() {
+  return {
+    blockedRoots: [app.getPath('userData'), app.getPath('appData')],
+    allowedRoots: [join(app.getPath('temp'), 'genoffice-pasted')],
+  }
+}
+
 export function isAuthorizedAttachmentPath(wcId: number, filePath: unknown): filePath is string {
   if (typeof filePath !== 'string' || !filePath || filePath.includes('\0')) return false
-  return authorizedAttachmentPaths.get(wcId)?.has(resolve(filePath)) === true
+  return (
+    authorizedAttachmentPaths.get(wcId)?.has(resolve(filePath)) === true &&
+    isSafeAttachmentPath(filePath, attachmentPathOptions())
+  )
 }
 
 function dropDocWriter(wcId: number): void {
@@ -4518,12 +4543,7 @@ function statAttachment(filePath: string): { meta?: AttachmentMeta; error?: stri
   const name = basename(filePath)
   const ext = name.split('.').pop()?.toLowerCase() ?? ''
   if (!ATTACHMENT_EXTS.has(ext)) return { error: `${name}: ${tm('errUnsupportedExt', { ext })}` }
-  if (
-    !isSafeAttachmentPath(filePath, {
-      blockedRoots: [app.getPath('userData'), app.getPath('appData')],
-      allowedRoots: [join(app.getPath('temp'), 'genoffice-pasted')],
-    })
-  ) {
+  if (!isSafeAttachmentPath(filePath, attachmentPathOptions())) {
     return { error: `${name}: ${tm('errUnreadable')}` }
   }
   try {
@@ -4647,7 +4667,7 @@ export function registerAiIpc(): void {
   if (aiIpcRegistered) return
   aiIpcRegistered = true
   app.once('before-quit', shutdownCodexAppServers)
-  ipcMain.handle('ai:get-settings', async (): Promise<AiSettings> => {
+  const readResolvedAiSettings = (): AiSettings => {
     const file = SETTINGS_PATH()
     const stored = decryptAiSettingsSecretsWithReport(
       readJson<Partial<AiSettings> & LegacyAiSettings>(file, {}),
@@ -4656,6 +4676,10 @@ export function registerAiIpc(): void {
       ...defaultAiSettings(),
       provider: existsSync(file) ? 'gemini' : 'codex',
     })
+  }
+
+  ipcMain.handle('ai:get-settings', async (): Promise<AiSettings> => {
+    return maskAiSettingsForIpc(readResolvedAiSettings())
   })
 
   ipcMain.handle('ai:gsk-status', (): GenSparkAccountStatus => ({ loggedIn: false }))
@@ -4670,11 +4694,13 @@ export function registerAiIpc(): void {
       console.warn('[ai] rejected invalid ai:set-settings payload')
       return
     }
-    if (sanitized.providers?.gemini?.apiKey?.trim()) {
-      process.env.GEMINI_API_KEY = sanitized.providers.gemini.apiKey.trim()
+    const hydrated = hydrateMaskedAiSettings(sanitized, readResolvedAiSettings())
+    const geminiKey = hydrated.providers?.gemini?.apiKey?.trim()
+    if (geminiKey && !isMaskedSecretValue(geminiKey)) {
+      process.env.GEMINI_API_KEY = geminiKey
     }
-    if (sanitized.providers?.gemini?.model?.trim()) {
-      process.env.GEMINI_MODEL = sanitized.providers.gemini.model.trim()
+    if (hydrated.providers?.gemini?.model?.trim()) {
+      process.env.GEMINI_MODEL = hydrated.providers.gemini.model.trim()
     }
     writeJsonAtomic(
       SETTINGS_PATH(),
@@ -4690,14 +4716,33 @@ export function registerAiIpc(): void {
     return listCodexModels(sanitizeCliPath(cliPath))
   })
 
-  ipcMain.handle('ai:custom-models', (_event, input: unknown) => listCustomModelsForIpc(input))
+  ipcMain.handle('ai:custom-models', (_event, input: unknown) => {
+    let customInput = input
+    if (input && typeof input === 'object' && !Array.isArray(input)) {
+      const rec = input as Record<string, unknown>
+      if (isMaskedSecretValue(rec.apiKey)) {
+        const resolved = readResolvedAiSettings()
+        const base = typeof rec.baseUrl === 'string' ? rec.baseUrl.trim() : ''
+        const matched =
+          Object.values(resolved.providers ?? {}).find(
+            (p) => p?.apiKey && (!base || (p.baseUrl ?? '').trim() === base),
+          ) ??
+          resolved.customEndpoints?.find(
+            (c) => c?.apiKey && (!base || (c.baseUrl ?? '').trim() === base),
+          ) ??
+          resolved.providers?.[resolved.provider]
+        customInput = { ...rec, apiKey: matched?.apiKey ?? '' }
+      }
+    }
+    return listCustomModelsForIpc(customInput)
+  })
 
   ipcMain.handle('ai:stream', async (event, request: AiStreamRequest) => {
     // per-request settings get the same schema check as the persisted ones: a
     // compromised renderer could otherwise hand cliPath/baseUrl straight to
     // the provider layer without ever touching the settings file
-    const settings = sanitizeAiSettings(request.settings)
-    if (!settings) {
+    const sanitized = sanitizeAiSettings(request.settings)
+    if (!sanitized) {
       event.sender.send('ai:stream-chunk', {
         requestId: request.requestId,
         type: 'error',
@@ -4705,6 +4750,7 @@ export function registerAiIpc(): void {
       } satisfies AiStreamChunk)
       return
     }
+    const settings = hydrateMaskedAiSettings(sanitized, readResolvedAiSettings())
     const { requestId, system, messages } = request
     const tools = request.tools ?? []
     const maxTokens = request.maxTokens ?? maxOutputTokensOf(settings)
@@ -4922,7 +4968,11 @@ export function registerAiIpc(): void {
     if (!provider || provider === 'genspark') {
       return { ok: true }
     }
-    return testSearchProvider(provider, String(apiKey ?? ''))
+    const rawKey = String(apiKey ?? '')
+    const resolvedKey = isMaskedSecretValue(rawKey)
+      ? (readResolvedAiSettings().search?.providers?.[provider]?.apiKey ?? '')
+      : rawKey
+    return testSearchProvider(provider, resolvedKey)
   })
 
   // settings-UI connection test for the media provider (genspark = the gsk login state)
@@ -4935,14 +4985,21 @@ export function registerAiIpc(): void {
       return { ok: false, error: 'Select a media provider in AI Media & Search.' }
     }
     if (!config) return { ok: false, error: 'No media provider configuration' }
-    return testMediaProvider(provider, config)
+    const hydratedConfig = isMaskedSecretValue(config.apiKey)
+      ? {
+          ...config,
+          apiKey: readResolvedAiSettings().media?.providers?.[provider]?.apiKey ?? '',
+        }
+      : config
+    return testMediaProvider(provider, hydratedConfig)
   })
 
   ipcMain.handle('ai:chat', async (_event, request: AiChatRequest) => {
     // same schema check as ai:stream: one-shot requests would otherwise act on
     // the renderer's settings copy verbatim
-    const settings = sanitizeAiSettings(request.settings)
-    if (!settings) return { ok: false, error: 'invalid AI settings payload' }
+    const sanitized = sanitizeAiSettings(request.settings)
+    if (!sanitized) return { ok: false, error: 'invalid AI settings payload' }
+    const settings = hydrateMaskedAiSettings(sanitized, readResolvedAiSettings())
     const { system, user } = request
     const provider = settings.provider || 'gemini'
     if (provider === 'genspark') return { ok: false, error: GENSPARK_UNAVAILABLE }
@@ -5258,7 +5315,42 @@ export function registerDocsIpc(): void {
   })
 
   ipcMain.handle('docs:open-path', async (event, filePath: string) => {
+    assertTrustedIpcSender(event, { isDev })
+    if (typeof filePath !== 'string' || !filePath || filePath.length > 4096) return null
     const decoded = preserveTempOrCacheFile(filePath, userDataPath())
+    if (
+      !isSafeAttachmentPath(decoded, {
+        blockedRoots: [userDataPath(), app.getPath('appData')],
+        allowedRoots: [
+          join(userDataPath(), 'external-cache'),
+          join(app.getPath('temp'), 'genoffice-pasted'),
+        ],
+      })
+    ) {
+      return null
+    }
+    const ext = extname(decoded).slice(1).toLowerCase()
+    if (
+      !new Set([
+        'docx',
+        'doc',
+        'dot',
+        'dotx',
+        'docm',
+        'odt',
+        'ott',
+        'hwp',
+        'hwpx',
+        'rtf',
+        'txt',
+        'md',
+        'markdown',
+        'html',
+        'htm',
+      ]).has(ext)
+    ) {
+      return null
+    }
     const prepared = await prepareDocumentForOpen(decoded, dialogParent(event))
     if (!prepared) return null
     return loadDocx(prepared, event.sender.id)
@@ -5933,12 +6025,16 @@ export function registerDocsIpc(): void {
       properties: ['openFile', 'multiSelections'],
     })
     if (result.canceled || result.filePaths.length === 0) return null
-    return grantAttachmentPaths(event.sender.id, collectAttachments(result.filePaths))
+    return grantAttachmentPaths(event.sender, collectAttachments(result.filePaths))
   })
 
-  ipcMain.handle('files:add', (event, paths: string[]) =>
-    grantAttachmentPaths(event.sender.id, collectAttachments(Array.isArray(paths) ? paths : [])),
-  )
+  ipcMain.handle('files:add', (event, paths: string[]) => {
+    assertTrustedIpcSender(event, { isDev })
+    const cleanPaths = Array.isArray(paths)
+      ? paths.filter((p): p is string => typeof p === 'string').slice(0, 50)
+      : []
+    return grantAttachmentPaths(event.sender, collectAttachments(cleanPaths))
+  })
 
   ipcMain.handle(
     'files:read',
@@ -6002,7 +6098,7 @@ export function registerDocsIpc(): void {
     (event, data: unknown, ext: unknown): AttachmentAddResult => {
       const filePath = savePastedImage(data, ext)
       return filePath
-        ? grantAttachmentPaths(event.sender.id, collectAttachments([filePath]))
+        ? grantAttachmentPaths(event.sender, collectAttachments([filePath]))
         : { accepted: [], rejected: [tm('errNotImage')] }
     },
   )
@@ -7336,6 +7432,7 @@ export function startDocsStandalone(): void {
   registerDocsIpc()
 
   app.whenReady().then(() => {
+    installSessionPermissionGuard(session.defaultSession, { isDev })
     registerSecretCipher({
       isAvailable: () => safeStorage.isEncryptionAvailable(),
       encryptString: (plain) => safeStorage.encryptString(plain),

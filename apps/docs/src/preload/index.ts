@@ -246,7 +246,13 @@ const api: DesktopApi = {
   addAttachmentFiles: (files: readonly File[]) =>
     ipcRenderer.invoke(
       'files:add',
-      Array.isArray(files) ? files.map((f) => webUtils.getPathForFile(f)).filter(Boolean) : [],
+      Array.isArray(files)
+        ? files
+            .filter((f): f is File => f instanceof File)
+            .slice(0, 50)
+            .map((f) => webUtils.getPathForFile(f))
+            .filter(Boolean)
+        : [],
     ),
   addPastedImage: (data: ArrayBuffer, ext: string) =>
     ipcRenderer.invoke('files:add-pasted-image', data, ext),
@@ -258,7 +264,7 @@ const api: DesktopApi = {
   kbList: () => ipcRenderer.invoke('kb:list'),
   kbSearch: (query: { q: string; limit?: number }) => ipcRenderer.invoke('kb:search', query),
   kbRead: (path: string, offset: number) => ipcRenderer.invoke('kb:read', { path, offset }),
-  getPathForFile: (file: File) => webUtils.getPathForFile(file),
+  getPathForFile: (file: File) => (file instanceof File ? webUtils.getPathForFile(file) : ''),
   openNewTab: (openPath?: string | null) => ipcRenderer.invoke('win:new', openPath ?? null),
   openSourcePath: (path: string) => ipcRenderer.invoke('home:open-path', path),
   listDocsTabs: () => ipcRenderer.invoke('win:list'),

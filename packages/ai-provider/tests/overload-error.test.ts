@@ -16,6 +16,18 @@ describe('isAiOverloadedError', () => {
     expect(isAiOverloadedError(new Error('Claude HTTP 529: overloaded_error'))).toBe(true)
     expect(isAiOverloadedError(new Error('Gemini HTTP 429: resource exhausted'))).toBe(true)
     expect(isAiOverloadedError(new Error('HTTP 503: upstream temporarily unavailable'))).toBe(true)
+    expect(
+      isAiOverloadedError(
+        new Error('Mô hình Gemini hiện đang quá tải tạm thời (503 Service Unavailable).'),
+      ),
+    ).toBe(true)
+    expect(
+      isAiOverloadedError(
+        new Error(
+          'Gemini HTTP 503 (503 Service Unavailable): Mô hình Gemini hiện đang quá tải tạm thời.',
+        ),
+      ),
+    ).toBe(true)
   })
 
   it('matches in-stream error notices that carry no HTTP status', () => {

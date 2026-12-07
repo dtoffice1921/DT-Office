@@ -8,7 +8,11 @@
 import { app, dialog, ipcMain } from 'electron'
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
-import { isSafeAttachmentPath, showOpenDialogWithMemory } from '@dtoffice/electron-utils'
+import {
+  assertTrustedIpcSender,
+  isSafeAttachmentPath,
+  showOpenDialogWithMemory,
+} from '@dtoffice/electron-utils'
 import { parseFileToText } from '@dtoffice/file-parse'
 import type {
   AttachmentAddResult,
@@ -193,7 +197,13 @@ function grantAttachmentPaths(
 
 function isAuthorizedAttachmentPath(wcId: number, filePath: unknown): filePath is string {
   if (typeof filePath !== 'string' || !filePath || filePath.includes('\0')) return false
-  return authorizedAttachmentPaths.get(wcId)?.has(resolve(filePath)) === true
+  return (
+    authorizedAttachmentPaths.get(wcId)?.has(resolve(filePath)) === true &&
+    isSafeAttachmentPath(filePath, {
+      blockedRoots: [app.getPath('userData'), app.getPath('appData')],
+      allowedRoots: [join(app.getPath('temp'), 'genoffice-pasted')],
+    })
+  )
 }
 
 const handleChannel: typeof ipcMain.handle = (channel, listener) => {
@@ -218,9 +228,13 @@ export function registerAttachmentIpc(): void {
     return grantAttachmentPaths(event.sender, collectAttachments(r.filePaths))
   })
 
-  handleChannel('slides:files-add', (event, paths: string[]) =>
-    grantAttachmentPaths(event.sender, collectAttachments(Array.isArray(paths) ? paths : [])),
-  )
+  handleChannel('slides:files-add', (event, paths: string[]) => {
+    assertTrustedIpcSender(event, { isDev: !app.isPackaged })
+    const cleanPaths = Array.isArray(paths)
+      ? paths.filter((p): p is string => typeof p === 'string').slice(0, 50)
+      : []
+    return grantAttachmentPaths(event.sender, collectAttachments(cleanPaths))
+  })
 
   handleChannel(
     'slides:files-read',

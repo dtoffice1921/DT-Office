@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, clipboard, dialog, ipcMain, type BrowserWindow } from 'electron'
+import { assertTrustedIpcSender } from '@dtoffice/electron-utils'
 import {
   agentTarget,
   bundledSkillFrom,
@@ -58,9 +59,21 @@ export interface IntegrationsDeps {
 
 /** Settings → Integrations: probe, install, uninstall, zip. No write happens without a click in that pane. */
 export function registerIntegrationsIpc(deps: IntegrationsDeps): void {
+  const assertCaller = (event: Electron.IpcMainInvokeEvent | undefined): void => {
+    const win = deps.window()
+    if (!win && !event?.sender) return
+    assertTrustedIpcSender(event, {
+      isDev: !app.isPackaged,
+      allowedFileRoots: [join(__dirname, '../renderer')],
+      requiredWebContentsId: win && !win.isDestroyed() ? win.webContents.id : undefined,
+    })
+  }
   const handleChannel: typeof ipcMain.handle = (channel, listener) => {
     ipcMain.removeHandler?.(channel)
-    ipcMain.handle(channel, listener)
+    ipcMain.handle(channel, (event, ...args) => {
+      assertCaller(event)
+      return listener(event, ...args)
+    })
   }
   const bundled = (): BundledSkill => bundledSkillFrom(readFileSync(deps.skillPath))
   const ledger = (): SkillLedger => ledgerFromSettings(readAppSettings(deps.settingsPath()))

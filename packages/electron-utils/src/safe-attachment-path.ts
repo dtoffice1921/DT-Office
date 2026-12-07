@@ -12,17 +12,26 @@ const SENSITIVE_DOT_NAMES = new Set([
   '.npmrc',
   '.pypirc',
   '.netrc',
+  '.bash_history',
+  '.zsh_history',
 ])
 
 const SENSITIVE_FILE_NAMES = new Set([
   'ai-settings.json',
+  'markdown-settings.json',
+  'app-settings.json',
+  'genoffice-auth.json',
   'auth.json',
   'credentials.json',
   'secrets.json',
+  'mcp-token',
+  'known_hosts',
   'id_rsa',
   'id_ed25519',
+  'id_ed25519_sk',
   'id_dsa',
   'id_ecdsa',
+  'id_ecdsa_sk',
 ])
 
 const SYSTEM_BLOCKED_PREFIXES =
@@ -73,7 +82,11 @@ export function isSafeAttachmentPath(
 
   const candidates = [resolve(filePath), canonicalExistingPath(filePath)]
   for (const candidate of candidates) {
-    if (opts.allowedRoots?.some((root) => root && isInsideRoot(candidate, canonicalExistingPath(root)))) {
+    if (
+      opts.allowedRoots?.some(
+        (root) => root && isInsideRoot(candidate, canonicalExistingPath(root)),
+      )
+    ) {
       continue
     }
 

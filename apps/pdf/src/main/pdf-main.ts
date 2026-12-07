@@ -19,12 +19,14 @@ import {
   dialog,
   ipcMain,
   safeStorage,
+  session as electronSession,
   shell,
   webContents,
 } from 'electron'
 import type { WebContents } from 'electron'
 import {
   getResolvedAiSettingsFromFile,
+  maskAiSettingsForIpc,
   registerSecretCipher,
   saveSanitizedAiSettingsToFile,
 } from '@dtoffice/ai-provider'
@@ -35,6 +37,7 @@ import {
   contextMenuLabels,
   installContextMenu,
   installNavigationGuard,
+  installSessionPermissionGuard,
   printHtmlToPdf,
   safeExternalUrl,
   showOpenDialogWithMemory,
@@ -2399,7 +2402,9 @@ export function registerPdfStandaloneAiSettingsIpc(): void {
   if (standaloneAiSettingsIpcRegistered) return
   standaloneAiSettingsIpcRegistered = true
   const settingsPath = () => join(app.getPath('userData'), 'ai-settings.json')
-  ipcMain.handle(AI_CHANNELS.getSettings, () => getResolvedAiSettingsFromFile(settingsPath()))
+  ipcMain.handle(AI_CHANNELS.getSettings, () =>
+    maskAiSettingsForIpc(getResolvedAiSettingsFromFile(settingsPath())),
+  )
   ipcMain.handle(AI_CHANNELS.setSettings, (_event, settings: unknown) => {
     const saved = saveSanitizedAiSettingsToFile(settingsPath(), settings)
     if (!saved.ok) {
@@ -2439,6 +2444,7 @@ export function startPdfStandalone(): void {
     createDocument: createStandaloneDocument,
   })
   void app.whenReady().then(() => {
+    installSessionPermissionGuard(electronSession.defaultSession, { isDev: !app.isPackaged })
     registerSecretCipher({
       isAvailable: () => safeStorage.isEncryptionAvailable(),
       encryptString: (plain) => safeStorage.encryptString(plain),

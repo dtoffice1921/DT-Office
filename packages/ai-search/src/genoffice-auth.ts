@@ -10,10 +10,24 @@
  * kept to rebuild a session later (key revoke on logout).
  */
 
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import {
+  encryptSecret,
+  getRegisteredSecretCipher,
+  isEncryptedSecret,
+  tryDecryptSecret,
+} from '@dtoffice/ai-provider'
 import { asRecord, gskProxyUrl } from './shared'
 import { nativeWaf } from './native-waf'
 
@@ -146,18 +160,61 @@ let cachedAuth: GenofficeAuth | null | undefined
 
 function readAuthFile(): GenofficeAuth | null {
   try {
-    const raw = asRecord(JSON.parse(readFileSync(genofficeAuthPath(), 'utf-8')))
+    const filePath = genofficeAuthPath()
+    const raw = asRecord(JSON.parse(readFileSync(filePath, 'utf-8')))
     if (typeof raw.api_key !== 'string' || !raw.api_key) return null
-    return {
-      apiKey: raw.api_key,
-      ...(typeof raw.key_id === 'string' && raw.key_id ? { keyId: raw.key_id } : {}),
-      ...(typeof raw.access_token === 'string' && raw.access_token
-        ? { accessToken: raw.access_token }
-        : {}),
+    const cipher = getRegisteredSecretCipher()
+    const keyRes = tryDecryptSecret(raw.api_key, cipher)
+    if (!keyRes.ok || !keyRes.value) return null
+
+    let accessToken: string | undefined
+    let needsAccessMigration = false
+    if (typeof raw.access_token === 'string' && raw.access_token) {
+      const tokRes = tryDecryptSecret(raw.access_token, cipher)
+      if (tokRes.ok && tokRes.value) {
+        accessToken = tokRes.value
+        needsAccessMigration = !isEncryptedSecret(raw.access_token)
+      }
     }
+
+    const parsed: GenofficeAuth = {
+      apiKey: keyRes.value,
+      ...(typeof raw.key_id === 'string' && raw.key_id ? { keyId: raw.key_id } : {}),
+      ...(accessToken ? { accessToken } : {}),
+    }
+
+    const cipherAvailable = cipher?.isEncryptionAvailable() ?? false
+    const needsKeyMigration = !isEncryptedSecret(raw.api_key)
+    if (cipherAvailable && (needsKeyMigration || needsAccessMigration)) {
+      try {
+        writeAuthFileAtomic(filePath, parsed, cipher)
+      } catch {
+        // Best-effort lazy migration; keep decrypted in memory.
+      }
+    }
+    return parsed
   } catch {
     return null
   }
+}
+
+function writeAuthFileAtomic(
+  filePath: string,
+  auth: GenofficeAuth,
+  cipher = getRegisteredSecretCipher(),
+): void {
+  mkdirSync(dirname(filePath), { recursive: true })
+  const payload = {
+    api_key: encryptSecret(auth.apiKey, cipher),
+    ...(auth.keyId ? { key_id: auth.keyId } : {}),
+    ...(auth.accessToken ? { access_token: encryptSecret(auth.accessToken, cipher) } : {}),
+  }
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`
+  writeFileSync(tmpPath, JSON.stringify(payload, null, 2) + '\n', { mode: 0o600 })
+  if (process.platform !== 'win32') {
+    chmodSync(tmpPath, 0o600)
+  }
+  renameSync(tmpPath, filePath)
 }
 
 export function loadGenofficeAuth(): GenofficeAuth | null {
@@ -180,16 +237,7 @@ export function genofficeApiKey(): string {
 
 function saveAuth(auth: GenofficeAuth): void {
   const path = genofficeAuthPath()
-  mkdirSync(dirname(path), { recursive: true })
-  writeFileSync(
-    path,
-    JSON.stringify(
-      { api_key: auth.apiKey, key_id: auth.keyId, access_token: auth.accessToken },
-      null,
-      2,
-    ) + '\n',
-    { mode: 0o600 },
-  )
+  writeAuthFileAtomic(path, auth)
   cachedAuth = auth
 }
 

@@ -32,7 +32,16 @@ export default defineConfig({
     plugins: [externalizeDepsPlugin({ exclude: ['@dtoffice/i18n', '@dtoffice/electron-utils'] })],
   },
   renderer: {
-    plugins: [react()],
+    plugins: [
+      react(),
+      {
+        name: 'strip-dev-ws-csp',
+        apply: 'build',
+        transformIndexHtml(html: string) {
+          return html.replace(/\s+ws:\/\/localhost:\*/g, '').replace(/ws:\/\/localhost:\*\s*/g, '')
+        },
+      },
+    ],
     resolve: { dedupe: TIPTAP_DEDUPE },
     server: {
       port: Number(process.env.MARKDOWN_DEV_PORT) || 5177,

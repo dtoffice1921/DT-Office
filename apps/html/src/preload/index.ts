@@ -57,13 +57,19 @@ const api: HtmlApi = {
   addAttachmentFiles: (files) =>
     ipcRenderer.invoke(
       HTML_CHANNELS.filesAdd,
-      Array.isArray(files) ? files.map((f) => webUtils.getPathForFile(f)).filter(Boolean) : [],
+      Array.isArray(files)
+        ? files
+            .filter((f): f is File => f instanceof File)
+            .slice(0, 50)
+            .map((f) => webUtils.getPathForFile(f))
+            .filter(Boolean)
+        : [],
     ),
   addPastedImage: (data, ext) => ipcRenderer.invoke(HTML_CHANNELS.filesAddPastedImage, data, ext),
   readAttachment: (path, offset, maxChars) =>
     ipcRenderer.invoke(HTML_CHANNELS.filesRead, path, offset, maxChars),
   readAttachmentImage: (path) => ipcRenderer.invoke(HTML_CHANNELS.filesReadImage, path),
-  getPathForFile: (file) => webUtils.getPathForFile(file),
+  getPathForFile: (file) => (file instanceof File ? webUtils.getPathForFile(file) : ''),
   onExportRequest: (handler) => {
     const listener = (_e: Electron.IpcRendererEvent, format: ExportFormat) => handler(format)
     ipcRenderer.on(HTML_CHANNELS.exportRequest, listener)

@@ -26,6 +26,8 @@ import {
   activeProvider,
   getGeminiApiKey,
   hardenSettingsFilePermissions,
+  hydrateMaskedAiSettings,
+  maskAiSettingsForIpc,
   prepareAiSettingsForSave,
   maxOutputTokensOf,
   resolveAiSettings,
@@ -132,7 +134,7 @@ export function registerAiIpc(): void {
   setRescueFetch((url, init) => net.fetch(url, init))
   setAiUserAgent(`DTOffice/${app.getVersion()}`)
 
-  ipcMain.handle('ai:get-settings', (): AiSettings => {
+  const readResolvedAiSettings = (): AiSettings => {
     const stored = decryptAiSettingsSecrets(
       readJson<Partial<AiSettings> & LegacyAiSettings>(AI_SETTINGS_PATH(), {}),
     )
@@ -140,6 +142,10 @@ export function registerAiIpc(): void {
     // a stored BYOK provider is honored when usable; half-filled configs fall back to genspark
     settings.provider = activeProvider(settings)
     return settings
+  }
+
+  ipcMain.handle('ai:get-settings', (): AiSettings => {
+    return maskAiSettingsForIpc(readResolvedAiSettings())
   })
 
   ipcMain.handle(
@@ -190,8 +196,8 @@ export function registerAiIpc(): void {
     // per-request settings get the same schema check as the persisted ones: a
     // compromised renderer could otherwise hand cliPath/baseUrl straight to
     // the provider layer without ever touching the settings file
-    const settings = sanitizeAiSettings(request.settings)
-    if (!settings) {
+    const sanitized = sanitizeAiSettings(request.settings)
+    if (!sanitized) {
       event.sender.send('ai:stream-chunk', {
         requestId: request.requestId,
         type: 'error',
@@ -199,6 +205,7 @@ export function registerAiIpc(): void {
       } satisfies AiStreamChunk)
       return
     }
+    const settings = hydrateMaskedAiSettings(sanitized, readResolvedAiSettings())
     const { requestId, system, messages } = request
     const tools = request.tools ?? []
     const maxTokens = request.maxTokens ?? maxOutputTokensOf(settings)

@@ -217,7 +217,9 @@ export function pinnedLookup(target: SafeRemoteTarget): PinnedLookup {
 export interface FetchWithSsrfGuardOptions {
   /** Redirect hops to follow. Each hop is revalidated. Defaults to 5. */
   maxRedirects?: number
+  method?: string
   headers?: Record<string, string>
+  body?: unknown
   /**
    * Cancels the request (and any redirect still to be followed). A caller
    * reading a server it does not control passes a timeout here so a trickling
@@ -267,11 +269,18 @@ function globalDispatcherRoutesThroughProxy(): boolean {
  * A `fetchImpl` injected for tests receives the dispatcher in the init but
  * owns its transport, so binding is a production-path guarantee.
  */
-export async function fetchWithSsrfGuard(
+export function fetchWithSsrfGuard(
   rawUrl: string,
   options: FetchWithSsrfGuardOptions = {},
 ): Promise<Response | null> {
-  const { maxRedirects = 5, headers, signal, fetchImpl } = options
+  return _fetchWithSsrfGuard(rawUrl, options)
+}
+
+async function _fetchWithSsrfGuard(
+  rawUrl: string,
+  options: FetchWithSsrfGuardOptions,
+): Promise<Response | null> {
+  const { maxRedirects = 5, method, headers, body, signal, fetchImpl } = options
   // maxRedirects arrives from callers (CLI flags, IPC-adjacent config): an
   // Infinity value would follow redirects forever, so normalize to 0..10.
   const hopBudget = Number.isFinite(maxRedirects)
@@ -283,7 +292,9 @@ export async function fetchWithSsrfGuard(
     if (!target) return null
     // headers/signal stay absent rather than explicitly undefined (exactOptionalPropertyTypes)
     const init: Record<string, unknown> = {
+      ...(method && method !== 'GET' ? { method } : {}),
       ...(headers ? { headers } : {}),
+      ...(body !== undefined ? { body } : {}),
       ...(signal ? { signal } : {}),
       redirect: 'manual',
     }

@@ -121,7 +121,7 @@ export const tr = {
   aiOverloadedError: 'AI hizmeti şu anda yoğun — lütfen biraz sonra yeniden deneyin',
   aiNetworkError: 'Ağ sorunu: AI hizmetine ulaşılamadı. Bağlantınızı kontrol edip yeniden deneyin',
   aiCreditsExhausted:
-    'Gemini krediniz tükendi. Yüklemek için genspark.ai/pricing adresini ziyaret edin, sonra yeniden deneyin',
+    'AI sağlayıcı krediniz veya kotanız tükendi. Ayarlar’dan sağlayıcı faturalandırmasını kontrol edin veya sağlayıcıyı değiştirip yeniden deneyin.',
   aiSumReadAttachment: 'Ek okundu',
   aiSumImageAttachment: 'Resim eki {name}',
   aiSumRead: '{name} okundu',

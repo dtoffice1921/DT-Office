@@ -4,7 +4,8 @@ export const tr = {
   aiCollapsePanel: 'Paneli daralt',
   aiComposerPlaceholder: "AI'dan belgeyi yazmasını veya düzenlemesini isteyin…",
   aiCopyReplyTitle: 'Yanıtı kopyala',
-  aiCreditsExhausted: 'Krediniz bitti — genspark.ai adresinden yükleyin',
+  aiCreditsExhausted:
+    'AI kredisi tükendi — Ayarlar’dan faturalandırmayı kontrol edin veya sağlayıcıyı değiştirin',
   aiEmptyTitle: 'AI ile bir sayfa tasarlayın',
   aiEmptyBody:
     'Açılış sayfası, rapor, afiş — ne için ve kimin için olduğunu söyleyin; AI önce bir brief önerir, sonra sayfayı oluşturur',

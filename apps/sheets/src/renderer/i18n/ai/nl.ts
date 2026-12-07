@@ -69,7 +69,7 @@ export const nl = {
   aiNetworkError:
     'Netwerkprobleem: kan de AI-service niet bereiken. Controleer je verbinding en probeer het opnieuw',
   aiCreditsExhausted:
-    'Je Gemini-credits zijn op. Waardeer op via genspark.ai/pricing en probeer het opnieuw',
+    'De credits of het quotum van je AI-aanbieder zijn op. Controleer je facturering of kies een andere aanbieder in Instellingen en probeer het opnieuw.',
   aiToolWorkbookContext: 'Werkmapgegevens lezen',
   aiToolReadRange: 'Bereik lezen',
   aiToolReadRangeOf: 'Bereik {range} lezen',

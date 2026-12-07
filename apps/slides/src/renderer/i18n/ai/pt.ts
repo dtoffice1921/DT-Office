@@ -117,7 +117,7 @@ export const pt = {
   aiErrNetwork:
     'Problema de rede: não foi possível conectar ao serviço de IA. Verifique sua conexão e tente novamente',
   aiCreditsExhausted:
-    'Seus créditos Gemini acabaram. Recarregue em genspark.ai/pricing e tente novamente',
+    'Os créditos ou a cota do seu provedor de IA acabaram. Verifique o faturamento ou altere o provedor nas Configurações e tente novamente.',
   aiErrRequestFailed: 'Falha ao enviar a solicitação: {msg}',
   aiErrGenerateFailed: 'Falha na geração',
   aiErrRegenFailed: 'Falha ao refazer o slide',

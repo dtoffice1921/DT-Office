@@ -69,7 +69,7 @@ export const fr = {
   aiNetworkError:
     'Problème réseau : impossible de joindre le service IA. Vérifiez votre connexion et réessayez',
   aiCreditsExhausted:
-    'Vos crédits Gemini sont épuisés. Rechargez sur genspark.ai/pricing puis réessayez',
+    'Vos crédits ou votre quota de fournisseur IA sont épuisés. Vérifiez la facturation ou changez de fournisseur dans les Paramètres, puis réessayez.',
   aiToolWorkbookContext: 'Lire les informations du classeur',
   aiToolReadRange: 'Lire la plage',
   aiToolReadRangeOf: 'Lire la plage {range}',

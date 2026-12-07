@@ -122,7 +122,7 @@ export const ja = {
   aiNetworkError:
     'ネットワークに問題があり、AI サービスに接続できません。接続を確認して再試行してください',
   aiCreditsExhausted:
-    'Geminiクレジットを使い切りました。genspark.ai/pricing でチャージしてから再試行してください',
+    'AI プロバイダーのクレジットまたは利用枠が上限に達しました。設定で請求状況を確認するかプロバイダーを切り替えて再試行してください。',
   aiSumReadAttachment: '添付ファイルを読み取り',
   aiSumImageAttachment: '画像添付 {name}',
   aiSumRead: '{name} を読み取り',

@@ -68,7 +68,7 @@ export const ms = {
   aiNetworkError:
     'Masalah rangkaian: tidak dapat menghubungi perkhidmatan AI. Semak sambungan anda dan cuba lagi',
   aiCreditsExhausted:
-    'Kredit Gemini anda telah habis. Tambah nilai di genspark.ai/pricing dan cuba lagi',
+    'Kredit atau kuota penyedia AI anda telah habis. Semak bil atau tukar penyedia dalam Tetapan dan cuba lagi.',
   aiToolWorkbookContext: 'Baca maklumat buku kerja',
   aiToolReadRange: 'Baca julat',
   aiToolReadRangeOf: 'Baca julat {range}',

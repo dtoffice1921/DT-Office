@@ -69,7 +69,7 @@ export const de = {
   aiNetworkError:
     'Netzwerkproblem: Der KI-Dienst ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut',
   aiCreditsExhausted:
-    'Deine Gemini-Credits sind aufgebraucht. Lade unter genspark.ai/pricing auf und versuche es erneut',
+    'Das Guthaben oder Kontingent Ihres KI-Anbieters ist aufgebraucht. Prüfen Sie die Abrechnung oder wechseln Sie den Anbieter in den Einstellungen und versuchen Sie es erneut.',
   aiToolWorkbookContext: 'Arbeitsmappeninformationen lesen',
   aiToolReadRange: 'Bereich lesen',
   aiToolReadRangeOf: 'Bereich {range} lesen',

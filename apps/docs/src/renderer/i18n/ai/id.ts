@@ -122,7 +122,7 @@ export const id = {
   aiNetworkError:
     'Masalah jaringan: tidak dapat terhubung ke layanan AI. Periksa koneksi Anda lalu coba lagi',
   aiCreditsExhausted:
-    'Kredit Gemini Anda telah habis. Isi ulang di genspark.ai/pricing lalu coba lagi',
+    'Kredit atau kuota penyedia AI Anda telah habis. Periksa tagihan atau ganti penyedia di Pengaturan lalu coba lagi.',
   aiSumReadAttachment: 'Baca lampiran',
   aiSumImageAttachment: 'Lampiran gambar {name}',
   aiSumRead: 'Baca {name}',

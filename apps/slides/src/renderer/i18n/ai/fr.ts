@@ -118,7 +118,7 @@ export const fr = {
   aiErrNetwork:
     'Problème réseau : impossible de joindre le service IA. Vérifiez votre connexion et réessayez',
   aiCreditsExhausted:
-    'Vos crédits Gemini sont épuisés. Rechargez sur genspark.ai/pricing puis réessayez',
+    'Vos crédits ou votre quota de fournisseur IA sont épuisés. Vérifiez la facturation ou changez de fournisseur dans les Paramètres, puis réessayez.',
   aiErrRequestFailed: "Échec de l'envoi de la requête : {msg}",
   aiErrGenerateFailed: 'Échec de la génération',
   aiErrRegenFailed: 'Échec de la régénération de la diapositive',

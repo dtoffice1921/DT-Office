@@ -1,5 +1,33 @@
 # Ghi chú phát hành DTOffice
 
+## 1.1.0
+
+### Sửa lỗi chức năng & hồi quy
+
+- **Docs (Word):** Khắc phục hồi quy đổi tên alias font (`GenOffice` / `DTOffice`) trong `marks.ts` và `line-metrics.ts`; vá guard `posAtDOM` khi click ngoài node và điều hướng `Tab` qua `gridGap` trong bảng.
+- **PDF→Word (`pdf2w`):** Cấp quyền tệp khi kéo-thả PDF (`pdf2w:authorize-dropped-pdf`), suy ra `preferredDir` theo `path.dirname` hỗ trợ cả đường dẫn Windows (`\\`), mở PDFium một lần cho cả tài liệu trước khi gọi Gemini Vision, giữ nguyên lệnh LaTeX (`\left`, `\right`, `\text`, `\mathrm`), dùng phông `Cambria Math`, đặt timeout 90 giây cho Gemini Vision và sửa đèn trạng thái AI phản ánh đúng cấu hình khóa.
+- **Sheets / Tab / Media / Gemini API:** Guard `target.view` khi tab đang ngủ (`tab-manager.ts`), bọc `try/catch` và giới hạn kích thước đọc cho giao thức `docx-media://`, chuẩn hóa nhận diện lỗi quá tải 503/429 & hủy stream khi retry, và dọn timer 240s khi hủy request (`electron-transport.ts`).
+- **Giao diện & i18n:** Hiển thị phiên bản động `v{appVersion}` trong hộp thoại About trên toàn bộ 22 ngôn ngữ, đồng bộ phiên bản CLI `@dtoffice/cli` lên `1.1.0` (khắc phục lệch `0.10.0` trong _Settings → Integrations_), và chỉnh sửa các chuỗi dịch sai nghĩa (`onbNote3`, `setAiByokNote`, `setAiApiProtocolHint`, `Lực Ampe`).
+
+### Gia cố bảo mật
+
+- **Chống command/argument injection:** Thêm `--` và chặn tên tệp bắt đầu bằng `-` khi gọi `osascript`, chỉ kích hoạt nhánh Apple Notes khi đường dẫn nằm trong thư mục Notes hợp lệ.
+- **In & xuất PDF/ảnh (Slides & Sheets):** Kiểm tra đường dẫn xuất theo danh sách do hộp thoại cấp, lọc `baseName` chống path traversal, và áp dụng `hardenHiddenPrintWebContents` cùng CSP nghiêm ngặt cho cửa sổ in ẩn.
+- **Mã hóa bí mật & che khóa IPC:** Mã hóa khóa trong `auth.json` và `markdown-settings.json` qua `safeStorage` với quyền tệp `0o600` (kèm di chuyển tự động từ bản plaintext cũ) và chỉ trả khóa đã che (`••••1234`) qua IPC về renderer.
+- **Kiểm soát truy cập & chống SSRF:** Loại bỏ tự cấp quyền từ renderer ở `files:add`, mở rộng danh sách tệp nhạy cảm bị chặn đính kèm, kiểm tra đường dẫn mở tệp, chặn SSRF khi kết nối S3 tùy chỉnh qua `fetchWithSsrfGuard`, kiểm tra định dạng slug GitHub `owner/repo` và ràng buộc HTTPS cho ảnh từ xa.
+- **Ranh giới IPC, CSP & MCP:** Bổ sung `assertTrustedSender` cho các IPC nhạy cảm ở Shell (`home:*`, `integrations:*`, `kb:*`), áp dụng guard cấp quyền session cho 5 ứng dụng độc lập, loại bỏ `ws://localhost:*` khỏi CSP bản production, thu hẹp CORS của giao thức media nội bộ, và kiểm tra `Origin` loopback cũng như `X-Content-Type-Options: nosniff` cho HTTP MCP của CLI.
+- **Cập nhật tự động:** Chuyển `update-resume.ts` sang theo dõi redirect thủ công kèm whitelist URL và giới hạn dung lượng tải, bổ sung xác minh chữ ký Ed25519 cho gói Linux AppImage, và vô hiệu hóa updater chưa ký của Docs standalone.
+
+### Giấy phép, đóng gói & tài liệu
+
+- Kiểm tra toàn bộ đồ thị phụ thuộc runtime đóng gói trong `tools/check-licenses.mjs` (bao gồm các gói dùng runtime khai báo ở `devDependencies`), đồng bộ `harfbuzzjs` lên `^1.4.0`, xóa phụ thuộc thừa `officecrypto-tool` khỏi `apps/shell`, xóa tệp rác `apps/shell/release/ziY0K2ye`, cập nhật liên kết sang `dtoffice1921/DT-Office`, đồng bộ trường `author` trên các workspace ứng dụng và bổ sung kiểm tra `win-ocr.exe` trong `beforePack`.
+
+### Lưu ý phát hành & giới hạn đã biết
+
+- **Ký số macOS:** Bản build macOS hiện ký **ad-hoc** và **chưa notarize** trên Apple Developer ID.
+- **Windows / Linux:** Bộ cài Windows (`.exe`), Linux (`.deb` / AppImage) và các cấu hình cộng đồng (`packaging/{flatpak,nix,docker}`) **chưa được build và kiểm thử trực tiếp** trên hệ điều hành đích trong bản 1.1.0.
+- **Bị chặn — Chữ ký cập nhật tự động (F1):** Mảng khóa công khai `UPDATE_PUBLIC_KEYS` tại `apps/shell/src/shared/update-signing.ts` hiện vẫn để trống (`[]`) chờ khóa công khai Ed25519 PEM chính thức; cơ chế tự cập nhật sẽ fail-closed cho đến khi khóa công khai được nhúng và ký bản phát hành.
+
 ## 1.0.9
 
 - Chuyển liên kết repository GitHub và API đếm sao sang `dtoffice1921/DT-Office`.

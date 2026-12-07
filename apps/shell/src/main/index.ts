@@ -165,15 +165,14 @@ import {
 } from './launch-paths'
 import {
   decryptAiSettingsSecrets,
-  decryptAiSettingsSecretsWithReport,
   decryptKeyRecord,
-  decryptKeyRecordWithReport,
   defaultUserConfigRoots,
   hardenSettingsFilePermissions,
   migrateLegacyPlaintextSecrets,
   prepareKeyRecordForSave,
   registerSecretCipher,
 } from '@dtoffice/ai-provider'
+import { collectUnreadableSecrets } from './unreadable-secrets'
 import { disableGsk } from '@dtoffice/ai-search'
 
 import {
@@ -5029,25 +5028,12 @@ function registerHomeIpc(): void {
     readFileSearchSettings(),
   )
 
-  ipcMain.handle(HOME_CHANNELS.unreadableSecrets, () => {
-    const aiPath = join(app.getPath('userData'), 'ai-settings.json')
-    let aiSlots: string[] = []
-    if (existsSync(aiPath)) {
-      try {
-        aiSlots = decryptAiSettingsSecretsWithReport(
-          JSON.parse(readFileSync(aiPath, 'utf8')),
-        ).failedSlots
-      } catch {
-        aiSlots = []
-      }
-    }
-    const rawFs = readAppSettings(APP_SETTINGS_PATH()).fileSearch as
-      Record<string, unknown> | undefined
-    const keyFail = rawFs?.keys
-      ? decryptKeyRecordWithReport(rawFs.keys as Record<string, unknown>).failedKeys
-      : []
-    return { aiSlots, fileSearchKeys: keyFail }
-  })
+  ipcMain.handle(HOME_CHANNELS.unreadableSecrets, () =>
+    collectUnreadableSecrets(
+      join(app.getPath('userData'), 'ai-settings.json'),
+      APP_SETTINGS_PATH(),
+    ),
+  )
 
   ipcMain.handle(
     HOME_CHANNELS.setFileSearchSettings,

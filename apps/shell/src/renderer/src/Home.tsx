@@ -805,34 +805,62 @@ function DropToOpenOverlay(): ReactElement | null {
   useEffect(() => {
     let depth = 0
     const hasFiles = (ev: DragEvent): boolean => ev.dataTransfer?.types.includes('Files') ?? false
-    // NB: the preload drop bridge also listens here and cancels file drags, so
-    // defaultPrevented can't discriminate anything at this layer — only zones
-    // that stopPropagation (none on Home) would keep us out entirely.
-    const onDragEnter = (ev: DragEvent) => {
-      if (!hasFiles(ev)) return
-      depth += 1
-      setVisible(true)
-    }
-    const onDragLeave = (ev: DragEvent) => {
-      if (!hasFiles(ev)) return
-      depth = Math.max(0, depth - 1)
-      if (depth === 0) setVisible(false)
-    }
-    // drop/blur reset the depth outright: leaving the window mid-drag can eat
-    // a dragleave, and a stuck overlay would be worse than a re-shown one
     const onHide = () => {
       depth = 0
       setVisible(false)
     }
+    const isLocalDropzone = (target: EventTarget | null): boolean =>
+      target instanceof Element && target.closest('[data-local-dropzone]') !== null
+
+    const onDragEnter = (ev: DragEvent) => {
+      if (!hasFiles(ev)) return
+      if (isLocalDropzone(ev.target)) {
+        onHide()
+        return
+      }
+      depth += 1
+      setVisible(true)
+    }
+    const onDragOver = (ev: DragEvent) => {
+      if (!hasFiles(ev)) return
+      if (isLocalDropzone(ev.target)) {
+        if (depth > 0) onHide()
+      }
+    }
+    const onDragLeave = (ev: DragEvent) => {
+      if (!hasFiles(ev)) return
+      // relatedTarget === null means the drag left the window/viewport outright
+      if (ev.relatedTarget === null) {
+        onHide()
+        return
+      }
+      depth = Math.max(0, depth - 1)
+      if (depth === 0) setVisible(false)
+    }
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') onHide()
+    }
+    const onVisibilityChange = () => {
+      if (document.hidden) onHide()
+    }
+    // Capture phase ensures drop/dragend always clear the overlay even if a child zone stops propagation.
     window.addEventListener('dragenter', onDragEnter)
+    window.addEventListener('dragover', onDragOver)
     window.addEventListener('dragleave', onDragLeave)
-    window.addEventListener('drop', onHide)
+    window.addEventListener('drop', onHide, true)
+    window.addEventListener('dragend', onHide, true)
     window.addEventListener('blur', onHide)
+    window.addEventListener('keydown', onKeyDown)
+    document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
       window.removeEventListener('dragenter', onDragEnter)
+      window.removeEventListener('dragover', onDragOver)
       window.removeEventListener('dragleave', onDragLeave)
-      window.removeEventListener('drop', onHide)
+      window.removeEventListener('drop', onHide, true)
+      window.removeEventListener('dragend', onHide, true)
       window.removeEventListener('blur', onHide)
+      window.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
     }
   }, [])
   const { t } = useI18n()

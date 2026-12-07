@@ -2213,6 +2213,7 @@ export function Pdf2wModule({ onOpenDocxPath, onRevealPath, onOpenAiSettings }: 
   const [selectedRecentPdfIdx, setSelectedRecentPdfIdx] = useState<number>(0)
   const [selectedPdfPath, setSelectedPdfPath] = useState<string | null>(null)
   const [isDraggingPdf, setIsDraggingPdf] = useState<boolean>(false)
+  const pdfDropBusyRef = useRef<boolean>(false)
 
   // Processing / Progress state
   const [isConverting, setIsConverting] = useState<boolean>(false)
@@ -2622,33 +2623,55 @@ export function Pdf2wModule({ onOpenDocxPath, onRevealPath, onOpenAiSettings }: 
                 <>
                   <div
                     className={`pdf2w-dropzone ${isDraggingPdf ? 'is-dragging' : ''}`}
+                    data-local-dropzone="pdf2w"
                     onClick={() => void handlePickPdfFile()}
+                    onDragEnter={(e) => {
+                      e.preventDefault()
+                      setIsDraggingPdf(true)
+                    }}
                     onDragOver={(e) => {
                       e.preventDefault()
-                      e.stopPropagation()
                       setIsDraggingPdf(true)
                     }}
                     onDragLeave={(e) => {
                       e.preventDefault()
-                      e.stopPropagation()
+                      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                        setIsDraggingPdf(false)
+                      }
+                    }}
+                    onDragEnd={() => {
                       setIsDraggingPdf(false)
                     }}
-                    onDrop={(e) => {
+                    onDrop={async (e) => {
                       e.preventDefault()
-                      e.stopPropagation()
                       setIsDraggingPdf(false)
-                      const files = Array.from(e.dataTransfer.files)
+                      if (pdfDropBusyRef.current) return
+                      const files = Array.from(e.dataTransfer?.files ?? [])
                       const pdfFile = files.find((f) => f.name.toLowerCase().endsWith('.pdf'))
-                      if (pdfFile) {
-                        void window.aiOffice.pdf2wAuthorizeDroppedPdf(pdfFile).then((p) => {
-                          if (p) selectPdfFile(p)
-                          else {
-                            setStatusMessage(
-                              'Tệp PDF kéo-thả không hợp lệ hoặc không thể truy cập.',
-                            )
-                            setStatusTone('error')
-                          }
-                        })
+                      if (!pdfFile) {
+                        setStatusMessage('Vui lòng thả tệp định dạng .pdf.')
+                        setStatusTone('error')
+                        return
+                      }
+                      pdfDropBusyRef.current = true
+                      try {
+                        const authorized = await window.aiOffice.pdf2wAuthorizeDroppedPdf(pdfFile)
+                        if (authorized) {
+                          selectPdfFile(authorized)
+                        } else {
+                          setStatusMessage('Tệp PDF kéo-thả không hợp lệ hoặc không thể truy cập.')
+                          setStatusTone('error')
+                        }
+                      } catch (err) {
+                        setStatusMessage(
+                          err instanceof Error
+                            ? `Không thể nạp tệp PDF: ${err.message}`
+                            : 'Tệp PDF kéo-thả không hợp lệ hoặc không thể truy cập.',
+                        )
+                        setStatusTone('error')
+                      } finally {
+                        setIsDraggingPdf(false)
+                        pdfDropBusyRef.current = false
                       }
                     }}
                   >

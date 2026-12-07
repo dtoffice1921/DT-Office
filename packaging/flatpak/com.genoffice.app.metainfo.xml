@@ -20,13 +20,14 @@
       <li>An AI copilot in every editor: drafting, translation, summarization and image generation</li>
       <li>A local-first design: files stay on disk, working offline</li>
     </ul>
+    <p>Based on GenOffice by Mainfunc, Inc.</p>
   </description>
-  <developer id="ai.genspark">
-    <name>Mainfunc, Inc.</name>
+  <developer id="io.github.dtoffice1921">
+    <name>Van Loi Nguyen</name>
   </developer>
   <launchable type="desktop-id">com.genoffice.app.desktop</launchable>
-  <url type="homepage">https://github.com/genspark-ai/genoffice</url>
-  <url type="bugtracker">https://github.com/genspark-ai/genoffice/issues</url>
+  <url type="homepage">https://github.com/dtoffice1921/DT-Office</url>
+  <url type="bugtracker">https://github.com/dtoffice1921/DT-Office/issues</url>
   <content_rating type="oars-1.1" />
   <provides>
     <mediatype type="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
@@ -42,7 +43,7 @@
   </provides>
   <releases>
     <release version="0.11.0" date="2026-09-28">
-      <url type="details">https://github.com/genspark-ai/genoffice/releases/tag/v0.11.0</url>
+      <url type="details">https://github.com/dtoffice1921/DT-Office/releases/tag/v0.11.0</url>
     </release>
   </releases>
 </component>

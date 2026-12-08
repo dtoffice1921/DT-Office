@@ -14,7 +14,13 @@ import {
   atomicWriteFile,
   isSafeAttachmentPath,
 } from '@dtoffice/electron-utils'
-import { DEFAULT_GEMINI_MODEL, decryptSecret, getGeminiApiKey } from '@dtoffice/ai-provider'
+import {
+  AI_PROVIDERS,
+  DEFAULT_GEMINI_MODEL,
+  aiFetch,
+  decryptSecret,
+  getGeminiApiKey,
+} from '@dtoffice/ai-provider'
 import { convertPdfFileToDocxLocal, ensurePdfium } from './pdf2docx-local'
 import { chainPdfium } from '../../../pdf/src/main/wasm-path'
 import {
@@ -32,6 +38,8 @@ import {
   HOME_CHANNELS,
   type Pdf2wAnalyzeResult,
   type Pdf2wChatSession,
+  type Pdf2wConfigInfo,
+  type Pdf2wFailedPage,
   type Pdf2wPageExtraction,
   type Pdf2wProgressEvent,
   type Pdf2wRecentPdf,
@@ -659,8 +667,79 @@ function cropDiagramFromPageRgba(
   return { pngBytes, width: cropW, height: cropH }
 }
 
-const GEMINI_VISION_TIMEOUT_MS = 90_000
+const GEMINI_VISION_TIMEOUT_MS = 45_000
+const GEMINI_VISION_MAX_OUTPUT_TOKENS = 32_768
+const PDF2W_RENDER_DPI = 200
 const MAX_DROPPED_PDF_BYTES = 256 * 1024 * 1024
+
+class GeminiFatalError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'GeminiFatalError'
+  }
+}
+
+function resolveGeminiTimeoutMs(): number {
+  const raw = Number(process.env.DTOFFICE_PDF2W_TIMEOUT_MS)
+  if (Number.isFinite(raw) && raw >= 500 && raw <= 300_000) {
+    return Math.round(raw)
+  }
+  return GEMINI_VISION_TIMEOUT_MS
+}
+
+function getGeminiProviderCatalog(): { models: string[]; defaultModel: string } {
+  const entry = AI_PROVIDERS.find((p) => p.id === 'gemini')
+  const models = entry?.models?.length ? [...entry.models] : ['gemini-4-hydrogen']
+  const defaultModel =
+    entry?.defaultModel || DEFAULT_GEMINI_MODEL || models[0] || 'gemini-4-hydrogen'
+  return { models, defaultModel }
+}
+
+function normalizeGeminiVisionModel(raw?: string): string {
+  const { defaultModel } = getGeminiProviderCatalog()
+  const trimmed = (raw || '').trim()
+  if (
+    !trimmed ||
+    trimmed.includes('1.5') ||
+    trimmed.includes('2.0') ||
+    trimmed.includes('2.5') ||
+    trimmed === 'gemini-4-argon'
+  ) {
+    return defaultModel
+  }
+  return trimmed
+}
+
+function resolveGeminiApiBaseUrl(): string {
+  const override = (process.env.DTOFFICE_GEMINI_API_BASE_URL || '').trim()
+  if (override) {
+    try {
+      const parsed = new URL(override)
+      const isLoopback = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost'
+      if (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && isLoopback)) {
+        return override.replace(/\/+$/, '')
+      }
+    } catch {
+      // ignore invalid base override
+    }
+  }
+  return 'https://generativelanguage.googleapis.com'
+}
+
+export function buildGeminiVisionGenerationConfig(modelName: string): Record<string, unknown> {
+  const cfg: Record<string, unknown> = {
+    maxOutputTokens: GEMINI_VISION_MAX_OUTPUT_TOKENS,
+    responseMimeType: 'application/json',
+    responseSchema: EXAM_PAGE_SCHEMA,
+  }
+  if (/^gemini-[3-9]/i.test(modelName)) {
+    // Gemini 3/4 use discrete thinkingLevel (low minimizes latency); never mix thinkingBudget or low temperature
+    cfg.thinkingConfig = { thinkingLevel: 'low' }
+  } else if (/^gemini-2\.5.*flash/i.test(modelName)) {
+    cfg.thinkingConfig = { thinkingBudget: 0 }
+  }
+  return cfg
+}
 
 function renderPdfPageToPng(
   pdfium: PdfiumModule,
@@ -724,8 +803,14 @@ function renderPdfPageToRgba(
 
 const PDF2W_ABORT_MESSAGE = 'Đã hủy tác vụ phân tích PDF theo yêu cầu người dùng.'
 
-function isAbortError(err: unknown, signal?: AbortSignal): boolean {
+function isTimeoutError(err: unknown, timeoutSignal?: AbortSignal): boolean {
+  if (timeoutSignal?.aborted) return true
+  return err instanceof Error && err.name === 'TimeoutError'
+}
+
+function isAbortError(err: unknown, signal?: AbortSignal, timeoutSignal?: AbortSignal): boolean {
   if (signal?.aborted) return true
+  if (isTimeoutError(err, timeoutSignal)) return false
   return err instanceof Error && err.name === 'AbortError'
 }
 
@@ -745,132 +830,220 @@ function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
+function parseRetryAfterMs(
+  retryAfterHeader: string | null,
+  fallbackMs: number,
+  maxMs: number,
+): number {
+  if (!retryAfterHeader) return Math.min(maxMs, fallbackMs)
+  const sec = Number(retryAfterHeader.trim())
+  if (Number.isFinite(sec) && sec > 0) {
+    return Math.min(maxMs, Math.round(sec * 1000))
+  }
+  return Math.min(maxMs, fallbackMs)
+}
+
+function extractGeminiJsonText(data: {
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{ text?: string; thought?: boolean }>
+    }
+  }>
+}): string {
+  const parts = data.candidates?.[0]?.content?.parts ?? []
+  const picked =
+    parts.find((p) => !p.thought && typeof p.text === 'string' && p.text.trim().length > 0) ??
+    parts.find((p) => typeof p.text === 'string' && p.text.trim().length > 0)
+  let raw = (picked?.text || '').trim()
+  if (raw.startsWith('```')) {
+    raw = raw
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/, '')
+      .trim()
+  }
+  return raw
+}
+
 async function callGeminiVisionForPage(
   pngBytes: Uint8Array,
   apiKey: string,
   preferredModel: string,
+  pageNumber: number,
+  totalPages: number,
+  onProgress?: (ev: Pdf2wProgressEvent) => void,
   signal?: AbortSignal,
 ): Promise<{ page: Pdf2wPageExtraction; modelUsed: string }> {
   if (signal?.aborted) {
     throw new Error(PDF2W_ABORT_MESSAGE)
   }
   const b64Image = Buffer.from(pngBytes).toString('base64')
-  const isRetiredModel = (m?: string) =>
-    !m || m.includes('1.5') || m.includes('2.0') || m.includes('2.5')
-  const validPreferred = isRetiredModel(preferredModel) ? 'gemini-3.5-flash-lite' : preferredModel!
+  const modelName = normalizeGeminiVisionModel(preferredModel)
+  const timeoutMs = resolveGeminiTimeoutMs()
+  const baseUrl = resolveGeminiApiBaseUrl()
+  const maxAttempts = 3
+  const backoffCapMs = timeoutMs < 10_000 ? 300 : 3_000
 
-  const candidateModels = Array.from(
-    new Set(
-      [
-        validPreferred,
-        'gemini-3.5-flash-lite',
-        'gemini-3.5-flash',
-        'gemini-3.6-flash',
-        'gemini-3.1-flash-lite',
-      ].filter(Boolean),
-    ),
-  )
+  let lastError = `Không thể kết nối tới Google Gemini API cho trang ${pageNumber}.`
+  const startedAt = Date.now()
+  let currentStage: 'waiting' | 'retrying' = 'waiting'
 
-  let lastError = 'Không thể kết nối tới Google Gemini API.'
-
-  for (const modelName of candidateModels) {
-    if (signal?.aborted) {
-      throw new Error(PDF2W_ABORT_MESSAGE)
-    }
-    try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-        modelName,
-      )}:generateContent`
-      const reqTimeout = AbortSignal.timeout(GEMINI_VISION_TIMEOUT_MS)
-      const reqSignal = signal ? AbortSignal.any([signal, reqTimeout]) : reqTimeout
-
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        signal: reqSignal,
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: EXAM_SYSTEM_PROMPT }],
-          },
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  inlineData: {
-                    mimeType: 'image/png',
-                    data: b64Image,
-                  },
-                },
-                {
-                  text: 'Hãy trích xuất toàn bộ nội dung trang đề thi này theo đúng cấu trúc JSON yêu cầu.',
-                },
-              ],
-            },
-          ],
-          generationConfig: {
-            temperature: 0.1,
-            responseMimeType: 'application/json',
-            responseSchema: EXAM_PAGE_SCHEMA,
-          },
-        }),
-      })
-
-      if (!response.ok) {
-        const errText = await response.text()
-        lastError = `HTTP ${response.status} (${modelName}): ${errText.slice(0, 300)}`
-        // If 404 (retired model), 400 (unsupported), 503 (high demand), or 429 (quota), try next model
-        if (
-          response.status === 404 ||
-          response.status === 400 ||
-          response.status === 503 ||
-          response.status === 429
-        ) {
-          await abortableDelay(800, signal)
-          continue
-        }
-        throw new Error(lastError)
-      }
-
-      const data = (await response.json()) as {
-        candidates?: Array<{
-          content?: {
-            parts?: Array<{ text?: string }>
-          }
-        }>
-      }
-      const rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text || ''
-      if (!rawJson) {
-        lastError = `Mô hình ${modelName} trả về phản hồi rỗng.`
-        continue
-      }
-
-      const parsed = JSON.parse(rawJson) as Pdf2wPageExtraction
-      return {
-        page: {
-          header_lines: Array.isArray(parsed.header_lines) ? parsed.header_lines : [],
-          section_headers: Array.isArray(parsed.section_headers) ? parsed.section_headers : [],
-          questions: Array.isArray(parsed.questions) ? parsed.questions : [],
-        },
-        modelUsed: modelName,
-      }
-    } catch (err) {
-      if (isAbortError(err, signal)) {
-        throw new Error(PDF2W_ABORT_MESSAGE, { cause: err })
-      }
-      lastError = err instanceof Error ? err.message : String(err)
-    }
+  const emitElapsed = (messageOverride?: string) => {
+    const elapsedSec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000))
+    onProgress?.({
+      pageIndex: pageNumber,
+      totalPages,
+      elapsedSec,
+      model: modelName,
+      stage: currentStage,
+      message:
+        messageOverride ??
+        `Trang ${pageNumber}/${totalPages} — đang chờ Gemini (${modelName}), đã ${elapsedSec} giây`,
+    })
   }
 
-  throw new Error(lastError)
+  emitElapsed()
+  const heartbeat = setInterval(() => {
+    if (!signal?.aborted && currentStage === 'waiting') {
+      emitElapsed()
+    }
+  }, 1000)
+
+  try {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (signal?.aborted) {
+        throw new Error(PDF2W_ABORT_MESSAGE)
+      }
+      const reqTimeout = AbortSignal.timeout(timeoutMs)
+      const reqSignal = signal ? AbortSignal.any([signal, reqTimeout]) : reqTimeout
+      try {
+        currentStage = 'waiting'
+        const url = `${baseUrl}/v1beta/models/${encodeURIComponent(modelName)}:generateContent`
+        const response = await aiFetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
+          signal: reqSignal,
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [{ text: EXAM_SYSTEM_PROMPT }],
+            },
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType: 'image/png',
+                      data: b64Image,
+                    },
+                  },
+                  {
+                    text: 'Hãy trích xuất toàn bộ nội dung trang đề thi này theo đúng cấu trúc JSON yêu cầu.',
+                  },
+                ],
+              },
+            ],
+            generationConfig: buildGeminiVisionGenerationConfig(modelName),
+          }),
+        })
+
+        if (!response.ok) {
+          const errText = await response.text()
+          if (response.status === 401 || response.status === 403) {
+            throw new GeminiFatalError(
+              `Khóa API Google Gemini không hợp lệ hoặc bị từ chối truy cập (HTTP ${response.status}). Vui lòng kiểm tra lại trong Cài đặt AI.`,
+            )
+          }
+          if (response.status === 400 || response.status === 404) {
+            throw new Error(
+              `Mô hình "${modelName}" không khả dụng hoặc không hỗ trợ yêu cầu này (HTTP ${response.status}): ${errText.slice(0, 180)}`,
+            )
+          }
+          lastError = `Trang ${pageNumber} lỗi máy chủ Gemini (HTTP ${response.status} - ${modelName}).`
+          if (
+            (response.status === 429 || response.status === 503 || response.status >= 500) &&
+            attempt < maxAttempts
+          ) {
+            currentStage = 'retrying'
+            const waitMs = parseRetryAfterMs(
+              response.headers.get('retry-after'),
+              500 * attempt,
+              backoffCapMs,
+            )
+            emitElapsed(
+              `Trang ${pageNumber}/${totalPages} — Gemini quá tải/giới hạn (${response.status}), đang thử lại lần ${attempt + 1}/${maxAttempts}...`,
+            )
+            await abortableDelay(waitMs, signal)
+            continue
+          }
+          throw new Error(lastError)
+        }
+
+        const data = (await response.json()) as {
+          candidates?: Array<{
+            content?: {
+              parts?: Array<{ text?: string; thought?: boolean }>
+            }
+          }>
+        }
+        const rawJson = extractGeminiJsonText(data)
+        if (!rawJson) {
+          lastError = `Trang ${pageNumber}: mô hình ${modelName} trả về phản hồi rỗng.`
+          if (attempt < maxAttempts) {
+            currentStage = 'retrying'
+            emitElapsed(
+              `Trang ${pageNumber}/${totalPages} — phản hồi rỗng, đang thử lại lần ${attempt + 1}/${maxAttempts}...`,
+            )
+            await abortableDelay(Math.min(backoffCapMs, 400), signal)
+            continue
+          }
+          throw new Error(lastError)
+        }
+
+        const parsed = JSON.parse(rawJson) as Pdf2wPageExtraction
+        return {
+          page: {
+            header_lines: Array.isArray(parsed.header_lines) ? parsed.header_lines : [],
+            section_headers: Array.isArray(parsed.section_headers) ? parsed.section_headers : [],
+            questions: Array.isArray(parsed.questions) ? parsed.questions : [],
+          },
+          modelUsed: modelName,
+        }
+      } catch (err) {
+        if (err instanceof GeminiFatalError) throw err
+        if (isAbortError(err, signal, reqTimeout)) {
+          throw new Error(PDF2W_ABORT_MESSAGE, { cause: err })
+        }
+        if (isTimeoutError(err, reqTimeout)) {
+          lastError = `Hết thời gian chờ Google Gemini (${Math.round(timeoutMs / 1000)} giây) khi xử lý trang ${pageNumber}.`
+          throw new Error(lastError, { cause: err })
+        }
+        lastError = err instanceof Error ? err.message : String(err)
+        const isTransientNet =
+          err instanceof TypeError || /fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN/i.test(lastError)
+        if (isTransientNet && attempt < maxAttempts) {
+          currentStage = 'retrying'
+          emitElapsed(
+            `Trang ${pageNumber}/${totalPages} — lỗi kết nối, đang thử lại lần ${attempt + 1}/${maxAttempts}...`,
+          )
+          await abortableDelay(Math.min(backoffCapMs, 500 * attempt), signal)
+          continue
+        }
+        throw new Error(lastError, { cause: err })
+      }
+    }
+    throw new Error(lastError)
+  } finally {
+    clearInterval(heartbeat)
+  }
 }
 
-function getSharedGeminiConfig(): { apiKey: string; model: string } {
+export function getSharedGeminiConfig(): { apiKey: string; model: string } {
+  const { defaultModel } = getGeminiProviderCatalog()
   let apiKey = getGeminiApiKey()
-  let model = process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL || 'gemini-2.5-flash'
+  let model = process.env.GEMINI_MODEL || defaultModel
   try {
     const settingsPath = join(app.getPath('userData'), 'ai-settings.json')
     if (existsSync(settingsPath)) {
@@ -888,11 +1061,19 @@ function getSharedGeminiConfig(): { apiKey: string; model: string } {
     // ignore
   }
 
-  // Sanitize retired legacy models that return HTTP 404
-  if (!model || model.includes('1.5') || model.includes('2.0') || model.includes('2.5')) {
-    model = 'gemini-3.5-flash-lite'
+  return { apiKey, model: normalizeGeminiVisionModel(model) }
+}
+
+export function getPdf2wGeminiConfigInfo(): Pdf2wConfigInfo {
+  const { models, defaultModel } = getGeminiProviderCatalog()
+  const { apiKey, model } = getSharedGeminiConfig()
+  const selectedModel = models.includes(model) ? model : defaultModel
+  return {
+    models,
+    defaultModel,
+    selectedModel,
+    hasApiKey: apiKey.trim().length > 5,
   }
-  return { apiKey, model }
 }
 
 export async function convertPdfLocally(
@@ -957,6 +1138,7 @@ export async function analyzePdfForExam(
   pdfPath: string,
   onProgress: (ev: Pdf2wProgressEvent) => void,
   signal?: AbortSignal,
+  requestedModel?: string,
 ): Promise<Pdf2wAnalyzeResult> {
   if (signal?.aborted) {
     return { ok: false, cancelled: true, error: PDF2W_ABORT_MESSAGE }
@@ -965,7 +1147,8 @@ export async function analyzePdfForExam(
     return { ok: false, error: 'Không tìm thấy tệp PDF đã chọn.' }
   }
 
-  const { apiKey, model: preferredModel } = getSharedGeminiConfig()
+  const { apiKey, model: defaultModel } = getSharedGeminiConfig()
+  const activeModel = normalizeGeminiVisionModel(requestedModel || defaultModel)
 
   if (!apiKey) {
     onProgress({
@@ -980,9 +1163,18 @@ export async function analyzePdfForExam(
     const fileBuf = await fsPromises.readFile(pdfPath)
     const pdfBytes = new Uint8Array(fileBuf.buffer, fileBuf.byteOffset, fileBuf.byteLength)
 
-    const scale = 300 / 72 // 300 DPI
-    const pagesData: Pdf2wPageExtraction[] = []
-    let usedModelName = preferredModel
+    const scale = PDF2W_RENDER_DPI / 72
+    const pagesByIndex: Record<number, Pdf2wPageExtraction> = {}
+    const failedPages: Pdf2wFailedPage[] = []
+    let usedModelName = activeModel
+
+    onProgress({
+      pageIndex: 1,
+      totalPages: 1,
+      stage: 'rendering',
+      model: activeModel,
+      message: `Đang kết xuất trang PDF (${PDF2W_RENDER_DPI} DPI)...`,
+    })
 
     const renderedPages = await chainPdfium(async () => {
       const pdfium = await ensurePdfium()
@@ -1003,6 +1195,9 @@ export async function analyzePdfForExam(
         return items
       })
     })
+    if (signal?.aborted) {
+      return { ok: false as const, cancelled: true, error: PDF2W_ABORT_MESSAGE }
+    }
     if (!renderedPages || renderedPages.length === 0) {
       return { ok: false as const, error: 'Tệp PDF không có trang nào hoặc không thể đọc được.' }
     }
@@ -1015,33 +1210,59 @@ export async function analyzePdfForExam(
       }
       const renderedPage = renderedPages[idx]
       renderedPages[idx] = null
-      if (!renderedPage) continue
-
-      onProgress({
-        pageIndex: idx + 1,
-        totalPages,
-        message: `Đang phân tích AI trang ${idx + 1}/${totalPages} (300 DPI — Google Gemini)...`,
-      })
-
-      const { page: extractedPage, modelUsed } = await callGeminiVisionForPage(
-        renderedPage.pngBytes,
-        apiKey,
-        preferredModel,
-        signal,
-      )
-      usedModelName = modelUsed
-
-      if (signal?.aborted) {
-        return { ok: false as const, cancelled: true, error: PDF2W_ABORT_MESSAGE }
+      if (!renderedPage) {
+        failedPages.push({
+          pageIndex: idx,
+          pageNumber: idx + 1,
+          error: `Không thể kết xuất hình ảnh trang ${idx + 1}.`,
+        })
+        continue
       }
 
-      const needsDiagramCrop = extractedPage.questions.some(
-        (q) => q.has_image && Array.isArray(q.image_bbox) && q.image_bbox.length === 4,
-      )
-      if (needsDiagramCrop) {
-        diagramCropJobs.push({ idx, extractedPage })
+      try {
+        const { page: extractedPage, modelUsed } = await callGeminiVisionForPage(
+          renderedPage.pngBytes,
+          apiKey,
+          activeModel,
+          idx + 1,
+          totalPages,
+          onProgress,
+          signal,
+        )
+        usedModelName = modelUsed
+
+        if (signal?.aborted) {
+          return { ok: false as const, cancelled: true, error: PDF2W_ABORT_MESSAGE }
+        }
+
+        const needsDiagramCrop = extractedPage.questions.some(
+          (q) => q.has_image && Array.isArray(q.image_bbox) && q.image_bbox.length === 4,
+        )
+        if (needsDiagramCrop) {
+          diagramCropJobs.push({ idx, extractedPage })
+        }
+        pagesByIndex[idx] = extractedPage
+      } catch (err) {
+        if (err instanceof GeminiFatalError) {
+          return { ok: false as const, error: err.message }
+        }
+        if (isAbortError(err, signal)) {
+          return { ok: false as const, cancelled: true, error: PDF2W_ABORT_MESSAGE }
+        }
+        const errMsg = err instanceof Error ? err.message : String(err)
+        failedPages.push({
+          pageIndex: idx,
+          pageNumber: idx + 1,
+          error: errMsg,
+        })
+        onProgress({
+          pageIndex: idx + 1,
+          totalPages,
+          model: activeModel,
+          stage: 'error',
+          message: `Trang ${idx + 1}/${totalPages} gặp lỗi: ${errMsg}`,
+        })
       }
-      pagesData.push(extractedPage)
     }
 
     if (diagramCropJobs.length > 0 && !signal?.aborted) {
@@ -1072,14 +1293,29 @@ export async function analyzePdfForExam(
       })
     }
 
-    if (pagesData.length === 0) {
+    const orderedPages = Object.keys(pagesByIndex)
+      .map(Number)
+      .sort((a, b) => a - b)
+      .map((k) => pagesByIndex[k])
+
+    if (orderedPages.length === 0 && failedPages.length > 0) {
+      return {
+        ok: false as const,
+        totalPages,
+        pagesByIndex,
+        failedPages,
+        modelUsed: usedModelName,
+        error: failedPages[0].error,
+      }
+    }
+
+    if (orderedPages.length === 0) {
       return { ok: false as const, error: 'Tệp PDF không có trang nào hoặc không thể đọc được.' }
     }
 
-    // If document is not an exam with multiple-choice questions (0 questions recognized),
-    // seamlessly fallback to local OCR conversion to recover full text and layout.
-    const hasQuestions = pagesData.some((p) => p.questions && p.questions.length > 0)
-    if (!hasQuestions) {
+    // Only auto-fallback to local OCR when ALL pages succeeded with 0 questions
+    const hasQuestions = orderedPages.some((p) => p.questions && p.questions.length > 0)
+    if (!hasQuestions && failedPages.length === 0) {
       onProgress({
         pageIndex: 1,
         totalPages,
@@ -1088,9 +1324,20 @@ export async function analyzePdfForExam(
       return await convertPdfLocally(pdfPath, onProgress, signal)
     }
 
+    const warnings =
+      failedPages.length > 0
+        ? [
+            `${failedPages.length}/${totalPages} trang chưa nhận diện được, có thể thử lại từng trang.`,
+          ]
+        : undefined
+
     return {
       ok: true as const,
-      pages: pagesData,
+      pages: orderedPages,
+      pagesByIndex,
+      failedPages,
+      totalPages,
+      warnings,
       modelUsed: usedModelName,
     }
   } catch (err) {
@@ -1099,6 +1346,107 @@ export async function analyzePdfForExam(
     }
     return {
       ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    }
+  }
+}
+
+export async function retryPdf2wPage(
+  pdfPath: string,
+  pageIndex: number,
+  onProgress: (ev: Pdf2wProgressEvent) => void,
+  signal?: AbortSignal,
+  requestedModel?: string,
+): Promise<{
+  ok: boolean
+  pageIndex: number
+  pageData?: Pdf2wPageExtraction
+  modelUsed?: string
+  cancelled?: boolean
+  error?: string
+}> {
+  if (signal?.aborted) {
+    return { ok: false, pageIndex, cancelled: true, error: PDF2W_ABORT_MESSAGE }
+  }
+  if (!pdfPath || !existsSync(pdfPath) || !Number.isInteger(pageIndex) || pageIndex < 0) {
+    return { ok: false, pageIndex, error: 'Tham số thử lại trang PDF không hợp lệ.' }
+  }
+
+  const { apiKey, model: defaultModel } = getSharedGeminiConfig()
+  if (!apiKey) {
+    return { ok: false, pageIndex, error: 'Chưa cấu hình khóa API Google Gemini.' }
+  }
+  const activeModel = normalizeGeminiVisionModel(requestedModel || defaultModel)
+
+  try {
+    const fileBuf = await fsPromises.readFile(pdfPath)
+    const pdfBytes = new Uint8Array(fileBuf.buffer, fileBuf.byteOffset, fileBuf.byteLength)
+    const scale = PDF2W_RENDER_DPI / 72
+
+    const rendered = await chainPdfium(async () => {
+      const pdfium = await ensurePdfium()
+      return withPdfDocument(pdfium, pdfBytes, (doc) => {
+        const count = pdfium._FPDF_GetPageCount(doc)
+        if (pageIndex >= count) return null
+        const img = renderPdfPageToPng(pdfium, doc, pageIndex, scale)
+        return img ? { ...img, totalPages: count } : null
+      })
+    })
+    if (!rendered) {
+      return { ok: false, pageIndex, error: `Không thể kết xuất trang ${pageIndex + 1}.` }
+    }
+
+    const { page: extractedPage, modelUsed } = await callGeminiVisionForPage(
+      rendered.pngBytes,
+      apiKey,
+      activeModel,
+      pageIndex + 1,
+      rendered.totalPages,
+      onProgress,
+      signal,
+    )
+
+    const needsCrop = extractedPage.questions.some(
+      (q) => q.has_image && Array.isArray(q.image_bbox) && q.image_bbox.length === 4,
+    )
+    if (needsCrop && !signal?.aborted) {
+      await chainPdfium(async () => {
+        const pdfium = await ensurePdfium()
+        return withPdfDocument(pdfium, pdfBytes, (doc) => {
+          const rgba = renderPdfPageToRgba(pdfium, doc, pageIndex, scale)
+          if (!rgba) return
+          for (const q of extractedPage.questions) {
+            if (q.has_image && Array.isArray(q.image_bbox) && q.image_bbox.length === 4) {
+              const cropped = cropDiagramFromPageRgba(
+                rgba.rgba,
+                rgba.width,
+                rgba.height,
+                q.image_bbox,
+              )
+              if (cropped) {
+                q.cropped_image_base64 = Buffer.from(cropped.pngBytes).toString('base64')
+                q.cropped_image_width = cropped.width
+                q.cropped_image_height = cropped.height
+              }
+            }
+          }
+        })
+      })
+    }
+
+    return {
+      ok: true,
+      pageIndex,
+      pageData: extractedPage,
+      modelUsed,
+    }
+  } catch (err) {
+    if (isAbortError(err, signal)) {
+      return { ok: false, pageIndex, cancelled: true, error: PDF2W_ABORT_MESSAGE }
+    }
+    return {
+      ok: false,
+      pageIndex,
       error: err instanceof Error ? err.message : String(err),
     }
   }
@@ -1347,17 +1695,33 @@ export function registerPdf2wIpc(deps: {
     return clipboard.readText() || ''
   })
 
+  ipcMain.handle(HOME_CHANNELS.pdf2wGetConfig, (event): Pdf2wConfigInfo => {
+    assertTrustedIpcSender(event, {
+      isDev: !app.isPackaged,
+      allowedFileRoots: [join(__dirname, '../renderer')],
+    })
+    return getPdf2wGeminiConfigInfo()
+  })
+
   ipcMain.handle(
     HOME_CHANNELS.pdf2wAnalyzePdf,
     async (event, rawInput: unknown): Promise<Pdf2wAnalyzeResult> => {
+      assertTrustedIpcSender(event, {
+        isDev: !app.isPackaged,
+        allowedFileRoots: [join(__dirname, '../renderer')],
+      })
       let pdfPath = ''
       let mode: 'local' | 'cloud' = 'local'
+      let model: string | undefined
       if (typeof rawInput === 'string') {
         pdfPath = rawInput
       } else if (rawInput && typeof rawInput === 'object' && 'pdfPath' in rawInput) {
-        const obj = rawInput as { pdfPath: string; mode?: 'local' | 'cloud' }
+        const obj = rawInput as { pdfPath: string; mode?: 'local' | 'cloud'; model?: string }
         pdfPath = obj.pdfPath
         mode = obj.mode || 'local'
+        if (typeof obj.model === 'string' && obj.model.trim()) {
+          model = obj.model.trim()
+        }
       }
 
       if (
@@ -1387,7 +1751,7 @@ export function registerPdf2wIpc(deps: {
           }
         }
         if (mode === 'cloud') {
-          return await analyzePdfForExam(canonicalPdf, progressCb, controller.signal)
+          return await analyzePdfForExam(canonicalPdf, progressCb, controller.signal, model)
         }
         return await convertPdfLocally(canonicalPdf, progressCb, controller.signal)
       } finally {
@@ -1400,6 +1764,55 @@ export function registerPdf2wIpc(deps: {
       }
     },
   )
+
+  ipcMain.handle(HOME_CHANNELS.pdf2wRetryPage, async (event, rawInput: unknown) => {
+    assertTrustedIpcSender(event, {
+      isDev: !app.isPackaged,
+      allowedFileRoots: [join(__dirname, '../renderer')],
+    })
+    const input = (rawInput ?? {}) as { pdfPath?: unknown; pageIndex?: unknown; model?: unknown }
+    const pdfPath = typeof input.pdfPath === 'string' ? input.pdfPath : ''
+    const pageIndex = typeof input.pageIndex === 'number' ? input.pageIndex : -1
+    const model =
+      typeof input.model === 'string' && input.model.trim() ? input.model.trim() : undefined
+
+    if (
+      !pdfPath ||
+      pdfPath.includes('\0') ||
+      !pdfPath.toLowerCase().endsWith('.pdf') ||
+      !isAuthorizedPdfPath(event.sender.id, pdfPath) ||
+      !Number.isInteger(pageIndex) ||
+      pageIndex < 0
+    ) {
+      return { ok: false, pageIndex, error: 'Yêu cầu thử lại trang không hợp lệ.' }
+    }
+    const canonicalPdf = canonicalPath(pdfPath)
+    if (!existsSync(canonicalPdf)) {
+      return { ok: false, pageIndex, error: 'Không tìm thấy tệp PDF đã chọn.' }
+    }
+    const sender = event.sender
+    const senderId = sender.id
+    activePdf2wControllers.get(senderId)?.abort()
+    const controller = new AbortController()
+    activePdf2wControllers.set(senderId, controller)
+    const onDestroyed = () => controller.abort()
+    sender.once('destroyed', onDestroyed)
+    try {
+      const progressCb = (progress: Pdf2wProgressEvent) => {
+        if (!sender.isDestroyed()) {
+          sender.send(HOME_CHANNELS.pdf2wProgress, progress)
+        }
+      }
+      return await retryPdf2wPage(canonicalPdf, pageIndex, progressCb, controller.signal, model)
+    } finally {
+      if (!sender.isDestroyed()) {
+        sender.removeListener('destroyed', onDestroyed)
+      }
+      if (activePdf2wControllers.get(senderId) === controller) {
+        activePdf2wControllers.delete(senderId)
+      }
+    }
+  })
 
   ipcMain.handle(HOME_CHANNELS.pdf2wCancelAnalyze, (event): { ok: boolean } => {
     cancelPdf2wAnalysis(event.sender.id)

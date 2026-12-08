@@ -29,6 +29,8 @@ import type {
   FileSearchSettings,
   Pdf2wAnalyzeResult,
   Pdf2wChatSession,
+  Pdf2wConfigInfo,
+  Pdf2wPageExtraction,
   Pdf2wProgressEvent,
   Pdf2wRecentPdf,
 } from '../shared/home-api'
@@ -771,9 +773,33 @@ const homeApi: HomeApi = {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.pdf2wReadClipboard)
     return typeof result === 'string' ? result : ''
   },
+  async pdf2wGetConfig() {
+    const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.pdf2wGetConfig)
+    return (result ?? {
+      models: [],
+      defaultModel: 'gemini-4-hydrogen',
+      selectedModel: 'gemini-4-hydrogen',
+      hasApiKey: false,
+    }) as Pdf2wConfigInfo
+  },
   async pdf2wAnalyzePdf(pdfPath) {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.pdf2wAnalyzePdf, pdfPath)
     return (result ?? { ok: false, error: 'Analysis failed' }) as Pdf2wAnalyzeResult
+  },
+  async pdf2wRetryPage(input) {
+    const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.pdf2wRetryPage, input)
+    return (result ?? {
+      ok: false,
+      pageIndex: input.pageIndex,
+      error: 'Retry failed',
+    }) as {
+      ok: boolean
+      pageIndex: number
+      pageData?: Pdf2wPageExtraction
+      modelUsed?: string
+      cancelled?: boolean
+      error?: string
+    }
   },
   async pdf2wCancelAnalyze() {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.pdf2wCancelAnalyze)

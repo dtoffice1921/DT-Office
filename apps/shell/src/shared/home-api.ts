@@ -554,9 +554,18 @@ export interface HomeApi {
   pdf2wAuthorizeDroppedPdf(file: File): Promise<string | null>
   pdf2wReadFile(path: string): Promise<{ ok: boolean; content?: string; error?: string }>
   pdf2wReadClipboard(): Promise<string>
+  pdf2wGetConfig(): Promise<Pdf2wConfigInfo>
   pdf2wAnalyzePdf(
-    input: string | { pdfPath: string; mode?: 'local' | 'cloud' },
+    input: string | { pdfPath: string; mode?: 'local' | 'cloud'; model?: string },
   ): Promise<Pdf2wAnalyzeResult>
+  pdf2wRetryPage(input: { pdfPath: string; pageIndex: number; model?: string }): Promise<{
+    ok: boolean
+    pageIndex: number
+    pageData?: Pdf2wPageExtraction
+    modelUsed?: string
+    cancelled?: boolean
+    error?: string
+  }>
   pdf2wCancelAnalyze(): Promise<{ ok: boolean }>
   pdf2wSaveDocx(input: {
     bytes: Uint8Array
@@ -617,15 +626,34 @@ export interface Pdf2wPageExtraction {
   questions: Pdf2wQuestionItem[]
 }
 
+export interface Pdf2wConfigInfo {
+  models: string[]
+  defaultModel: string
+  selectedModel: string
+  hasApiKey: boolean
+}
+
+export interface Pdf2wFailedPage {
+  pageIndex: number
+  pageNumber: number
+  error: string
+}
+
 export interface Pdf2wProgressEvent {
   pageIndex: number
   totalPages: number
   message: string
+  elapsedSec?: number
+  model?: string
+  stage?: 'rendering' | 'waiting' | 'retrying' | 'cropping' | 'done' | 'error'
 }
 
 export interface Pdf2wAnalyzeResult {
   ok: boolean
   pages?: Pdf2wPageExtraction[]
+  pagesByIndex?: Record<number, Pdf2wPageExtraction>
+  failedPages?: Pdf2wFailedPage[]
+  totalPages?: number
   modelUsed?: string
   cancelled?: boolean
   error?: string
@@ -861,6 +889,8 @@ export const HOME_CHANNELS = {
   pdf2wReadFile: 'pdf2w:read-file',
   pdf2wReadClipboard: 'pdf2w:read-clipboard',
   pdf2wAnalyzePdf: 'pdf2w:analyze-pdf',
+  pdf2wRetryPage: 'pdf2w:retry-page',
+  pdf2wGetConfig: 'pdf2w:get-config',
   pdf2wCancelAnalyze: 'pdf2w:cancel-analyze',
   pdf2wSaveDocx: 'pdf2w:save-docx',
   pdf2wProgress: 'pdf2w:progress',

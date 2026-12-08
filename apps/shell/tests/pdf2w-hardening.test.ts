@@ -34,5 +34,8 @@ describe('pdf2w hardening & formula preservation', () => {
     expect(serviceSrc).toContain("'x-goog-api-key': apiKey")
     expect(serviceSrc).not.toContain(':generateContent?key=')
     expect(serviceSrc).toContain('GEMINI_VISION_TIMEOUT_MS')
+    expect(serviceSrc).toContain("thinkingLevel: 'low'")
+    expect(serviceSrc).toContain('32_768')
+    expect(serviceSrc).toContain('gemini-4-hydrogen')
   })
 })

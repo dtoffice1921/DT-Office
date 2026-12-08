@@ -125,12 +125,13 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
   {
     id: 'gemini',
     label: 'Gemini',
-    // Lineup per ai.google.dev/gemini-api/docs/models (2026-10-27). 4 Argon is
-    // the stable flagship (1M context, image/video/audio/PDF input); 3.8 Flash
-    // stays default as the model Google recommends for new projects; 3.1 Pro
-    // is still preview-only.
+    // Lineup per ai.google.dev/gemini-api/docs/models: gemini-4-argon is
+    // discontinued (HTTP 404); gemini-4-hydrogen is default for fast low-latency
+    // responses while neon/carbon handle heavier reasoning tiers.
     models: [
-      'gemini-4-argon',
+      'gemini-4-hydrogen',
+      'gemini-4-neon',
+      'gemini-4-carbon',
       'gemini-3.8-flash',
       'gemini-3.7-flash',
       'gemini-3.1-pro-preview',
@@ -138,7 +139,7 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
       'gemini-3.5-flash-lite',
       'gemini-3.1-flash-lite',
     ],
-    defaultModel: 'gemini-3.8-flash',
+    defaultModel: 'gemini-4-hydrogen',
     keyPlaceholder: 'AIza...',
   },
   {
@@ -654,6 +655,10 @@ const RETIRED_MODELS: Partial<Record<AiProviderId, Record<string, string>>> = {
     'deepseek-v4-flash': 'deepseek-flash',
     'deepseek-v4-flash-vision-exp': 'deepseek-flash',
     [DEEPSEEK_V41_FLASH]: 'deepseek-flash',
+  },
+  gemini: {
+    // Discontinued by Google (HTTP 404 / redirected to slower Carbon); route saved picks to Hydrogen.
+    'gemini-4-argon': 'gemini-4-hydrogen',
   },
   // proxy stopped serving bare gpt-5.6 (400) and removed the gemini route
   // entirely (405), verified 2026-08-31; gemini selections fall back to the

@@ -186,13 +186,17 @@ describe('provider model catalog', () => {
     expect(kimi.needsBaseUrl).toBeUndefined()
   })
 
-  it('seeds Claude with Sonnet 5.5 as default and Gemini with 4 Argon ahead of 3.8 Flash', () => {
+  it('seeds Claude with Sonnet 5.5 as default and Gemini with 4 Hydrogen ahead of 4 Neon/Carbon', () => {
     const anthropic = AI_PROVIDERS.find((provider) => provider.id === 'anthropic')!
     expect(anthropic.models.slice(0, 2)).toEqual(['claude-opus-5-5', 'claude-sonnet-5-5'])
     expect(anthropic.defaultModel).toBe('claude-sonnet-5-5')
     const gemini = AI_PROVIDERS.find((provider) => provider.id === 'gemini')!
-    expect(gemini.models.slice(0, 2)).toEqual(['gemini-4-argon', 'gemini-3.8-flash'])
-    expect(gemini.defaultModel).toBe('gemini-3.8-flash')
+    expect(gemini.models.slice(0, 3)).toEqual([
+      'gemini-4-hydrogen',
+      'gemini-4-neon',
+      'gemini-4-carbon',
+    ])
+    expect(gemini.defaultModel).toBe('gemini-4-hydrogen')
   })
 })
 

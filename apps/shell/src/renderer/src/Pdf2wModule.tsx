@@ -6,6 +6,7 @@ import { resolveEditorDefaultPrefs } from '@dtoffice/ui'
 import type {
   Pdf2wChatSession,
   Pdf2wDataTable,
+  Pdf2wFailedPage,
   Pdf2wPageExtraction,
   Pdf2wProgressEvent,
   Pdf2wQuestionItem,
@@ -2178,8 +2179,10 @@ export function Pdf2wModule({ onOpenDocxPath, onRevealPath, onOpenAiSettings }: 
   const [activeTab, setActiveTab] = useState<'chat' | 'pdf'>('pdf')
 
   // Shared Google Gemini AI config from DTOffice Settings
-  const [geminiConfigured, setGeminiConfigured] = useState<boolean>(true)
-  const [geminiModel, setGeminiModel] = useState<string>('gemini-3.5-flash-lite')
+  const [geminiConfigured, setGeminiConfigured] = useState<boolean>(false)
+  const [availableModels, setAvailableModels] = useState<string[]>([])
+  const [geminiModel, setGeminiModel] = useState<string>('')
+  const modelManuallyPickedRef = useRef<boolean>(false)
   const [pdfEngineMode, setPdfEngineMode] = useState<'local' | 'cloud'>('local')
 
   // Formatting settings initialized from DTOffice Editor Defaults (LocalStorage)
@@ -2214,6 +2217,9 @@ export function Pdf2wModule({ onOpenDocxPath, onRevealPath, onOpenAiSettings }: 
   const [selectedPdfPath, setSelectedPdfPath] = useState<string | null>(null)
   const [isDraggingPdf, setIsDraggingPdf] = useState<boolean>(false)
   const pdfDropBusyRef = useRef<boolean>(false)
+  const [pagesByIndex, setPagesByIndex] = useState<Record<number, Pdf2wPageExtraction>>({})
+  const [failedPages, setFailedPages] = useState<Pdf2wFailedPage[]>([])
+  const [retryingPageIndex, setRetryingPageIndex] = useState<number | null>(null)
 
   // Processing / Progress state
   const [isConverting, setIsConverting] = useState<boolean>(false)
@@ -2226,19 +2232,13 @@ export function Pdf2wModule({ onOpenDocxPath, onRevealPath, onOpenAiSettings }: 
 
   const refreshSharedAiSettings = useCallback(async () => {
     try {
-      const settings = await window.aiOffice.getAiSettings()
-      const geminiCfg = settings?.providers?.gemini
-      const hasKey = Boolean(geminiCfg?.apiKey && geminiCfg.apiKey.trim().length > 5)
-      setGeminiConfigured(hasKey)
-      if (
-        geminiCfg?.model &&
-        !geminiCfg.model.includes('1.5') &&
-        !geminiCfg.model.includes('2.0') &&
-        !geminiCfg.model.includes('2.5')
-      ) {
-        setGeminiModel(geminiCfg.model)
+      const cfg = await window.aiOffice.pdf2wGetConfig()
+      setGeminiConfigured(cfg.hasApiKey)
+      setAvailableModels(cfg.models)
+      if (!modelManuallyPickedRef.current) {
+        setGeminiModel(cfg.selectedModel || cfg.defaultModel)
       } else {
-        setGeminiModel('gemini-3.5-flash-lite')
+        setGeminiModel((cur) => (cur ? cur : cfg.selectedModel || cfg.defaultModel))
       }
     } catch {
       // ignore
@@ -2377,6 +2377,9 @@ export function Pdf2wModule({ onOpenDocxPath, onRevealPath, onOpenAiSettings }: 
 
   const selectPdfFile = (filePath: string) => {
     setSelectedPdfPath(filePath)
+    setPagesByIndex({})
+    setFailedPages([])
+    setLastCreatedPath(null)
     const fileName = filePath.split(/[\\/]/).pop() || 'De_Thi.pdf'
     const base = fileName.replace(/\.pdf$/i, '')
     setOutputFileName(`${base}_Word`)
@@ -2388,6 +2391,129 @@ export function Pdf2wModule({ onOpenDocxPath, onRevealPath, onOpenAiSettings }: 
     }
     setStatusMessage(`Đã chọn tệp PDF: ${fileName} — Bấm nút Chuyển Đổi để bắt đầu!`)
     setStatusTone('info')
+  }
+
+  const orderedPagesFromMap = useCallback(
+    (map: Record<number, Pdf2wPageExtraction>): Pdf2wPageExtraction[] =>
+      Object.keys(map)
+        .map(Number)
+        .sort((a, b) => a - b)
+        .map((k) => map[k]),
+    [],
+  )
+
+  const saveExamPagesDocx = useCallback(
+    async (
+      orderedPages: Pdf2wPageExtraction[],
+      modelLabel: string,
+      signal?: AbortSignal,
+      warnings?: string[],
+    ) => {
+      const config = buildFormatConfig()
+      setProgressPercent(90)
+      setStatusMessage('Đang dựng cấu trúc đề thi chuẩn, công thức OMML và bảng biểu Word...')
+      const docxBytes = await buildExamDocxBytes(orderedPages, config, signal)
+      if (signal?.aborted) {
+        throw new DOMException('Chuyển đổi bị hủy', 'AbortError')
+      }
+      const defaultBase =
+        outputFileName ||
+        (selectedPdfPath
+          ? selectedPdfPath
+              .split(/[\\/]/)
+              .pop()
+              ?.replace(/\.pdf$/i, '')
+          : '') ||
+        'Tai_lieu_PDF_Chuyen_Doi'
+
+      const saved = await window.aiOffice.pdf2wSaveDocx({
+        bytes: docxBytes,
+        defaultBaseName: defaultBase,
+        preferredDir: saveDir || undefined,
+      })
+
+      if (saved.ok && saved.path) {
+        setLastCreatedPath(saved.path)
+        setProgressPercent(100)
+        const warnCount = warnings?.length || 0
+        const extraInfo = warnCount > 0 ? ` (${warnCount} lưu ý bố cục/OCR)` : ''
+        setStatusMessage(
+          `Chuyển đổi PDF thành công (${modelLabel || 'Cục bộ'}): ${saved.path.split(/[\\/]/).pop()}${extraInfo}`,
+        )
+        setStatusTone('success')
+      } else {
+        setProgressPercent(0)
+        setStatusMessage(saved.error || 'Không thể lưu tệp Word.')
+        setStatusTone('error')
+      }
+    },
+    [buildFormatConfig, outputFileName, saveDir, selectedPdfPath],
+  )
+
+  const handleRetryFailedPage = async (fp: Pdf2wFailedPage) => {
+    if (isConverting || !selectedPdfPath) return
+    const abortController = new AbortController()
+    abortControllerRef.current = abortController
+    setRetryingPageIndex(fp.pageIndex)
+    setIsConverting(true)
+    setProgressPercent(25)
+    setStatusMessage(`Đang thử lại trang ${fp.pageNumber} với ${geminiModel || 'Gemini'}...`)
+    setStatusTone('info')
+    try {
+      const res = await window.aiOffice.pdf2wRetryPage({
+        pdfPath: selectedPdfPath,
+        pageIndex: fp.pageIndex,
+        model: geminiModel || undefined,
+      })
+      if (abortController.signal.aborted || res.cancelled) {
+        setStatusMessage('Tác vụ chuyển đổi đã được hủy.')
+        setStatusTone('info')
+        return
+      }
+      if (!res.ok || !res.pageData) {
+        const errText = res.error || `Thử lại trang ${fp.pageNumber} thất bại.`
+        setFailedPages((prev) =>
+          prev.map((item) =>
+            item.pageIndex === fp.pageIndex ? { ...item, error: errText } : item,
+          ),
+        )
+        setStatusMessage(errText)
+        setStatusTone('error')
+        return
+      }
+      const nextMap: Record<number, Pdf2wPageExtraction> = {
+        ...pagesByIndex,
+        [fp.pageIndex]: res.pageData,
+      }
+      const nextFailed = failedPages.filter((item) => item.pageIndex !== fp.pageIndex)
+      setPagesByIndex(nextMap)
+      setFailedPages(nextFailed)
+      if (nextFailed.length === 0) {
+        await saveExamPagesDocx(
+          orderedPagesFromMap(nextMap),
+          res.modelUsed || geminiModel || 'Gemini',
+          abortController.signal,
+        )
+      } else {
+        setStatusMessage(
+          `Đã khôi phục trang ${fp.pageNumber}. Còn ${nextFailed.length} trang chưa hoàn tất.`,
+        )
+        setStatusTone('error')
+      }
+    } catch (err) {
+      setProgressPercent(0)
+      if (abortController.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        setStatusMessage('Tác vụ chuyển đổi đã được hủy.')
+        setStatusTone('info')
+      } else {
+        setStatusMessage(err instanceof Error ? err.message : String(err))
+        setStatusTone('error')
+      }
+    } finally {
+      abortControllerRef.current = null
+      setRetryingPageIndex(null)
+      setIsConverting(false)
+    }
   }
 
   const handlePickPdfFile = async () => {
@@ -2478,11 +2604,14 @@ export function Pdf2wModule({ onOpenDocxPath, onRevealPath, onOpenAiSettings }: 
     }
 
     setIsConverting(true)
+    setFailedPages([])
+    setPagesByIndex({})
+    setLastCreatedPath(null)
     setProgressPercent(10)
     setStatusMessage(
       pdfEngineMode === 'local'
         ? 'Đang phân tích bố cục PDF và nhận diện OCR tiếng Việt cục bộ...'
-        : 'Đang kết xuất trang PDF (300 DPI) và gửi tới Google Gemini AI...',
+        : `Đang kết xuất trang PDF và gửi tới Google Gemini AI (${geminiModel || 'mặc định'})...`,
     )
     setStatusTone('info')
 
@@ -2490,9 +2619,25 @@ export function Pdf2wModule({ onOpenDocxPath, onRevealPath, onOpenAiSettings }: 
       const analysis = await window.aiOffice.pdf2wAnalyzePdf({
         pdfPath: selectedPdfPath,
         mode: pdfEngineMode,
+        model: pdfEngineMode === 'cloud' && geminiModel ? geminiModel : undefined,
       })
-      if (abortController.signal.aborted) {
+      if (abortController.signal.aborted || analysis.cancelled) {
         throw new DOMException('Chuyển đổi bị hủy', 'AbortError')
+      }
+      const returnedFailed = analysis.failedPages ?? []
+      const returnedMap = analysis.pagesByIndex ?? {}
+      if (returnedFailed.length > 0) {
+        setPagesByIndex(returnedMap)
+        setFailedPages(returnedFailed)
+        setProgressPercent(0)
+        const okCount = Object.keys(returnedMap).length
+        setStatusMessage(
+          okCount > 0
+            ? `Đã giữ ${okCount} trang thành công; ${returnedFailed.length} trang gặp lỗi — bấm "Thử lại" bên dưới để hoàn tất.`
+            : analysis.error || returnedFailed[0].error || 'Chuyển đổi PDF thất bại.',
+        )
+        setStatusTone('error')
+        return
       }
       if (!analysis.ok) {
         setProgressPercent(0)
@@ -2501,50 +2646,45 @@ export function Pdf2wModule({ onOpenDocxPath, onRevealPath, onOpenAiSettings }: 
         return
       }
 
-      let docxBytes: Uint8Array
       if (analysis.docxBytes) {
-        docxBytes = analysis.docxBytes
+        const defaultBase =
+          outputFileName ||
+          (selectedPdfPath
+            ? selectedPdfPath
+                .split(/[\\/]/)
+                .pop()
+                ?.replace(/\.pdf$/i, '')
+            : '') ||
+          'Tai_lieu_PDF_Chuyen_Doi'
+
+        const saved = await window.aiOffice.pdf2wSaveDocx({
+          bytes: analysis.docxBytes,
+          defaultBaseName: defaultBase,
+          preferredDir: saveDir || undefined,
+        })
+        if (saved.ok && saved.path) {
+          setLastCreatedPath(saved.path)
+          setProgressPercent(100)
+          const warnCount = analysis.warnings?.length || 0
+          const extraInfo = warnCount > 0 ? ` (${warnCount} lưu ý bố cục/OCR)` : ''
+          setStatusMessage(
+            `Chuyển đổi PDF thành công (${analysis.modelUsed || 'Cục bộ'}): ${saved.path.split(/[\\/]/).pop()}${extraInfo}`,
+          )
+          setStatusTone('success')
+        } else {
+          setProgressPercent(0)
+          setStatusMessage(saved.error || 'Không thể lưu tệp Word.')
+          setStatusTone('error')
+        }
       } else if (analysis.pages) {
-        setProgressPercent(90)
-        setStatusMessage('Đang dựng cấu trúc đề thi chuẩn, công thức OMML và bảng biểu Word...')
-        docxBytes = await buildExamDocxBytes(analysis.pages, config, abortController.signal)
+        await saveExamPagesDocx(
+          analysis.pages,
+          analysis.modelUsed || geminiModel || 'Gemini',
+          abortController.signal,
+          analysis.warnings,
+        )
       } else {
         throw new Error('Không nhận được dữ liệu kết quả chuyển đổi.')
-      }
-
-      if (abortController.signal.aborted) {
-        throw new DOMException('Chuyển đổi bị hủy', 'AbortError')
-      }
-
-      const defaultBase =
-        outputFileName ||
-        (selectedPdfPath
-          ? selectedPdfPath
-              .split(/[\\/]/)
-              .pop()
-              ?.replace(/\.pdf$/i, '')
-          : '') ||
-        'Tai_lieu_PDF_Chuyen_Doi'
-
-      const saved = await window.aiOffice.pdf2wSaveDocx({
-        bytes: docxBytes,
-        defaultBaseName: defaultBase,
-        preferredDir: saveDir || undefined,
-      })
-
-      if (saved.ok && saved.path) {
-        setLastCreatedPath(saved.path)
-        setProgressPercent(100)
-        const warnCount = analysis.warnings?.length || 0
-        const extraInfo = warnCount > 0 ? ` (${warnCount} lưu ý bố cục/OCR)` : ''
-        setStatusMessage(
-          `Chuyển đổi PDF thành công (${analysis.modelUsed || 'Cục bộ'}): ${saved.path.split(/[\\/]/).pop()}${extraInfo}`,
-        )
-        setStatusTone('success')
-      } else {
-        setProgressPercent(0)
-        setStatusMessage(saved.error || 'Không thể lưu tệp Word.')
-        setStatusTone('error')
       }
     } catch (err) {
       setProgressPercent(0)
@@ -2578,8 +2718,27 @@ export function Pdf2wModule({ onOpenDocxPath, onRevealPath, onOpenAiSettings }: 
         <div className="pdf2w-ai-status-bar">
           <div className={`pdf2w-ai-pill ${geminiConfigured ? 'is-ready' : 'is-missing'}`}>
             <span className="pdf2w-ai-dot" />
-            <span>Google Gemini AI ({geminiModel})</span>
+            <span>Google Gemini AI</span>
           </div>
+          <select
+            className="pdf2w-select"
+            data-testid="pdf2w-model-select"
+            aria-label="Chọn mô hình Google Gemini"
+            disabled={isConverting}
+            value={geminiModel}
+            onChange={(e) => {
+              modelManuallyPickedRef.current = true
+              setGeminiModel(e.target.value)
+            }}
+          >
+            {(availableModels.length > 0 ? availableModels : geminiModel ? [geminiModel] : []).map(
+              (m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ),
+            )}
+          </select>
           <button
             type="button"
             className="pdf2w-btn"
@@ -3072,6 +3231,64 @@ export function Pdf2wModule({ onOpenDocxPath, onRevealPath, onOpenAiSettings }: 
         {isConverting && (
           <div className="pdf2w-progress-track">
             <div className="pdf2w-progress-fill" style={{ width: `${progressPercent}%` }} />
+          </div>
+        )}
+        {failedPages.length > 0 && (
+          <div
+            data-testid="pdf2w-failed-pages"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '6px',
+              padding: '8px 10px',
+              marginBottom: '8px',
+              background: '#fef2f2',
+              border: '1px solid #fecaca',
+              borderRadius: '8px',
+              fontSize: '12px',
+            }}
+          >
+            {failedPages.map((fp) => (
+              <div
+                key={fp.pageIndex}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                }}
+              >
+                <span style={{ color: '#991b1b' }}>
+                  Trang {fp.pageNumber}: {fp.error}
+                </span>
+                <button
+                  type="button"
+                  className="pdf2w-btn pdf2w-btn-retry-page"
+                  data-testid={`pdf2w-retry-page-${fp.pageNumber}`}
+                  disabled={isConverting}
+                  onClick={() => void handleRetryFailedPage(fp)}
+                >
+                  {retryingPageIndex === fp.pageIndex
+                    ? `Đang thử lại trang ${fp.pageNumber}...`
+                    : `🔄 Thử lại trang ${fp.pageNumber}`}
+                </button>
+              </div>
+            ))}
+            {Object.keys(pagesByIndex).length > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '2px' }}>
+                <button
+                  type="button"
+                  className="pdf2w-btn"
+                  disabled={isConverting}
+                  onClick={() => {
+                    const ordered = orderedPagesFromMap(pagesByIndex)
+                    void saveExamPagesDocx(ordered, geminiModel || 'Gemini')
+                  }}
+                >
+                  💾 Xuất {Object.keys(pagesByIndex).length} trang đã xong (.docx)
+                </button>
+              </div>
+            )}
           </div>
         )}
         <div className="pdf2w-status-line">

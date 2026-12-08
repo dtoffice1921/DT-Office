@@ -13,7 +13,7 @@ import type { ChainedCommands, Editor } from '@tiptap/core'
 import { NodeSelection, type Command } from '@tiptap/pm/state'
 import { closeHistory } from '@tiptap/pm/history'
 import type { Mark, ResolvedPos } from '@tiptap/pm/model'
-import { deleteTable, selectedRect, setCellAttr } from '@tiptap/pm/tables'
+import { selectedRect, setCellAttr } from '@tiptap/pm/tables'
 import type {
   Block,
   CustomNumberingLevel,
@@ -80,6 +80,7 @@ import { distributeSelectedColumns, setSelectedColumnWidth } from '../editor/tab
 import {
   deleteTableColumn,
   deleteTableRows,
+  deleteWholeTable,
   distributeRowsEvenly,
   enterSelectedTable,
   inTableOrSelected,
@@ -3222,7 +3223,7 @@ function RibbonInner({
                         [
                           ['ribbonDeleteColumn', IconColDelete, deleteTableColumn],
                           ['ribbonDeleteRow', IconRowDelete, deleteTableRows],
-                          ['ribbonDeleteTable', IconTableDelete, deleteTable],
+                          ['ribbonDeleteTable', IconTableDelete, deleteWholeTable],
                         ] as Array<[StringKey, (props: { size?: number }) => ReactNode, Command]>
                       ).map(([label, Icon, command]) => (
                         <button

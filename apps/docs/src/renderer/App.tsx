@@ -409,6 +409,7 @@ import { distributeSelectedColumns } from './editor/table-sizing'
 import {
   deleteTableColumn,
   deleteTableRows,
+  deleteWholeTable,
   distributeRowsEvenly,
   editableOrToast,
   enterSelectedTable,
@@ -418,7 +419,7 @@ import {
   selectTablePart,
   splitTableAtSelection,
 } from './editor/table-ops'
-import { CellSelection, deleteTable } from '@tiptap/pm/tables'
+import { CellSelection } from '@tiptap/pm/tables'
 import { PromptModal } from './components/PromptModal'
 import { ShortcutsDialog } from './components/ShortcutsDialog'
 import { WordCountDialog, type DocStats } from './components/WordCountDialog'
@@ -789,7 +790,7 @@ const TABLE_MENU_COMMANDS: Partial<Record<MenuCommand, (widthPx: number) => Comm
   'table-insert-rows-below': (w) => insertRowsOrColumns(null, 'below', w),
   'table-insert-cols-left': (w) => insertRowsOrColumns(null, 'left', w),
   'table-insert-cols-right': (w) => insertRowsOrColumns(null, 'right', w),
-  'table-delete-table': () => deleteTable,
+  'table-delete-table': () => deleteWholeTable,
   'table-delete-columns': () => deleteTableColumn,
   'table-delete-rows': () => deleteTableRows,
   'table-select-table': () => selectTablePart('table'),

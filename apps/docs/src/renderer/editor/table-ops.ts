@@ -1,3 +1,4 @@
+import { closeHistory } from '@tiptap/pm/history'
 import type { Fragment, Node as PmNode, Schema } from '@tiptap/pm/model'
 import type { Command, EditorState, Transaction } from '@tiptap/pm/state'
 import { NodeSelection, TextSelection } from '@tiptap/pm/state'
@@ -13,6 +14,13 @@ import {
   selectionCell,
   selectedRect,
 } from '@tiptap/pm/tables'
+
+function dispatchStructural(
+  dispatch: ((tr: Transaction) => void) | undefined,
+  tr: Transaction,
+): void {
+  dispatch?.(closeHistory(tr).scrollIntoView())
+}
 import { alignAttrFor, effectiveBidi } from './direction'
 import { showToast } from '../components/toast-bus'
 import { t } from '../i18n/locale'
@@ -353,15 +361,74 @@ function caretIntoCell(
   tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 1)))
 }
 
-/** Only real cells can be merged. Grid gaps stand for omitted DOCX cells. */
+function expandMergedRect(
+  map: TableMap,
+  initial: { top: number; left: number; bottom: number; right: number },
+): { top: number; left: number; bottom: number; right: number } {
+  let { top, left, bottom, right } = initial
+  let changed = true
+  while (changed) {
+    changed = false
+    for (let r = top; r < bottom; r++) {
+      for (let c = left; c < right; c++) {
+        const cellPos = map.map[r * map.width + c]
+        if (cellPos === undefined) continue
+        const cr = map.findCell(cellPos)
+        if (cr.top < top) {
+          top = cr.top
+          changed = true
+        }
+        if (cr.bottom > bottom) {
+          bottom = cr.bottom
+          changed = true
+        }
+        if (cr.left < left) {
+          left = cr.left
+          changed = true
+        }
+        if (cr.right > right) {
+          right = cr.right
+          changed = true
+        }
+      }
+    }
+  }
+  return { top, left, bottom, right }
+}
+
+/**
+ * Word-like merge: transitively expand partial overlap across already-merged cells
+ * into a closed rectangle, reject omitted DOCX gridGap cells, and seal undo boundary.
+ */
 export const mergeTableCells: Command = (state, dispatch) => {
   const { selection } = state
   if (!(selection instanceof CellSelection)) return false
+  const rect = selectedRect(state)
+  const exp = expandMergedRect(rect.map, rect)
+  const distinct = new Set<number>()
   let hasGap = false
-  selection.forEachCell((cell) => {
-    hasGap ||= !!cell.attrs.gridGap
-  })
-  return !hasGap && mergeCells(state, dispatch)
+  for (let r = exp.top; r < exp.bottom; r++) {
+    for (let c = exp.left; c < exp.right; c++) {
+      const rel = rect.map.map[r * rect.map.width + c]
+      if (rel === undefined || distinct.has(rel)) continue
+      distinct.add(rel)
+      const node = state.doc.nodeAt(rect.tableStart + rel)
+      if (!node || node.attrs.gridGap) hasGap = true
+    }
+  }
+  if (hasGap || distinct.size < 2) return false
+  const anchorPos = rect.tableStart + rect.map.map[exp.top * rect.map.width + exp.left]
+  const headPos =
+    rect.tableStart + rect.map.map[(exp.bottom - 1) * rect.map.width + (exp.right - 1)]
+  const expandedSel = CellSelection.create(state.doc, anchorPos, headPos)
+  const expandedState = expandedSel.eq(selection)
+    ? state
+    : state.apply(state.tr.setSelection(expandedSel))
+  if (!dispatch) return mergeCells(expandedState)
+  const captured: { tr?: Transaction } = {}
+  if (!mergeCells(expandedState, (t) => (captured.tr = t)) || !captured.tr) return false
+  dispatchStructural(dispatch, captured.tr)
+  return true
 }
 
 /** Split Cells… dialog: the selection's top-left cell (or the merged selection) becomes rows × cols */
@@ -413,7 +480,7 @@ export function splitCellsInto(rows: number, cols: number, mergeFirst: boolean):
     if (!focus || current === table) return false
     tr.replaceWith(tablePos, tablePos + table.nodeSize, current)
     caretIntoCell(tr, tablePos, current, focus.top, focus.left)
-    dispatch?.(tr.scrollIntoView())
+    dispatchStructural(dispatch, tr)
     return true
   }
 }
@@ -468,7 +535,7 @@ export function splitTableAtSelection(): Command {
       lowerTable,
     ])
     caretIntoCell(tr, tablePos + upperTable.nodeSize + gap.nodeSize, lowerTable, 0, 0)
-    dispatch?.(tr.scrollIntoView())
+    dispatchStructural(dispatch, tr)
     return true
   }
 }
@@ -584,7 +651,7 @@ export function insertRowsOrColumns(
       const at = where === 'above' ? rect.top : rect.bottom
       const refIndex = where === 'above' ? rect.top : rect.bottom - 1
       if (!insertFormattedRows(tr, tablePos, at, n, refIndex)) return false
-      dispatch?.(tr.scrollIntoView())
+      dispatchStructural(dispatch, tr)
       return true
     }
     const at = where === 'left' ? rect.left : rect.right
@@ -611,9 +678,79 @@ export function insertRowsOrColumns(
     reflowColumns(tr, tablePos, fitted, newPct)
     const track = activeTracking(state)
     if (track) recordColumnInsert(tr, tablePos, at, at + n, track.author)
-    dispatch?.(tr.scrollIntoView())
+    dispatchStructural(dispatch, tr)
     return true
   }
+}
+
+/** Insert a formatted row at border boundary index `atRow` (0..rowCount) for + hover handles. */
+export function insertRowAtBoundary(tablePos: number, atRow: number): Command {
+  return (state, dispatch) => {
+    const table =
+      tablePos >= 0 && tablePos < state.doc.content.size ? state.doc.nodeAt(tablePos) : null
+    if (!table || table.type.name !== 'docTable') return false
+    if (atRow < 0 || atRow > table.childCount || table.childCount === 0) return false
+    const refIndex = Math.min(table.childCount - 1, Math.max(0, atRow > 0 ? atRow - 1 : 0))
+    const tr = state.tr
+    if (!insertFormattedRows(tr, tablePos, atRow, 1, refIndex)) return false
+    const updated = tr.doc.nodeAt(tablePos)
+    if (updated) caretIntoCell(tr, tablePos, updated, Math.min(atRow, updated.childCount - 1), 0)
+    dispatchStructural(dispatch, tr)
+    return true
+  }
+}
+
+/** Insert a formatted column at border boundary index `atCol` (0..colCount) for + hover handles. */
+export function insertColumnAtBoundary(
+  tablePos: number,
+  atCol: number,
+  maxWidthPx: number,
+): Command {
+  return (state, dispatch) => {
+    const table =
+      tablePos >= 0 && tablePos < state.doc.content.size ? state.doc.nodeAt(tablePos) : null
+    if (!table || table.type.name !== 'docTable') return false
+    const map = TableMap.get(table)
+    if (atCol < 0 || atCol > map.width || map.width === 0) return false
+    const ref = Math.min(map.width - 1, Math.max(0, atCol > 0 ? atCol - 1 : 0))
+    const widths = columnWidthsPx(table, map)
+    const pct = pctOf(table, map, widths)
+    const tr = state.tr
+    try {
+      insertColumnAt(tr, tablePos, atCol)
+    } catch {
+      return false
+    }
+    const refCol = atCol === 0 ? 1 : atCol - 1
+    copyCellFormatting(
+      tr,
+      tablePos,
+      (r) => r.left === atCol && r.right === atCol + 1,
+      (r) => [r.top, refCol],
+    )
+    const newWidths = widths ? [...widths] : null
+    newWidths?.splice(atCol, 0, widths![ref])
+    const newPct = [...pct]
+    newPct.splice(atCol, 0, pct[ref])
+    const total = newWidths?.reduce((sum, w) => sum + w, 0) ?? 0
+    const fitted =
+      newWidths && total > maxWidthPx ? newWidths.map((w) => (w * maxWidthPx) / total) : newWidths
+    reflowColumns(tr, tablePos, fitted, newPct)
+    const track = activeTracking(state)
+    if (track) recordColumnInsert(tr, tablePos, atCol, atCol + 1, track.author)
+    const updated = tr.doc.nodeAt(tablePos)
+    if (updated) caretIntoCell(tr, tablePos, updated, 0, Math.min(atCol, map.width))
+    dispatchStructural(dispatch, tr)
+    return true
+  }
+}
+
+/** Delete the whole table around the selection with an independent undo boundary. */
+export const deleteWholeTable: Command = (state, dispatch) => {
+  const captured: { tr?: Transaction } = {}
+  if (!deleteTable(state, (t) => (captured.tr = t)) || !captured.tr) return false
+  dispatchStructural(dispatch, captured.tr)
+  return true
 }
 
 /** Delete Columns: prosemirror-tables removes the cells but leaves the table's
@@ -629,12 +766,12 @@ export const deleteTableColumn: Command = (state, dispatch) => {
   const track = activeTracking(state)
   const recorded = track && recordColumnDelete(state, tablePos, rect.left, rect.right, track.author)
   if (recorded) {
-    dispatch?.(recorded)
+    dispatchStructural(dispatch, recorded)
     return true
   }
   if (rect.left === 0 && rect.right === rect.map.width) {
     if (rect.map.width > 1 && state.selection.ranges.length === 1) return false
-    return deleteTable(state, dispatch)
+    return deleteWholeTable(state, dispatch)
   }
   const widths = columnWidthsPx(rect.table, rect.map)
   const pct = pctOf(rect.table, rect.map, widths)
@@ -651,7 +788,7 @@ export const deleteTableColumn: Command = (state, dispatch) => {
     widths ? widths.filter((_, col) => keep(col)) : null,
     pct.filter((_, col) => keep(col)),
   )
-  dispatch?.(tr)
+  dispatchStructural(dispatch, tr)
   return true
 }
 
@@ -660,9 +797,12 @@ export const deleteTableRows: Command = (state, dispatch) => {
   const rect = selectedRect(state)
   if (rect.top === 0 && rect.bottom === rect.map.height) {
     if (rect.map.height > 1 && state.selection.ranges.length === 1) return false
-    return deleteTable(state, dispatch)
+    return deleteWholeTable(state, dispatch)
   }
-  return deleteRow(state, dispatch)
+  const captured: { tr?: Transaction } = {}
+  if (!deleteRow(state, (t) => (captured.tr = t)) || !captured.tr) return false
+  dispatchStructural(dispatch, captured.tr)
+  return true
 }
 
 export type DeleteCellsMode = 'shiftLeft' | 'shiftUp' | 'row' | 'column'
@@ -740,7 +880,8 @@ export function deleteCells(mode: DeleteCellsMode): Command {
     // table becomes a paragraph, so the save never writes a w:tr without a w:tc
     const liveRows = new Set(placed.filter((c) => !c.node.attrs.gridGap).map((c) => c.top))
     if (liveRows.size === 0) {
-      dispatch?.(
+      dispatchStructural(
+        dispatch,
         state.tr.replaceWith(
           tablePos,
           tablePos + table.nodeSize,
@@ -767,7 +908,7 @@ export function deleteCells(mode: DeleteCellsMode): Command {
       Math.min(rect.top, keep.length - 1),
       Math.min(rect.left, g.map.width - 1),
     )
-    dispatch?.(tr)
+    dispatchStructural(dispatch, tr)
     return true
   }
 }
@@ -889,12 +1030,22 @@ export const clearTableCellContents: Command = (state, dispatch) => {
     const empty = first?.isTextblock ? first.copy() : blankCellContent(state.schema, cell)
     tr.replaceWith(tr.mapping.map(pos + 1), tr.mapping.map(pos + cell.nodeSize - 1), empty)
   })
-  if (tr.docChanged) dispatch?.(tr.scrollIntoView())
+  if (tr.docChanged) dispatchStructural(dispatch, tr)
   return true
 }
 
 export function tabInTable(direction: 1 | -1): Command {
   return (state, dispatch) => {
+    if (
+      direction === 1 &&
+      state.selection instanceof NodeSelection &&
+      state.selection.node.type.name === 'docTable'
+    ) {
+      const tr = state.tr
+      caretIntoCell(tr, state.selection.from, state.selection.node, 0, 0)
+      dispatch?.(tr.scrollIntoView())
+      return true
+    }
     if (!isInTable(state)) return false
     const selection = state.selection
     const $cell =
@@ -942,7 +1093,7 @@ export function tabInTable(direction: 1 | -1): Command {
     const row = table.childCount
     if (!insertFormattedRows(tr, tablePos, row, 1, row - 1)) return false
     caretIntoCell(tr, tablePos, tr.doc.nodeAt(tablePos)!, row, 0)
-    dispatch?.(tr.scrollIntoView())
+    dispatchStructural(dispatch, tr)
     return true
   }
 }

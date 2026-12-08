@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import type { Command } from '@tiptap/pm/state'
 import { NodeSelection, TextSelection } from '@tiptap/pm/state'
-import { deleteTable, splitCell } from '@tiptap/pm/tables'
+import { splitCell } from '@tiptap/pm/tables'
 import { platformShortcuts } from '@dtoffice/i18n'
 import { redactTextBetween, type RedactableNode } from '../ai/redact-view'
 import type { TextboxDisplay } from '@dtoffice/docx-engine'
@@ -23,6 +23,7 @@ import { distributeSelectedColumns } from '../editor/table-sizing'
 import {
   deleteTableColumn,
   deleteTableRows,
+  deleteWholeTable,
   distributeRowsEvenly,
   inTableOrSelected,
   insertRowsOrColumns,
@@ -516,7 +517,7 @@ export function EditorContextMenu({
                   [
                     ['ribbonDeleteRow', deleteTableRows],
                     ['ribbonDeleteColumn', deleteTableColumn],
-                    ['ribbonDeleteTable', deleteTable],
+                    ['ribbonDeleteTable', deleteWholeTable],
                   ] as Array<[StringKey, Command]>
                 ).map(([labelKey, command]) => (
                   <button

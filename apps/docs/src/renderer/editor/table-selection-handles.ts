@@ -3,6 +3,7 @@ import { Plugin, PluginKey } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { CellSelection, TableMap, columnResizingPluginKey } from '@tiptap/pm/tables'
 import { measuredDomColumnWidths } from './table-column-drag'
+import { insertColumnAtBoundary, insertRowAtBoundary } from './table-ops'
 
 /** Transaction meta permitting explicit single-cell or handle-driven CellSelection. */
 export const ALLOW_CELL_SELECTION_META = 'allowCellSelection'
@@ -10,6 +11,10 @@ export const ALLOW_CELL_SELECTION_META = 'allowCellSelection'
 const tableSelectionHandlesKey = new PluginKey('tableSelectionHandles')
 
 const suppressNextClickViews = new WeakSet<EditorView>()
+
+/** Floating chrome & interactive controls that must never be hijacked by table handles. */
+const FLOATING_UI_SELECTOR =
+  '.ctx-menu, .ctx-submenu, .modal, .modal-backdrop, .layout-menu, .gcp-palette, .paste-options-chip, .doc-table-handle, .doc-table-resize, .doc-table-add-row-btn, .doc-table-add-col-btn, [role="menu"], [role="dialog"], button'
 
 /** Mark that mousedown handled a table selection and the matching click must not collapse it. */
 export function markSuppressNextTableCellClick(view: EditorView): void {
@@ -40,6 +45,13 @@ interface RowEntry {
   rect: DOMRect
 }
 
+function isFloatingOverlayTarget(view: EditorView, target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return true
+  if (target.closest(FLOATING_UI_SELECTOR)) return true
+  const host = view.dom.parentElement ?? view.dom
+  return !host.contains(target)
+}
+
 function resolveTablePos(view: EditorView, tableEl: HTMLTableElement): number | null {
   let found: number | null = null
   view.state.doc.descendants((node, pos) => {
@@ -62,7 +74,7 @@ function findNearTable(view: EditorView, clientX: number, clientY: number): Tabl
     if (
       clientX < rect.left - 26 ||
       clientX > rect.right + 8 ||
-      clientY < rect.top - 16 ||
+      clientY < rect.top - 18 ||
       clientY > rect.bottom + 8
     ) {
       continue
@@ -121,6 +133,17 @@ function columnIntervals(
     x += wPx
   }
   return intervals
+}
+
+function resolveMaxWidthPx(view: EditorView, tableEl: HTMLTableElement): number {
+  const docW = getComputedStyle(tableEl).getPropertyValue('--doc-content-w').trim()
+  const parsedDocW = docW.endsWith('px') ? Number.parseFloat(docW) : Number.NaN
+  if (Number.isFinite(parsedDocW) && parsedDocW > 0) return parsedDocW
+  const sectW = Number.parseFloat(
+    getComputedStyle(view.dom).getPropertyValue('--section-content-w'),
+  )
+  if (Number.isFinite(sectW) && sectW > 0) return sectW
+  return 624
 }
 
 function cellPosInNode(
@@ -211,6 +234,56 @@ function cellFromPoint(
   return null
 }
 
+function resolveAddSeam(
+  view: EditorView,
+  ctx: TableContext,
+  clientX: number,
+  clientY: number,
+):
+  | { kind: 'row'; ctx: TableContext; atIndex: number; seamY: number }
+  | { kind: 'col'; ctx: TableContext; atIndex: number; seamX: number }
+  | null {
+  if (clientX >= ctx.rect.left - 24 && clientX <= ctx.rect.left + 20) {
+    const rows = realRowEntries(view, ctx)
+    if (rows.length > 0) {
+      const seams: Array<{ atIndex: number; y: number }> = []
+      if (clientX >= ctx.rect.left + 4) {
+        seams.push({ atIndex: 0, y: rows[0].rect.top })
+      }
+      for (const r of rows) {
+        seams.push({ atIndex: r.rowIdx + 1, y: r.rect.bottom })
+      }
+      let best: { atIndex: number; y: number; dist: number } | null = null
+      for (const s of seams) {
+        const dist = Math.abs(clientY - s.y)
+        if (dist <= 6 && (!best || dist < best.dist)) best = { ...s, dist }
+      }
+      if (best) return { kind: 'row', ctx, atIndex: best.atIndex, seamY: best.y }
+    }
+  }
+
+  if (clientY >= ctx.rect.top - 18 && clientY <= ctx.rect.top + 14) {
+    const cols = columnIntervals(ctx)
+    if (cols.length > 0) {
+      const seams: Array<{ atIndex: number; x: number }> = []
+      if (clientY >= ctx.rect.top + 2) {
+        seams.push({ atIndex: 0, x: cols[0].left })
+      }
+      for (const c of cols) {
+        seams.push({ atIndex: c.colIdx + 1, x: c.right })
+      }
+      let best: { atIndex: number; x: number; dist: number } | null = null
+      for (const s of seams) {
+        const dist = Math.abs(clientX - s.x)
+        if (dist <= 6 && (!best || dist < best.dist)) best = { ...s, dist }
+      }
+      if (best) return { kind: 'col', ctx, atIndex: best.atIndex, seamX: best.x }
+    }
+  }
+
+  return null
+}
+
 function resolveHitZone(
   view: EditorView,
   event: MouseEvent,
@@ -222,14 +295,8 @@ function resolveHitZone(
   cellPos?: number
 } | null {
   const target = event.target
-  if (
-    target instanceof Element &&
-    target.closest(
-      '.doc-table-handle, .doc-table-resize, .doc-table-add-row-btn, .doc-table-add-col-btn',
-    )
-  ) {
-    return null
-  }
+  if (isFloatingOverlayTarget(view, target)) return null
+
   const resize = columnResizingPluginKey.getState(view.state) as
     { activeHandle?: number } | undefined
   if ((resize?.activeHandle ?? -1) !== -1) return null
@@ -276,11 +343,32 @@ function resolveHitZone(
   return null
 }
 
+function makeAddButton(cls: string, label: string): HTMLButtonElement {
+  const btn = document.createElement('button')
+  btn.type = 'button'
+  btn.className = cls
+  btn.textContent = '+'
+  btn.title = label
+  btn.setAttribute('aria-label', label)
+  btn.setAttribute('contenteditable', 'false')
+  btn.style.display = 'none'
+  return btn
+}
+
+function makeGuide(cls: string): HTMLDivElement {
+  const el = document.createElement('div')
+  el.className = cls
+  el.setAttribute('contenteditable', 'false')
+  el.style.display = 'none'
+  return el
+}
+
 /**
- * Word-style table mouse selection handles:
+ * Word-style table mouse selection handles + border hover "+" insert controls:
  * - Inner-left cell edge click selects that single cell
  * - Left margin hover/click/vertical-drag selects rows
  * - Top edge hover/click/horizontal-drag selects columns
+ * - Horizontal/vertical seam hover shows Word-style "+" buttons to insert rows/columns
  */
 export function tableSelectionHandlesPlugin(): Plugin {
   return new Plugin({
@@ -294,6 +382,137 @@ export function tableSelectionHandlesPlugin(): Plugin {
         onUp: () => void
         root: Document
       } | null = null
+
+      const addRowBtn = makeAddButton('doc-table-add-row-btn', 'Insert Row')
+      const addColBtn = makeAddButton('doc-table-add-col-btn', 'Insert Column')
+      const addRowGuide = makeGuide('doc-table-add-guide-row')
+      const addColGuide = makeGuide('doc-table-add-guide-col')
+
+      let pendingRow: { tablePos: number; atIndex: number } | null = null
+      let pendingCol: { tablePos: number; atIndex: number; maxWidthPx: number } | null = null
+      let hideTimer: ReturnType<typeof setTimeout> | null = null
+
+      const host = (): HTMLElement | null => {
+        const parent = editorView.dom.parentElement
+        if (!parent) return null
+        parent.style.position ||= 'relative'
+        if (addRowGuide.parentElement !== parent) {
+          parent.append(addRowGuide, addColGuide, addRowBtn, addColBtn)
+        }
+        return parent
+      }
+
+      const hideAddControls = () => {
+        if (hideTimer !== null) {
+          clearTimeout(hideTimer)
+          hideTimer = null
+        }
+        addRowBtn.style.display = 'none'
+        addColBtn.style.display = 'none'
+        addRowGuide.style.display = 'none'
+        addColGuide.style.display = 'none'
+        pendingRow = null
+        pendingCol = null
+      }
+
+      const scheduleHideAddControls = () => {
+        if (hideTimer !== null) return
+        hideTimer = setTimeout(() => {
+          hideTimer = null
+          hideAddControls()
+        }, 150)
+      }
+
+      const cancelHideAddControls = () => {
+        if (hideTimer !== null) {
+          clearTimeout(hideTimer)
+          hideTimer = null
+        }
+      }
+
+      const showRowAdd = (ctx: TableContext, atIndex: number, seamY: number) => {
+        const container = host()
+        if (!container) return
+        cancelHideAddControls()
+        const containerRect = container.getBoundingClientRect()
+        const scale = container.offsetWidth ? containerRect.width / container.offsetWidth : 1
+        const tableLeft = (ctx.rect.left - containerRect.left) / scale
+        const top = (seamY - containerRect.top) / scale + container.scrollTop
+        addColBtn.style.display = 'none'
+        addColGuide.style.display = 'none'
+        pendingCol = null
+        pendingRow = { tablePos: ctx.tablePos, atIndex }
+        addRowGuide.style.display = 'block'
+        addRowGuide.style.left = `${tableLeft}px`
+        addRowGuide.style.top = `${top}px`
+        addRowGuide.style.width = `${ctx.rect.width / scale}px`
+        addRowBtn.style.display = 'flex'
+        addRowBtn.style.left = `${tableLeft - 14}px`
+        addRowBtn.style.top = `${top - 8}px`
+      }
+
+      const showColAdd = (ctx: TableContext, atIndex: number, seamX: number) => {
+        const container = host()
+        if (!container) return
+        cancelHideAddControls()
+        const containerRect = container.getBoundingClientRect()
+        const scale = container.offsetWidth ? containerRect.width / container.offsetWidth : 1
+        const tableTop = (ctx.rect.top - containerRect.top) / scale + container.scrollTop
+        const left = (seamX - containerRect.left) / scale
+        addRowBtn.style.display = 'none'
+        addRowGuide.style.display = 'none'
+        pendingRow = null
+        pendingCol = {
+          tablePos: ctx.tablePos,
+          atIndex,
+          maxWidthPx: resolveMaxWidthPx(editorView, ctx.tableEl),
+        }
+        addColGuide.style.display = 'block'
+        addColGuide.style.left = `${left}px`
+        addColGuide.style.top = `${tableTop}px`
+        addColGuide.style.height = `${ctx.rect.height / scale}px`
+        addColBtn.style.display = 'flex'
+        addColBtn.style.left = `${left - 8}px`
+        addColBtn.style.top = `${tableTop - 14}px`
+      }
+
+      const onBtnHoverEnter = () => cancelHideAddControls()
+      const onBtnHoverLeave = () => scheduleHideAddControls()
+
+      const preventDown = (ev: MouseEvent) => {
+        ev.preventDefault()
+        ev.stopPropagation()
+      }
+
+      const onAddRowClick = (ev: MouseEvent) => {
+        ev.preventDefault()
+        ev.stopPropagation()
+        if (!editorView.editable || !pendingRow) return
+        const { tablePos, atIndex } = pendingRow
+        hideAddControls()
+        editorView.focus()
+        insertRowAtBoundary(tablePos, atIndex)(editorView.state, editorView.dispatch)
+      }
+
+      const onAddColClick = (ev: MouseEvent) => {
+        ev.preventDefault()
+        ev.stopPropagation()
+        if (!editorView.editable || !pendingCol) return
+        const { tablePos, atIndex, maxWidthPx } = pendingCol
+        hideAddControls()
+        editorView.focus()
+        insertColumnAtBoundary(tablePos, atIndex, maxWidthPx)(editorView.state, editorView.dispatch)
+      }
+
+      addRowBtn.addEventListener('mouseenter', onBtnHoverEnter)
+      addRowBtn.addEventListener('mouseleave', onBtnHoverLeave)
+      addRowBtn.addEventListener('mousedown', preventDown)
+      addRowBtn.addEventListener('click', onAddRowClick)
+
+      addColBtn.addEventListener('mouseenter', onBtnHoverEnter)
+      addColBtn.addEventListener('mouseleave', onBtnHoverLeave)
+      addColBtn.addEventListener('mousedown', preventDown)
+      addColBtn.addEventListener('click', onAddColClick)
 
       const setZoneAttr = (zone: TableSelectZone | null) => {
         const pageEl = editorView.dom.closest('.doc-page')
@@ -311,6 +530,31 @@ export function tableSelectionHandlesPlugin(): Plugin {
 
       const onMouseMove = (ev: MouseEvent) => {
         if (activeDrag || !editorView.editable) return
+        const target = ev.target
+        if (
+          target instanceof Element &&
+          target.closest('.doc-table-add-row-btn, .doc-table-add-col-btn')
+        ) {
+          cancelHideAddControls()
+          setZoneAttr(null)
+          return
+        }
+        if (isFloatingOverlayTarget(editorView, target)) {
+          setZoneAttr(null)
+          scheduleHideAddControls()
+          return
+        }
+
+        const near = findNearTable(editorView, ev.clientX, ev.clientY)
+        const seam = near ? resolveAddSeam(editorView, near, ev.clientX, ev.clientY) : null
+        if (seam?.kind === 'row') {
+          showRowAdd(seam.ctx, seam.atIndex, seam.seamY)
+        } else if (seam?.kind === 'col') {
+          showColAdd(seam.ctx, seam.atIndex, seam.seamX)
+        } else {
+          scheduleHideAddControls()
+        }
+
         const hit = resolveHitZone(editorView, ev)
         setZoneAttr(hit ? hit.zone : null)
       }
@@ -324,6 +568,7 @@ export function tableSelectionHandlesPlugin(): Plugin {
         ev.preventDefault()
         ev.stopPropagation()
         markSuppressNextTableCellClick(editorView)
+        hideAddControls()
 
         if (hit.zone === 'cell' && hit.cellPos !== undefined) {
           const sel = CellSelection.create(editorView.state.doc, hit.cellPos, hit.cellPos)
@@ -402,7 +647,20 @@ export function tableSelectionHandlesPlugin(): Plugin {
       return {
         destroy() {
           stopDrag()
+          hideAddControls()
           setZoneAttr(null)
+          addRowBtn.removeEventListener('mouseenter', onBtnHoverEnter)
+          addRowBtn.removeEventListener('mouseleave', onBtnHoverLeave)
+          addRowBtn.removeEventListener('mousedown', preventDown)
+          addRowBtn.removeEventListener('click', onAddRowClick)
+          addColBtn.removeEventListener('mouseenter', onBtnHoverEnter)
+          addColBtn.removeEventListener('mouseleave', onBtnHoverLeave)
+          addColBtn.removeEventListener('mousedown', preventDown)
+          addColBtn.removeEventListener('click', onAddColClick)
+          addRowBtn.remove()
+          addColBtn.remove()
+          addRowGuide.remove()
+          addColGuide.remove()
           root.removeEventListener('mousemove', onMouseMove, true)
           root.removeEventListener('mousedown', onMouseDown, true)
         },

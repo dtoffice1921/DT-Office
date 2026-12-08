@@ -32,6 +32,11 @@ import {
   fitColumnWidths,
   setSelectedColumnWidth,
 } from '../src/renderer/editor/table-sizing'
+import {
+  insertColumnAtBoundary,
+  insertRowAtBoundary,
+  mergeTableCells,
+} from '../src/renderer/editor/table-ops'
 
 const TABLE =
   '<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/></w:tblPr>' +
@@ -786,6 +791,57 @@ describe('native editable tables', () => {
     expect(editor.commands.undo()).toBe(true)
     expect(editor.state.doc.firstChild!.childCount).toBe(2)
     expect(editor.state.selection.$from.parent.textContent).toBe('D')
+    editor.destroy()
+  })
+
+  it('expands partial selection over an already-merged cell transitively during mergeTableCells', async () => {
+    const { editor } = await openTable()
+    // Make 2x3 grid (so col 2 survives when cols 0..1 merge across rows 0..1)
+    expect(insertColumnAtBoundary(0, 2, 624)(editor.state, editor.view.dispatch)).toBe(true)
+    let cells = cellPositions(editor)
+    // First merge row 0: (0,0) and (0,1)
+    editor.view.dispatch(
+      editor.state.tr.setSelection(CellSelection.create(editor.state.doc, cells[0], cells[1])),
+    )
+    expect(mergeTableCells(editor.state, editor.view.dispatch)).toBe(true)
+    expect(editor.state.doc.firstChild!.child(0).child(0).attrs.colspan).toBe(2)
+
+    // Select merged (0,0) and only bottom-left (1,0) -> expands to include (1,1)
+    cells = cellPositions(editor)
+    const row1Col0 = cells[2] // row 0 has 2 cells: [AB, gap], row 1 starts at cells[2]
+    editor.view.dispatch(
+      editor.state.tr.setSelection(CellSelection.create(editor.state.doc, cells[0], row1Col0)),
+    )
+    expect(mergeTableCells(editor.state, editor.view.dispatch)).toBe(true)
+    const merged = editor.state.doc.firstChild!.child(0).child(0)
+    expect(merged.attrs.colspan).toBe(2)
+    expect(merged.attrs.rowspan).toBe(2)
+    expect(merged.textContent).toBe('ABCD')
+    editor.destroy()
+  })
+
+  it('inserts rows and columns at boundaries and closes history so rapid ops undo independently', async () => {
+    const { editor } = await openTable()
+    expect(insertRowAtBoundary(0, 1)(editor.state, editor.view.dispatch)).toBe(true)
+    expect(insertColumnAtBoundary(0, 1, 624)(editor.state, editor.view.dispatch)).toBe(true)
+
+    expect(editor.state.doc.firstChild!.childCount).toBe(3)
+    expect(editor.state.doc.firstChild!.child(0).childCount).toBe(3)
+
+    // First undo reverts only the column insertion (leaves 3 rows, 2 cols)
+    expect(editor.commands.undo()).toBe(true)
+    expect(editor.state.doc.firstChild!.childCount).toBe(3)
+    expect(editor.state.doc.firstChild!.child(0).childCount).toBe(2)
+
+    // Second undo reverts the row insertion (back to 2 rows, 2 cols)
+    expect(editor.commands.undo()).toBe(true)
+    expect(editor.state.doc.firstChild!.childCount).toBe(2)
+    expect(editor.state.doc.firstChild!.child(0).childCount).toBe(2)
+
+    // Redo restores one step at a time
+    expect(editor.commands.redo()).toBe(true)
+    expect(editor.state.doc.firstChild!.childCount).toBe(3)
+    expect(editor.state.doc.firstChild!.child(0).childCount).toBe(2)
     editor.destroy()
   })
 

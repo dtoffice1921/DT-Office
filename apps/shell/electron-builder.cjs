@@ -72,6 +72,24 @@ const fontCdnUrl = normalizeHttpsBaseUrl(
 // switch.
 const includeMacX64 = (process.env.DTOFFICE_MAC_X64 ?? process.env.GENOFFICE_MAC_X64) === '1'
 
+// Use proper ad-hoc signing (`identity: '-'`) when no Apple Developer ID /
+// notarization credentials are present so Electron's bare linker-signed stub
+// gets a valid `_CodeSignature/CodeResources` seal. Keep hardenedRuntime off
+// in ad-hoc mode (no Team ID -> dyld library validation would reject Electron
+// Framework on launch).
+const hasMacDeveloperIdSigning =
+  process.env.CSC_IDENTITY_AUTO_DISCOVERY !== 'false' &&
+  Boolean(
+    process.env.CSC_LINK ||
+      process.env.CSC_NAME ||
+      process.env.APPLE_KEYCHAIN_PROFILE ||
+      (process.env.APPLE_ID &&
+        process.env.APPLE_APP_SPECIFIC_PASSWORD &&
+        process.env.APPLE_TEAM_ID) ||
+      (process.env.DTOFFICE_REQUIRE_APP_CODESIGN ?? process.env.GENOFFICE_REQUIRE_APP_CODESIGN) ===
+        '1',
+  )
+
 // DTOFFICE_WIN_ARM64=1 — package the Windows ARM64 installer instead of x64.
 // CI runs it as a second electron-builder pass (own BUILD_DIR) after the
 // unchanged x64 pass, so the two never share an output dir or a sidecar path:
@@ -770,7 +788,14 @@ const config = {
       { target: 'zip', arch: includeMacX64 ? ['arm64', 'x64'] : ['arm64'] },
     ],
     category: 'public.app-category.productivity',
-    hardenedRuntime: true,
+    ...(hasMacDeveloperIdSigning
+      ? { hardenedRuntime: true, notarize: true }
+      : {
+          identity: '-',
+          hardenedRuntime: false,
+          timestamp: 'none',
+          notarize: false,
+        }),
     gatekeeperAssess: false,
     entitlements: 'build/entitlements.mac.plist',
     entitlementsInherit: 'build/entitlements.mac.plist',
@@ -789,7 +814,6 @@ const config = {
       NSDesktopFolderUsageDescription:
         'DTOffice needs access to your Desktop folder to open and save documents.',
     },
-    notarize: true,
     extraResources: [
       {
         from: '../sheets/native/xlsx-engine/target/release/xlsx-sidecar',

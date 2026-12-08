@@ -12,7 +12,7 @@ import { basename } from 'node:path'
  * macOS ZIP and Windows NSIS installs cleanly instead of trusting unsigned YAML hashes.
  */
 export const UPDATE_PUBLIC_KEYS: readonly string[] = [
-  '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEADUGGS/9YaN0TnFiQYRtwY8REmVPI6+xtZyat3mGDl5c=\n-----END PUBLIC KEY-----\n',
+  '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAY5yzaol+v/IDwspoK1+dXdeOPJUOJ0LbRT+ZLRMTUDA=\n-----END PUBLIC KEY-----\n',
 ]
 
 /** Maximum accepted update package size (1 GiB). */

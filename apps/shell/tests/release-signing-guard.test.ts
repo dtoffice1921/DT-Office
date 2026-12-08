@@ -1,4 +1,4 @@
-import { createHash, generateKeyPairSync, sign } from 'node:crypto'
+import { createHash, createPublicKey, generateKeyPairSync, sign } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,6 +9,7 @@ import {
   deriveCandidateSignatureUrls,
   encodeRelativeFeedPath,
   resolveFeedAssetUrl,
+  UPDATE_PUBLIC_KEYS,
   verifySignedUpdateArtifact,
   type SignedUpdateManifest,
 } from '../src/shared/update-signing'
@@ -224,12 +225,17 @@ describe('release-signing-guard', () => {
     ).rejects.toThrow(/does not match|mismatch|failed/i)
   })
 
-  it('blocks run-release-builder publish and guard CLI while UPDATE_PUBLIC_KEYS is empty in repo', () => {
+  it('embeds valid Ed25519 UPDATE_PUBLIC_KEYS and blocks run-release-builder publish when signing key mismatches', () => {
+    expect(UPDATE_PUBLIC_KEYS.length).toBeGreaterThan(0)
+    for (const pem of UPDATE_PUBLIC_KEYS) {
+      expect(createPublicKey(pem.trim()).asymmetricKeyType).toBe('ed25519')
+    }
+
     const dir = mkdtempSync(join(tmpdir(), 'release-cli-guard-'))
     tempDirs.push(dir)
-    const keys = makeKeypair()
+    const mismatchedKeys = makeKeypair()
     const keyFile = join(dir, 'priv.pem')
-    writeFileSync(keyFile, keys.privateKey, { encoding: 'utf8', mode: 0o600 })
+    writeFileSync(keyFile, mismatchedKeys.privateKey, { encoding: 'utf8', mode: 0o600 })
     const repoRoot = resolve(__dirname, '../../..')
 
     const res = spawnSync(
@@ -245,6 +251,6 @@ describe('release-signing-guard', () => {
       },
     )
     expect(res.status).not.toBe(0)
-    expect(res.stderr).toMatch(/UPDATE_PUBLIC_KEYS.*empty/i)
+    expect(res.stderr).toMatch(/does not match/i)
   })
 })

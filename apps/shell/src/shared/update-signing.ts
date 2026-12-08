@@ -11,7 +11,9 @@ import { basename } from 'node:path'
  * Fail-closed when empty: unsigned or unconfigured builds refuse fallback
  * macOS ZIP and Windows NSIS installs cleanly instead of trusting unsigned YAML hashes.
  */
-export const UPDATE_PUBLIC_KEYS: readonly string[] = []
+export const UPDATE_PUBLIC_KEYS: readonly string[] = [
+  '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEADUGGS/9YaN0TnFiQYRtwY8REmVPI6+xtZyat3mGDl5c=\n-----END PUBLIC KEY-----\n',
+]
 
 /** Maximum accepted update package size (1 GiB). */
 export const MAX_UPDATE_ARCHIVE_BYTES = 1024 * 1024 * 1024

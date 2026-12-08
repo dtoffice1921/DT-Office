@@ -2616,14 +2616,9 @@ export function SettingsModal({ onClose, onFileSearchChange, target }: SettingsM
                   <div className="set-field-text">
                     <div className="set-field-stack">
                       <div className="set-field-label">DTOffice</div>
-                      <div className="set-field-desc">
-                        {t('setAboutDevelopedBy', { version: appVersion || '1.1.0' })}
-                      </div>
+                      <div className="set-field-desc">{t('setAboutDevelopedBy')}</div>
                       <div className="set-field-desc">{t('setAboutDerivedFrom')}</div>
                     </div>
-                    <span className="set-about-badge">
-                      {appVersion ? `v${appVersion}` : 'v1.1.0'} · Van Loi Nguyen
-                    </span>
                   </div>
                 </div>
               </>

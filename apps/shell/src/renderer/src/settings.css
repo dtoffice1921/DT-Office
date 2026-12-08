@@ -1222,15 +1222,3 @@
 .set-about-credit .set-field-label {
   font-weight: 600;
 }
-
-.set-about-badge {
-  flex-shrink: 0;
-  padding: 4px 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 999px;
-  background: var(--bg-content);
-  color: var(--text-secondary);
-  font-size: 12.5px;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-}

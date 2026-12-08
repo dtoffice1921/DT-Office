@@ -5,9 +5,11 @@
 ### Sửa lỗi chức năng & hồi quy
 
 - **Docs (Word):** Khắc phục hồi quy đổi tên alias font (`GenOffice` / `DTOffice`) trong `marks.ts` và `line-metrics.ts`; vá guard `posAtDOM` khi click ngoài node và điều hướng `Tab` qua `gridGap` trong bảng.
+- **Docs (Word) — Thao tác bảng kiểu Word:** Hỗ trợ chọn ô, hàng, cột và kéo chọn hình chữ nhật nhiều ô, xóa nhanh bằng `Delete`/`Backspace`, sao chép/cắt/dán định dạng TSV/HTML; bổ sung nút `+` chèn hàng/cột khi di chuột trên viền bảng, mở rộng vùng gộp khi chọn chạm ô đã gộp, tách bước Undo/Redo độc lập cho thao tác bảng và bảo toàn `gridSpan`/`vMerge` khi lưu/mở DOCX.
 - **PDF→Word (`pdf2w`):** Cấp quyền tệp khi kéo-thả PDF (`pdf2w:authorize-dropped-pdf`), suy ra `preferredDir` theo `path.dirname` hỗ trợ cả đường dẫn Windows (`\\`), mở PDFium một lần cho cả tài liệu trước khi gọi Gemini Vision, giữ nguyên lệnh LaTeX (`\left`, `\right`, `\text`, `\mathrm`), dùng phông `Cambria Math`, đặt timeout 90 giây cho Gemini Vision và sửa đèn trạng thái AI phản ánh đúng cấu hình khóa.
+- **PDF→Word (`pdf2w`) — Hiệu năng & độ ổn định Gemini:** Bổ sung bộ chọn model Gemini cấu hình được, đặt mức suy luận thấp (`thinkingLevel: 'low'`) cho tác vụ đọc trang, giới hạn timeout/retry theo từng trang, thêm bộ đếm thời gian trực tiếp và nút thử lại từng trang lỗi; đồng thời sửa lỗi kẹt lớp phủ `Drop to open` sau khi thả PDF vào tab Chuyển đổi (`pdf2w`), khi `dragleave`, `dragend` hoặc nhấn `Esc` mà không kích hoạt nhầm luồng mở tệp toàn cục.
 - **Sheets / Tab / Media / Gemini API:** Guard `target.view` khi tab đang ngủ (`tab-manager.ts`), bọc `try/catch` và giới hạn kích thước đọc cho giao thức `docx-media://`, chuẩn hóa nhận diện lỗi quá tải 503/429 & hủy stream khi retry, và dọn timer 240s khi hủy request (`electron-transport.ts`).
-- **Giao diện & i18n:** Hiển thị phiên bản động `v{appVersion}` trong hộp thoại About trên toàn bộ 22 ngôn ngữ, đồng bộ phiên bản CLI `@dtoffice/cli` lên `1.1.0` (khắc phục lệch `0.10.0` trong _Settings → Integrations_), và chỉnh sửa các chuỗi dịch sai nghĩa (`onbNote3`, `setAiByokNote`, `setAiApiProtocolHint`, `Lực Ampe`).
+- **Giao diện & i18n:** Rút gọn nhãn phiên bản trong Cài đặt > Giới thiệu (giữ nguyên số phiên bản ở mục Phiên bản, bỏ số phiên bản lặp lại trong dòng "được phát triển bởi" trên toàn bộ 22 ngôn ngữ và bỏ badge trùng ở cột phải); đồng bộ phiên bản CLI `@dtoffice/cli` lên `1.1.0` (khắc phục lệch `0.10.0` trong _Settings → Integrations_), và chỉnh sửa các chuỗi dịch sai nghĩa (`onbNote3`, `setAiByokNote`, `setAiApiProtocolHint`, `Lực Ampe`).
 
 ### Gia cố bảo mật
 
@@ -24,9 +26,9 @@
 
 ### Lưu ý phát hành & giới hạn đã biết
 
-- **Ký số macOS:** Bản build macOS hiện ký **ad-hoc** và **chưa notarize** trên Apple Developer ID.
-- **Windows / Linux:** Bộ cài Windows (`.exe`), Linux (`.deb` / AppImage) và các cấu hình cộng đồng (`packaging/{flatpak,nix,docker}`) **chưa được build và kiểm thử trực tiếp** trên hệ điều hành đích trong bản 1.1.0.
-- **Bị chặn — Chữ ký cập nhật tự động (F1):** Mảng khóa công khai `UPDATE_PUBLIC_KEYS` tại `apps/shell/src/shared/update-signing.ts` hiện vẫn để trống (`[]`) chờ khóa công khai Ed25519 PEM chính thức; cơ chế tự cập nhật sẽ fail-closed cho đến khi khóa công khai được nhúng và ký bản phát hành.
+- **Phạm vi kiểm thử nền tảng:** Bản 1.1.0 mới chỉ được **kiểm thử trên macOS arm64**; **Linux chưa hỗ trợ** (chưa build/kiểm thử `.deb`/AppImage và các cấu hình cộng đồng `packaging/{flatpak,nix,docker}`); **Windows chưa được kiểm chứng** trên hệ điều hành đích.
+- **Ký số macOS & tự cập nhật:** Bản build macOS hiện ký **ad-hoc** và **chưa notarize** trên Apple Developer ID; luồng tự cập nhật trên bản macOS ad-hoc sử dụng cơ chế fallback `.zip` có xác minh chữ ký Ed25519 (`.zip.sig`).
+- **Khóa xác minh cập nhật tự động:** Đã nhúng khóa công khai Ed25519 vào `UPDATE_PUBLIC_KEYS` tại `apps/shell/src/shared/update-signing.ts`; khi đóng gói phát hành cần cung cấp khóa bí mật tương ứng qua `UPDATE_SIGNING_KEY_PATH` hoặc `UPDATE_SIGNING_KEY` để ký và xác minh `.sig`.
 
 ## 1.0.9
 

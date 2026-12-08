@@ -7461,6 +7461,36 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   cursor: row-resize;
 }
 
+/* Word-style table selection cursors for row margin, column top edge, and inner-left cell edge */
+.doc-page[data-table-select-zone='row'],
+.doc-page[data-table-select-zone='row'] .doc-table,
+.doc-page[data-table-select-zone='row'] .doc-table td,
+.doc-page[data-table-select-zone='row'] .doc-table th {
+  cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath d='M3 16 14 5M14 5H7M14 5v7' fill='none' stroke='%23111827' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      14 5,
+    pointer;
+}
+
+.doc-page[data-table-select-zone='col'],
+.doc-page[data-table-select-zone='col'] .doc-table,
+.doc-page[data-table-select-zone='col'] .doc-table td,
+.doc-page[data-table-select-zone='col'] .doc-table th {
+  cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath d='M10 3v13M5 11l5 5 5-5' fill='none' stroke='%23111827' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      10 16,
+    s-resize;
+}
+
+.doc-page[data-table-select-zone='cell'],
+.doc-page[data-table-select-zone='cell'] .doc-table td,
+.doc-page[data-table-select-zone='cell'] .doc-table th {
+  cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath d='M4 16 15 5M8 5h7v7' fill='none' stroke='%23111827' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      15 5,
+    cell;
+}
+
 /* the handle is an absolute child of its cell; cells are positioned only while a
    handle is live (prosemirror-tables sets resize-cursor), never in the export clone */
 .resize-cursor .doc-table td,

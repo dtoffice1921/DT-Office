@@ -46,6 +46,7 @@ const cellTexts = (page: import('@playwright/test').Page): Promise<string[]> =>
 
 interface DragProbe {
   selected: string
+  pmSelected: string
   startCell: number
   endCell: number
 }
@@ -74,21 +75,19 @@ async function wordEdges(
   }, word)
 }
 
-async function dragAcrossDiagonal(page: import('@playwright/test').Page): Promise<void> {
+async function dragOutToAfterParagraph(page: import('@playwright/test').Page): Promise<void> {
   const table = page.locator('.doc-page table.doc-table').first()
   await table.waitFor()
   await page.waitForTimeout(800)
-  // from just inside the first cell's word to just inside the last cell's
-  // word: the cell box center can sit below the text line, where posAtCoords
-  // lands at the end of the paragraph and the drag starts after "Alpha"
-  // (observed in CI), and the word center would drop the first half of the
-  // word. Word edges select the whole words, as the assertions expect.
-  const first = await wordEdges(page, WORDS[0])
-  const last = await wordEdges(page, WORDS[WORDS.length - 1])
-  const sx = first.startX
+  // Drag from "Charlie" (bottom-left cell) directly down into the "after" body paragraph:
+  // exits the table into body text so CrossCellDrag keeps a continuous linear TextSelection
+  // while leaving same-table drags to rectangular Word CellSelection.
+  const first = await wordEdges(page, WORDS[2])
+  const after = await wordEdges(page, 'after')
+  const sx = first.startX + 2
   const sy = first.y
-  const ex = last.endX
-  const ey = last.y
+  const ex = after.endX - 2
+  const ey = after.y
   await page.mouse.move(sx, sy)
   await page.mouse.down()
   for (let step = 1; step <= 12; step++) {
@@ -112,15 +111,36 @@ async function dragProbe(page: import('@playwright/test').Page): Promise<DragPro
       }
       return -1
     }
+    const ed = (
+      window as unknown as {
+        __aidocs?: {
+          editor?: {
+            state: {
+              selection: { from: number; to: number }
+              doc: {
+                textBetween: (from: number, to: number, blockSep?: string) => string
+              }
+            }
+            view: { domAtPos: (pos: number) => { node: Node } }
+          }
+        }
+      }
+    ).__aidocs?.editor
+    const pmFrom = ed?.state.selection.from ?? 0
+    const pmTo = ed?.state.selection.to ?? 0
+    const pmSelected = ed ? ed.state.doc.textBetween(pmFrom, pmTo, ' ') : ''
+    const startDom = ed ? ed.view.domAtPos(pmFrom).node : null
+    const endDom = ed ? ed.view.domAtPos(pmTo).node : null
     return {
       selected: sel?.toString() ?? '',
-      startCell: cellIndex(sel?.rangeCount ? sel.getRangeAt(0).startContainer : null),
-      endCell: cellIndex(sel?.rangeCount ? sel.getRangeAt(0).endContainer : null),
+      pmSelected,
+      startCell: cellIndex(startDom ?? (sel?.rangeCount ? sel.getRangeAt(0).startContainer : null)),
+      endCell: cellIndex(endDom ?? (sel?.rangeCount ? sel.getRangeAt(0).endContainer : null)),
     }
   })
 }
 
-test('a drag from one cell into another selects text across them', async () => {
+test('a drag from a cell out into body text selects continuously across the table boundary', async () => {
   test.setTimeout(150_000)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-cross-cell-drag-')))
   const docPath = join(dir, 'table.docx')
@@ -133,35 +153,28 @@ test('a drag from one cell into another selects text across them', async () => {
   const { app } = launched
   try {
     const page = await waitForPageWithUrl(app, '://docs/')
-    await dragAcrossDiagonal(page)
+    await dragOutToAfterParagraph(page)
     const probe = await dragProbe(page)
-    // continuous text across the boundary, anchored in the first cell and
-    // ending in the last — a cell-selection rectangle would leave the DOM
-    // selection collapsed inside one cell
-    expect(probe.selected.length).toBeGreaterThan(WORDS[0].length)
-    expect(probe.startCell).toBe(0)
-    expect(probe.endCell).toBe(WORDS.length - 1)
-    expect(probe.selected).toContain('Alpha')
-    expect(probe.selected).toContain('Delta')
-    await page.screenshot({ path: join(dir, '..', 'cross-cell-selected.png') })
+    expect(probe.pmSelected.length).toBeGreaterThan(WORDS[2].length)
+    expect(probe.startCell).toBe(2)
+    expect(probe.endCell).toBe(-1)
+    expect(probe.pmSelected).toContain('Charlie')
+    expect(probe.pmSelected).toContain('after')
 
     await page.keyboard.press('Backspace')
     await page.waitForTimeout(300)
     const texts = await cellTexts(page)
-    // Word's delete: the covered text goes, every cell it crossed stays
+    // Word's delete: the covered text goes, every cell survives
     expect(texts).toHaveLength(4)
-    expect(texts[0]).not.toBe(WORDS[0])
-    expect(texts[3]).not.toBe(WORDS[3])
-    expect(texts[1]).toBe('')
-    expect(texts[2]).toBe('')
-    await page.screenshot({ path: join(dir, '..', 'cross-cell-deleted.png') })
+    expect(texts[2]).not.toBe(WORDS[2])
+    expect(texts[3]).toBe('')
   } finally {
     await closeAndSaveVideo(launched)
     rmSync(dir, { recursive: true, force: true })
   }
 })
 
-test('typing over a cross-cell selection replaces it in the first cell', async () => {
+test('typing over a table-to-body cross-boundary selection replaces it in the start cell', async () => {
   test.setTimeout(150_000)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-cross-cell-type-')))
   const docPath = join(dir, 'table.docx')
@@ -174,14 +187,13 @@ test('typing over a cross-cell selection replaces it in the first cell', async (
   const { app } = launched
   try {
     const page = await waitForPageWithUrl(app, '://docs/')
-    await dragAcrossDiagonal(page)
+    await dragOutToAfterParagraph(page)
     await page.keyboard.type('X')
     await page.waitForTimeout(300)
     const texts = await cellTexts(page)
     expect(texts).toHaveLength(4)
-    expect(texts[0].startsWith('X')).toBe(true)
-    expect(texts[3]).not.toBe(WORDS[3])
-    await page.screenshot({ path: join(dir, '..', 'cross-cell-typed.png') })
+    expect(texts[2]).toContain('X')
+    expect(texts[3]).toBe('')
   } finally {
     await closeAndSaveVideo(launched)
     rmSync(dir, { recursive: true, force: true })

@@ -665,12 +665,42 @@ describe('native editable tables', () => {
     editor.destroy()
   })
 
-  it('deletes a table NodeSelection with Backspace', async () => {
-    const { editor } = await openTable()
-    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
+  it.each(['row', 'cells', 'table'])(
+    'Backspace clears a selected %s without removing its grid and restores via undo',
+    async (kind) => {
+      const { editor } = await openTable()
+      const { state } = editor
+      const cells = cellPositions(editor)
+      const selection =
+        kind === 'table'
+          ? NodeSelection.create(state.doc, 0)
+          : CellSelection.create(state.doc, cells[0], kind === 'row' ? cells[1] : cells[3])
+      editor.view.dispatch(state.tr.setSelection(selection))
 
-    expect(editor.commands.keyboardShortcut('Backspace')).toBe(true)
-    expect(editor.state.doc.firstChild?.type.name).not.toBe('docTable')
+      expect(pressKey(editor, 'Backspace')).toBe(true)
+      const table = editor.state.doc.firstChild!
+      expect(table.type.name).toBe('docTable')
+      expect(table.childCount).toBe(2)
+      expect(table.child(0).childCount).toBe(2)
+      expect(table.textContent).toBe(kind === 'row' ? 'CD' : '')
+      expect(table.child(0).child(0).attrs.fill).toBe('D9EAF7')
+      expect(editor.commands.undo()).toBe(true)
+      expect(editor.state.doc.firstChild?.textContent).toBe('ABCD')
+      editor.destroy()
+    },
+  )
+
+  it('keeps CellSelection intact when Shift+ArrowRight is pressed at the rightmost column', async () => {
+    const { editor } = await openTable()
+    const cells = cellPositions(editor)
+    const sel = CellSelection.create(editor.state.doc, cells[0], cells[1])
+    editor.view.dispatch(editor.state.tr.setSelection(sel))
+
+    expect(pressKey(editor, 'ArrowRight', { shiftKey: true })).toBe(true)
+    expect(editor.state.selection).toBeInstanceOf(CellSelection)
+    const after = editor.state.selection as CellSelection
+    expect(after.$anchorCell.pos).toBe(cells[0])
+    expect(after.$headCell.pos).toBe(cells[1])
     editor.destroy()
   })
 

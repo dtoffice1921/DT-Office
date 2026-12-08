@@ -64,6 +64,11 @@ import { appendsAtEnd, touchedTopLevelBlocks } from './touched-blocks'
 import { containsNode, localEditBlocks, touchedNeedsRecompute } from './local-edit'
 import { BalloonMarkersExtension } from './balloon-markers'
 import { installProseMirrorPerf } from './prosemirror-perf'
+import {
+  ALLOW_CELL_SELECTION_META,
+  consumeSuppressTableCellClick,
+  tableSelectionHandlesPlugin,
+} from './table-selection-handles'
 import type { EditorView } from '@tiptap/pm/view'
 import {
   CellSelection,
@@ -3433,6 +3438,8 @@ export function tableTextDragPlugin(): Plugin {
         if (
           !cellsSelected ||
           event.button !== 0 ||
+          event.detail >= 3 ||
+          consumeSuppressTableCellClick(view) ||
           event.shiftKey ||
           event.ctrlKey ||
           event.metaKey
@@ -3465,9 +3472,28 @@ export function tableTextDragPlugin(): Plugin {
           : null
       },
       handleDOMEvents: {
-        mousedown: (_view, event) => {
+        mousedown: (view, event) => {
           contextSelection = null
-          activeCell = event.button === 0 ? cellOf(event.target) : null
+          const hitCell = cellOf(event.target)
+          if (
+            hitCell &&
+            !hitCell.hasAttribute('data-grid-gap') &&
+            event.button === 0 &&
+            !event.shiftKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            view.state.selection instanceof NodeSelection &&
+            view.state.selection.node.type.spec.tableRole === 'table'
+          ) {
+            const coords = view.posAtCoords({ left: event.clientX, top: event.clientY })
+            if (coords) {
+              view.dispatch(
+                view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(coords.pos))),
+              )
+            }
+          }
+          // Triple-click triggers prosemirror-tables' single-cell CellSelection: allow it through.
+          activeCell = event.button === 0 && event.detail < 3 ? hitCell : null
           return false
         },
         keydown: () => {
@@ -3494,6 +3520,7 @@ export function tableTextDragPlugin(): Plugin {
     },
     filterTransaction: (tr) => {
       if (tr.docChanged || !(tr.selection instanceof CellSelection)) return true
+      if (tr.getMeta(ALLOW_CELL_SELECTION_META)) return true
       const sel = typeof window === 'undefined' ? null : window.getSelection()
       const has = !!sel && sel.rangeCount > 0 && !sel.isCollapsed
       const range = has ? sel!.getRangeAt(0) : null
@@ -3514,7 +3541,7 @@ export const DocTable = Node.create({
   content: 'docTableRow+',
   isolating: true,
   selectable: true,
-  draggable: true,
+  draggable: false,
   addAttributes() {
     return {
       docxIndex: { default: null as number | null },
@@ -4109,7 +4136,7 @@ export const NativeTableSupport = Extension.create({
       },
       Backspace: () =>
         this.editor.isEditable &&
-        deleteSelectedWholeTable(this.editor.state, this.editor.view.dispatch),
+        clearTableCellContents(this.editor.state, this.editor.view.dispatch),
       Delete: () =>
         this.editor.isEditable &&
         clearTableCellContents(this.editor.state, this.editor.view.dispatch),
@@ -4163,6 +4190,28 @@ export const NativeTableSupport = Extension.create({
         },
       }),
       tableEditing({ allowTableNodeSelection: true }),
+      // Keep Shift+Arrow* CellSelection clamped at table edges instead of falling through to native TextSelection
+      new Plugin({
+        props: {
+          handleKeyDown(view, event) {
+            if (
+              view.state.selection instanceof CellSelection &&
+              event.shiftKey &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !event.altKey &&
+              (event.key === 'ArrowLeft' ||
+                event.key === 'ArrowRight' ||
+                event.key === 'ArrowUp' ||
+                event.key === 'ArrowDown')
+            ) {
+              return true
+            }
+            return false
+          },
+        },
+      }),
+      tableSelectionHandlesPlugin(),
       tableTextDragPlugin(),
       // Word never ends a body with a table: without a paragraph below it the
       // caret can never leave the table (public issue #266)
@@ -4179,6 +4228,66 @@ export const NativeTableSupport = Extension.create({
           return newState.tr
             .insert(newState.doc.content.size, newState.schema.nodes.docParagraph.create())
             .setMeta(TRACK_IGNORE, true)
+        },
+      }),
+    ]
+  },
+})
+
+/**
+ * Serialize selected table ranges as TSV plain text (matching Word/Excel paste alongside HTML <table>)
+ * and preserve table structure + cell formatting when cutting selected cells (Cmd/Ctrl+X).
+ */
+export const TableClipboardSupport = Extension.create({
+  name: 'tableClipboardSupport',
+  priority: 200,
+  addProseMirrorPlugins() {
+    let cuttingTableCells = false
+    return [
+      new Plugin({
+        key: new PluginKey('tableClipboardSupport'),
+        props: {
+          clipboardTextSerializer: (slice, view) => {
+            const { selection } = view.state
+            const isTableSel =
+              selection instanceof CellSelection ||
+              (selection instanceof NodeSelection && selection.node.type.name === 'docTable')
+            if (!isTableSel) return ''
+            const rows: string[] = []
+            slice.content.descendants((node) => {
+              if (node.type.name !== 'docTableRow') return true
+              const cells: string[] = []
+              node.forEach((cell) => {
+                if (cell.attrs.gridGap) return
+                cells.push(cell.textBetween(0, cell.content.size, ' ').trim())
+              })
+              if (cells.length > 0) rows.push(cells.join('\t'))
+              return false
+            })
+            return rows.length > 0 ? rows.join('\n') : ''
+          },
+          handleDOMEvents: {
+            cut: (view) => {
+              if (!view.editable) return false
+              const { selection } = view.state
+              const isTableSel =
+                selection instanceof CellSelection ||
+                (selection instanceof NodeSelection && selection.node.type.name === 'docTable')
+              if (!isTableSel) return false
+              cuttingTableCells = true
+              queueMicrotask(() => {
+                cuttingTableCells = false
+                if (!view.isDestroyed) {
+                  clearTableCellContents(view.state, view.dispatch)
+                }
+              })
+              return false
+            },
+          },
+        },
+        filterTransaction: (tr) => {
+          if (cuttingTableCells && tr.getMeta('uiEvent') === 'cut') return false
+          return true
         },
       }),
     ]
@@ -8606,6 +8715,7 @@ export const editorExtensions = [
   PendingCommentHighlightExtension,
   ResolvedCommentsExtension,
   FieldCodesExtension,
+  TableClipboardSupport,
   NativeTableSupport,
   // after NativeTableSupport on purpose: its border drags (column resize,
   // row height) preventDefault on their mousedown, so the chain stops before

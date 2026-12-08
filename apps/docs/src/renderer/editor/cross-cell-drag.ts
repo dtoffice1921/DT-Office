@@ -165,12 +165,20 @@ export const CrossCellDrag = Extension.create({
               const root = view.dom.ownerDocument ?? document
               const onMove = (move: MouseEvent): void => {
                 if (!(move.buttons & 1)) return cleanup()
-                // pass the event through while the pointer stays in the cell
-                // the drag started in; once it crosses into another cell (or
-                // the gutter, or outside the table) stop it before it reaches
-                // prosemirror-tables' bubble listener, which would otherwise
-                // swap the text selection for a cell-selection rectangle
-                if (cellFromTarget(view, move.target) === anchorCell) return
+                const hitCell = cellFromTarget(view, move.target)
+                // Drags within the anchor cell pass through untouched.
+                if (hitCell === anchorCell) return
+                // Drags crossing into another cell of the SAME table belong to
+                // prosemirror-tables' rectangular Word CellSelection drag.
+                if (
+                  hitCell &&
+                  hitCell.closest('table.doc-table') === anchorCell.closest('table.doc-table')
+                ) {
+                  cleanup()
+                  return
+                }
+                // Only drags exiting the table into outer body text keep linear TextSelection.
+                move.preventDefault()
                 move.stopImmediatePropagation()
                 // keep the selection crossing even where the native drag would
                 // clamp: the head follows the pointer, the anchor stays put

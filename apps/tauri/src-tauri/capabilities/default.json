@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Editor and launcher windows: app commands and event listening only. Print windows (print-*) get no IPC.",
+  "windows": ["launcher", "doc-*"],
+  "permissions": ["core:event:default"]
+}

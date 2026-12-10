@@ -1,0 +1,58 @@
+//! Linux print backend (WebKitGTK). Not a shipping target: it exists so the
+//! whole export pipeline can be exercised on Linux CI and dev containers.
+
+use std::sync::{Arc, Mutex};
+
+use gtk::prelude::*;
+use webkit2gtk::{PrintOperation, PrintOperationExt};
+
+use crate::pdf::{Output, PrintOutcome, MARGIN_INCHES};
+
+type Done = Box<dyn FnOnce(PrintOutcome) + Send>;
+
+pub fn run(webview: webkit2gtk::WebView, output: Output, done: Done) {
+    let done = Arc::new(Mutex::new(Some(done)));
+    let finish = move |outcome: PrintOutcome| {
+        if let Some(done) = done.lock().unwrap().take() {
+            done(outcome);
+        }
+    };
+
+    let operation = PrintOperation::new(&webview);
+    let setup = gtk::PageSetup::new();
+    setup.set_paper_size(&gtk::PaperSize::new(Some("iso_a4")));
+    let margin_mm = MARGIN_INCHES * 25.4;
+    setup.set_top_margin(margin_mm, gtk::Unit::Mm);
+    setup.set_bottom_margin(margin_mm, gtk::Unit::Mm);
+    setup.set_left_margin(margin_mm, gtk::Unit::Mm);
+    setup.set_right_margin(margin_mm, gtk::Unit::Mm);
+    operation.set_page_setup(&setup);
+
+    let on_finish = finish.clone();
+    operation.connect_finished(move |_| on_finish(Ok(true)));
+    let on_fail = finish.clone();
+    operation.connect_failed(move |_, err| on_fail(Err(err.to_string())));
+
+    match output {
+        Output::File(path) => {
+            let settings = gtk::PrintSettings::new();
+            settings.set_printer("Print to File");
+            settings.set("output-file-format", Some("pdf"));
+            settings.set(
+                "output-uri",
+                Some(&format!("file://{}", path.to_string_lossy())),
+            );
+            operation.set_print_settings(&settings);
+            operation.print();
+        }
+        Output::Dialog => {
+            let parent = webview
+                .toplevel()
+                .and_then(|w| w.downcast::<gtk::Window>().ok());
+            let response = operation.run_dialog(parent.as_ref());
+            if response != webkit2gtk::PrintOperationResponse::Print {
+                finish(Ok(false));
+            }
+        }
+    }
+}

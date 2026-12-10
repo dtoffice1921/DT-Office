@@ -1,0 +1,140 @@
+name: Tauri macOS trial
+
+# Phase-1 Tauri build (apps/tauri): Markdown + HTML editors on a Rust shell.
+# Builds an unsigned macOS arm64 .app/.dmg, runs an unattended PDF export on
+# the runner, and measures it against the latest released Electron build.
+# Artifacts: "DT-Office-Lite-macos-arm64" (dmg + zipped .app) and
+# "tauri-mac-report" (PDFs, page renders, measurements). The Electron build and
+# its release automation are untouched.
+
+on:
+  pull_request:
+    paths:
+      - 'apps/tauri/**'
+      - 'apps/markdown/src/**'
+      - 'apps/html/src/**'
+      - '.github/workflows/tauri-mac.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: tauri-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable branch, 2026-07
+        with:
+          toolchain: stable
+          targets: aarch64-apple-darwin
+
+      - name: Cache cargo (tauri shell)
+        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        with:
+          workspaces: apps/tauri/src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Compat layer tests
+        run: npm run test -w @genoffice/tauri
+
+      - name: Rust unit tests
+        working-directory: apps/tauri/src-tauri
+        run: cargo test --target aarch64-apple-darwin
+
+      - name: Build app (unsigned, arm64)
+        run: npm run build:mac -w @genoffice/tauri
+
+      - name: Locate bundle
+        id: bundle
+        run: |
+          base=apps/tauri/src-tauri/target/aarch64-apple-darwin/release/bundle
+          app="$(find "$base/macos" -maxdepth 1 -name '*.app' | head -1)"
+          dmg="$(find "$base/dmg" -maxdepth 1 -name '*.dmg' | head -1)"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+          echo "dmg=$dmg" >> "$GITHUB_OUTPUT"
+          mkdir -p dist-mac
+          # ditto keeps the bundle's symlinks and exec bits inside the zip
+          ditto -c -k --keepParent "$app" "dist-mac/DT-Office-Lite-macos-arm64.app.zip"
+          cp "$dmg" dist-mac/
+          ls -la dist-mac
+
+      - name: Upload app
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: DT-Office-Lite-macos-arm64
+          path: dist-mac/
+          retention-days: 30
+
+      - name: PDF export smoke test
+        run: apps/tauri/scripts/mac/smoke-pdf.sh "${{ steps.bundle.outputs.app }}" report/pdf
+
+      - name: Fetch latest Electron release for comparison
+        id: electron
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p electron
+          gh release download --repo "${{ github.repository }}" --pattern '*arm64.dmg' --dir electron
+          dmg="$(ls electron/*.dmg | head -1)"
+          mount="$(hdiutil attach -nobrowse -readonly "$dmg" | awk -F'\t' '/\/Volumes\// {print $NF}' | tail -1)"
+          app="$(find "$mount" -maxdepth 1 -name '*.app' | head -1)"
+          cp -R "$app" electron/
+          hdiutil detach "$mount" -quiet || true
+          echo "app=$(find "$PWD/electron" -maxdepth 1 -name '*.app' | head -1)" >> "$GITHUB_OUTPUT"
+          echo "dmg_bytes=$(stat -f %z "$dmg")" >> "$GITHUB_OUTPUT"
+          echo "dmg_name=$(basename "$dmg")" >> "$GITHUB_OUTPUT"
+
+      - name: Measure size, launch time, memory
+        if: steps.electron.outcome == 'success'
+        continue-on-error: true
+        run: |
+          mkdir -p report
+          apps/tauri/scripts/mac/measure.sh "${{ steps.electron.outputs.app }}" "${{ steps.bundle.outputs.app }}" \
+            "$PWD/apps/tauri/tests/fixtures/sample.md" 3 | tee report/measure.md
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## DT Office Lite (Tauri, phase 1)"
+            echo
+            echo "Download dmg size: $(stat -f %z "${{ steps.bundle.outputs.dmg }}" 2>/dev/null || echo '?') bytes"
+            if [ -n "${{ steps.electron.outputs.dmg_name }}" ]; then
+              echo "Electron release dmg (${{ steps.electron.outputs.dmg_name }}): ${{ steps.electron.outputs.dmg_bytes }} bytes"
+            fi
+            echo
+            echo "### PDF export (unattended, on the runner)"
+            echo "| Document | PDF | Pages |"
+            echo "| --- | --- | --- |"
+            cat report/pdf/summary.md 2>/dev/null || echo "| (failed) | | |"
+            echo
+            echo "### Runner measurements (GitHub macOS VM, not your Mac)"
+            cat report/measure.md 2>/dev/null || echo "(not measured)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tauri-mac-report
+          path: report/
+          retention-days: 30

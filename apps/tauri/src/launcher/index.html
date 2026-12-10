@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DT Office</title>
+  </head>
+  <body>
+    <main id="root" class="launcher">
+      <h1 class="launcher-title">DT Office</h1>
+      <p class="launcher-subtitle" data-text="subtitle"></p>
+      <div class="launcher-actions">
+        <button type="button" class="launcher-card" data-action="new-markdown">
+          <span class="launcher-card-badge">MD</span>
+          <span class="launcher-card-label" data-text="newMarkdown"></span>
+        </button>
+        <button type="button" class="launcher-card" data-action="new-html">
+          <span class="launcher-card-badge">HTML</span>
+          <span class="launcher-card-label" data-text="newHtml"></span>
+        </button>
+        <button type="button" class="launcher-card" data-action="open">
+          <span class="launcher-card-badge">…</span>
+          <span class="launcher-card-label" data-text="open"></span>
+        </button>
+      </div>
+      <p class="launcher-note" data-text="note"></p>
+    </main>
+    <script type="module" src="./launcher.ts"></script>
+  </body>
+</html>

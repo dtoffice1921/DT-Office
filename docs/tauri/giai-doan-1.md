@@ -17,7 +17,18 @@ không bị thay đổi. Mã nằm trong `apps/tauri`, hướng dẫn kỹ thu�
 
 ## Số liệu trên macOS
 
-_Điền sau khi workflow chạy trên runner macOS của GitHub._
+Chưa có: workflow macOS chưa chạy được vì nhánh chưa đẩy lên GitHub (phiên
+làm việc chưa có quyền ghi vào repo). Khi workflow chạy, phần tóm tắt của lần
+chạy sẽ có dung lượng `.dmg`, kết quả xuất PDF trên Mac, thời gian mở cửa sổ
+đầu và RAM của cả bản Tauri lẫn bản Electron phát hành mới nhất.
+
+Số đo tạm trên Linux (chỉ để tham khảo, không phải máy đích):
+
+| Chỉ số | Bản Tauri (Linux, release) | Bản Electron v1.1.0 (macOS arm64) |
+| --- | --- | --- |
+| Tệp chạy | 8,6 MB (đã nhúng giao diện Markdown + HTML) | — |
+| Gói tải về | chưa có `.dmg` | 184 MB (`.dmg`) |
+| Từ lúc chạy tới khi tài liệu hiện nội dung | khoảng 0,9 giây (Xvfb, dựng hình bằng CPU) | chưa đo |
 
 ## Xuất PDF: cách làm và so sánh
 

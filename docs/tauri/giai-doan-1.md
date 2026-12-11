@@ -63,31 +63,33 @@ So sánh trên Linux, cùng một tài liệu in, giữa WebKitGTK (bản Tauri)
 Chromium (engine của `printToPDF` trong Electron):
 
 - bố cục, ngắt dòng, bảng, khối mã, ảnh, công thức: giống nhau;
-- chữ trong bản WebKit to hơn. Đã sửa, xem mục "Lề trang" bên dưới.
+- chữ trong bản WebKit to hơn. Đã sửa, xem mục "Lề trang và cỡ chữ" bên dưới.
 
-### Lề trang
+### Lề trang và cỡ chữ
 
 Bản Electron gọi `printToPDF` với lề 0,6 inch, nhưng Chromium ưu tiên lề do
 tài liệu tự đặt bằng `@page`. CSS in của Markdown đặt `@page { margin: 2cm }`
 nên PDF Markdown của Electron có lề 2 cm. WebKit bỏ qua `@page` và dùng lề
 0,6 inch, vì thế bản Lite có lề hẹp hơn. Bản Lite giờ đọc lề `@page` của
 tài liệu và đặt lề in theo đó (không có thì dùng 0,6 inch như Electron).
-Đo trên máy ảo macOS của GitHub, cùng tệp mẫu, PDF do chính bản Electron
-v1.0.7 xuất ra
-([lần chạy 48722746319](https://github.com/dtoffice1921/DT-Office/actions/runs/48722746319)):
+Bản Lite cũng phóng tài liệu in theo tỷ lệ 0,9375 (`zoom`): WebKit in 1 px
+CSS thành 0,8 pt (dàn trang rộng hơn 1,25 lần rồi thu lại), còn Chromium
+thành 0,75 pt, nên trước khi sửa chữ của Lite to hơn khoảng 6,7% (12,8 pt so
+với 12 pt).
 
-| PDF               | Lề trái (mm) | Lề trên (mm) | Cỡ chữ thân (pt) |
-| ----------------- | ------------ | ------------ | ---------------- |
-| Electron, `.md`   | 20,1         | 31,6         | 12,0             |
-| Lite, `.md`       | 20,0         | 32,4         | 12,8             |
-| Electron, `.html` | 17,2         | 22,1         | 12,0             |
-| Lite, `.html`     | 17,5         | 22,9         | 12,8             |
+Đo trên máy ảo macOS của GitHub sau khi sửa, cùng tệp mẫu, so với PDF do
+chính bản Electron v1.0.7 xuất ra
+([lần chạy 48726773533](https://github.com/dtoffice1921/DT-Office/actions/runs/48726773533)):
 
-Lề đã khớp, nhưng chữ của Lite to hơn khoảng 6,7%: WebKit in 1 px CSS
-thành 0,8 pt (dàn trang rộng hơn 1,25 lần rồi thu lại), còn Chromium thành
-0,75 pt. Bản Lite giờ phóng tài liệu in theo tỷ lệ 0,9375 (`zoom`), nên cỡ
-chữ và độ rộng dòng khớp Electron. Trên Linux sau khi sửa: chữ thân 12,0 pt ở
-cả hai bản, lề trái 20,0 mm (Lite) so với 20,1 mm, chỗ ngắt dòng giống nhau.
+| PDF               | Lề trái (mm) | Lề trên (mm) | Lề phải (mm) | Cỡ chữ thân (pt) |
+| ----------------- | ------------ | ------------ | ------------ | ---------------- |
+| Electron, `.md`   | 20,1         | 31,6         | 51,5         | 12,0             |
+| Lite, `.md`       | 20,0         | 31,8         | 51,5         | 12,0             |
+| Electron, `.html` | 17,2         | 22,1         | 94,6         | 12,0             |
+| Lite, `.html`     | 17,4         | 22,5         | 94,0         | 12,0             |
+
+Lề phải đo tới cuối dòng chữ dài nhất, nên lề phải bằng nhau cũng cho thấy
+dòng ngắt cùng chỗ.
 
 ## Những gì chưa chuyển (báo lỗi rõ hoặc trả rỗng)
 

@@ -4,7 +4,8 @@
 
 Needs PyMuPDF (`pip install pymupdf`). Margins are measured from the page edge
 to the outermost text on page 1, in millimetres; the body size is the most
-common span font size on that page, in points.
+common font size on that page weighted by character count, in points
+(engines split text into spans differently, so counting spans is unreliable).
 """
 
 import collections
@@ -30,7 +31,9 @@ def geometry(path):
     x0 = min(s["bbox"][0] for s in spans)
     y0 = min(s["bbox"][1] for s in spans)
     x1 = max(s["bbox"][2] for s in spans)
-    sizes = collections.Counter(round(s["size"], 1) for s in spans)
+    sizes = collections.Counter()
+    for s in spans:
+        sizes[round(s["size"], 1)] += len(s["text"].strip())
     return {
         "pages": doc.page_count,
         "page": (page.rect.width * MM_PER_PT, page.rect.height * MM_PER_PT),

@@ -6,11 +6,11 @@
  * pagination preview, one `.pv-page` per sheet, on paper of the document's
  * size with zero margins. Two engine differences are bridged here:
  *
- * - Scale. Chromium prints a CSS pixel as 0.75 pt; WebKit on macOS as 0.8 pt.
- *   Rust sets the print system's own scale (pdf.rs `sheet_scale`), folding in
- *   the renderer's print `scale` (print-zoom.ts), which is passed through. A
- *   CSS `html { zoom }` would do the same on screen, but WebKit then ignores
- *   the sheets' `break-after: page` and slices the print continuously.
+ * - Scale. Chromium prints a CSS pixel as 0.75 pt; WebKit lays a print job out
+ *   1.25x wider than the paper and shrinks it, so a pixel prints as 0.8 pt.
+ *   A print-only `html { zoom }` of 0.9375 makes the sheets land at Word's
+ *   size. The renderer's own print scale (print-zoom.ts: the preview zoomed by
+ *   the screen ratio, printed at its inverse) folds into the same zoom.
  * - Merging. Electron merges grouped exports and stamps the internal links
  *   with pdf-lib in the main process; here pdf-lib runs in the page and Rust
  *   only writes the finished bytes.
@@ -18,15 +18,29 @@
 import type { PdfInternalLink } from '../../../docs/src/shared/ipc'
 import { FALL_THROUGH, type HandlerContext, type JsHandler } from './ipc-renderer'
 
-const STYLE_ID = 'dto-tauri-print-style'
+/** CSS pixel to point ratio of Chromium (0.75) over WebKit's (0.8). */
+export const WEBKIT_PRINT_ZOOM = 0.75 / 0.8
+
+const STYLE_ID = 'dto-tauri-print-zoom'
+
+/** The zoom the print job needs for the renderer's own print `scale`. */
+export function printZoomFor(scale: unknown): number {
+  const s = typeof scale === 'number' && Number.isFinite(scale) && scale > 0 ? scale : 1
+  return WEBKIT_PRINT_ZOOM * s
+}
 
 /**
- * The style in place while a print job runs: it renders every preview sheet.
- * The sheets are `content-visibility: auto`, and WebKit's print operation on
- * macOS keeps the skipped (off-screen) ones empty even though the print
- * stylesheet asks for them.
+ * The style in place while a print job runs. Besides the zoom it renders every
+ * preview sheet on screen: the sheets are `content-visibility: auto`, and
+ * WebKit's print operation on macOS keeps the skipped (off-screen) ones
+ * empty even though the print stylesheet asks for them.
  */
-export const PRINT_STYLE = '.pv-page { content-visibility: visible !important; }'
+export function printStyleFor(scale: unknown): string {
+  return (
+    `.pv-page { content-visibility: visible !important; }\n` +
+    `@media print { html { zoom: ${printZoomFor(scale)} !important; } }`
+  )
+}
 
 function nextFrame(win: Window | null): Promise<void> {
   return new Promise((resolve) => {
@@ -39,15 +53,16 @@ function nextFrame(win: Window | null): Promise<void> {
 }
 
 /** Run `job` with the print style in place; it is removed afterwards. */
-export async function withPrintStyle<T>(
+export async function withPrintZoom<T>(
   doc: Document | undefined,
+  scale: unknown,
   job: () => Promise<T>,
 ): Promise<T> {
   if (!doc) return job()
   doc.getElementById(STYLE_ID)?.remove()
   const style = doc.createElement('style')
   style.id = STYLE_ID
-  style.textContent = PRINT_STYLE
+  style.textContent = printStyleFor(scale)
   doc.head.appendChild(style)
   try {
     // let the sheets that were skipped lay out and paint before printing
@@ -115,8 +130,8 @@ export function createDocsHandlers(
   doc: Document | undefined = globalThis.document,
 ): Record<string, JsHandler> {
   const printBuffer = (context: HandlerContext, w: unknown, h: unknown, scale: unknown) =>
-    withPrintStyle(doc, () =>
-      context.forwardInvoke('docs:print-pdf-buffer', [w, h, scale]),
+    withPrintZoom(doc, scale, () =>
+      context.forwardInvoke('docs:print-pdf-buffer', [w, h]),
     ) as Promise<PrintBuffer>
 
   return {
@@ -147,7 +162,7 @@ export function createDocsHandlers(
     },
     // (scale?, job?, paper?)
     'docs:print': (context, args) =>
-      withPrintStyle(doc, () => context.forwardInvoke('docs:print', args)),
+      withPrintZoom(doc, args[0], () => context.forwardInvoke('docs:print', args)),
     // Electron blocks the renderer here until the main process has the menu
     // request; nothing waits on it without a native context menu bridge
     'docs:context-menu-claim': () => null,

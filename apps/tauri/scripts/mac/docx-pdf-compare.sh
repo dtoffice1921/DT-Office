@@ -3,14 +3,10 @@
 # Electron built from this checkout (Chromium), then compare the PDFs word by
 # word (layout/pdf-compare.py).
 #
-# The Lite build exports twice: with the print system's own scale (what ships)
-# and, under DTO_PRINT_CSS_ZOOM=1, with the earlier print-only CSS zoom, so the
-# table shows which keeps the pages of the preview.
-#
 #   docx-pdf-compare.sh <DT Office Lite.app> <out-dir> <python with pymupdf>
 #
 # Needs `npm run build -w @genoffice/docs -w @genoffice/shell` for the Electron
-# side. Writes <out-dir>/{lite,lite-css,electron}/<name>.pdf, page-1 renders and
+# side. Writes <out-dir>/{lite,electron}/<name>.pdf, page-1 renders and
 # <out-dir>/pdf-compare.md.
 set -uo pipefail
 
@@ -23,7 +19,7 @@ corpus="$root/apps/docs/tests/pagination-corpus/docx"
 name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
 lite="$app/Contents/MacOS/$name"
 electron="$(cd "$root/apps/shell" && node -p "require('electron')")"
-mkdir -p "$out/lite" "$out/lite-css" "$out/electron"
+mkdir -p "$out/lite" "$out/electron"
 
 docs=(
   "$root/apps/tauri/tests/fixtures/sample-vatli.docx"
@@ -44,17 +40,12 @@ pairs=()
 for doc in "${docs[@]}"; do
   stem="$(basename "$doc" .docx)"
   echo "== $stem"
-  for variant in lite lite-css; do
-    tmp="$(mktemp -d)"
-    css=""
-    [ "$variant" = lite-css ] && css=1
-    DTO_PRINT_CSS_ZOOM="$css" DTO_SMOKE_EXPORT=1 DTO_EXPORT_DIR="$tmp" \
-      perl -e 'alarm shift; exec @ARGV' 120 "$lite" "$doc" \
-      >"$out/$variant/$stem.log" 2>&1 || echo "$variant export of $stem did not finish"
-    found="$(find "$tmp" -name '*.pdf' | head -1)"
-    [ -n "$found" ] && mv "$found" "$out/$variant/$stem.pdf"
-    rm -rf "$tmp"
-  done
+  tmp="$(mktemp -d)"
+  DTO_SMOKE_EXPORT=1 DTO_EXPORT_DIR="$tmp" perl -e 'alarm shift; exec @ARGV' 120 "$lite" "$doc" \
+    >"$out/lite/$stem.log" 2>&1 || echo "Lite export of $stem did not finish"
+  found="$(find "$tmp" -name '*.pdf' | head -1)"
+  [ -n "$found" ] && mv "$found" "$out/lite/$stem.pdf"
+  rm -rf "$tmp"
 
   data="$(mktemp -d)"
   echo '{"onboardingSeen":true}' >"$data/app-settings.json"
@@ -70,7 +61,6 @@ for doc in "${docs[@]}"; do
   done
   # a missing PDF shows as an error row in the table
   pairs+=("$stem=$out/electron/$stem.pdf,$out/lite/$stem.pdf")
-  pairs+=("$stem (css zoom)=$out/electron/$stem.pdf,$out/lite-css/$stem.pdf")
 done
 
 "$python" "$root/apps/tauri/scripts/layout/pdf-compare.py" --json "$out/pdf-compare.json" "${pairs[@]}" |

@@ -50,12 +50,9 @@ pub fn run(
     let on_fail = finish.clone();
     operation.connect_failed(move |_, err| on_fail(Err(err.to_string())));
 
-    // GtkPrintSettings counts the scale in percent
-    let scale = page.scale * 100.0;
     match output {
         Output::File(path) => {
             let settings = gtk::PrintSettings::new();
-            settings.set_scale(scale);
             settings.set_printer("Print to File");
             settings.set("output-file-format", Some("pdf"));
             settings.set(
@@ -66,9 +63,6 @@ pub fn run(
             operation.print();
         }
         Output::Dialog { .. } => {
-            let settings = gtk::PrintSettings::new();
-            settings.set_scale(scale);
-            operation.set_print_settings(&settings);
             let parent = parent.map(|w| w.upcast::<gtk::Window>());
             let response = operation.run_dialog(parent.as_ref());
             if response != webkit2gtk::PrintOperationResponse::Print {

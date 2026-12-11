@@ -85,8 +85,15 @@ const READY_MARK: &str = "__dto_print_ready__";
 /// It also reports the document's `@page` margins: Chromium's printToPDF lets
 /// them win over the margins Electron passes (the Markdown print CSS sets
 /// 2 cm), while WebKit ignores them, so they are applied natively instead.
+///
+/// And it zooms the document by 0.9375: WebKit prints a CSS pixel as 0.8 pt
+/// (1 pt per px, laid out 1.25x wider and shrunk to fit), Chromium as 0.75 pt
+/// (96 px per inch). With the zoom, text size and line width match Electron.
 const READY_SCRIPT: &str = r#"(function () {
   var original = document.title;
+  var root = document.documentElement;
+  var zoom = parseFloat(getComputedStyle(root).zoom) || 1;
+  root.style.zoom = String(zoom * 0.75 / 0.8);
   var perInch = { px: 96, in: 1, cm: 2.54, mm: 25.4, pt: 72, pc: 6, q: 101.6 };
   var toInches = function (value) {
     var m = /^(-?[0-9.]+)([a-z]*)$/i.exec(String(value).trim());

@@ -63,9 +63,7 @@ So sánh trên Linux, cùng một tài liệu in, giữa WebKitGTK (bản Tauri)
 Chromium (engine của `printToPDF` trong Electron):
 
 - bố cục, ngắt dòng, bảng, khối mã, ảnh, công thức: giống nhau;
-- chữ trong bản WebKit to hơn khoảng 15%. Đây là khác biệt về tỷ lệ in của
-  WebKit, cần đo lại trên WebKit của macOS. Nếu vẫn lệch, chỉnh tỷ lệ in
-  (`scalingFactor` của `NSPrintInfo`) là đủ, không phải đổi cách làm.
+- chữ trong bản WebKit to hơn. Đã sửa, xem mục "Lề trang" bên dưới.
 
 ### Lề trang
 
@@ -85,9 +83,11 @@ v1.0.7 xuất ra
 | Electron, `.html` | 17,2         | 22,1         | 12,0             |
 | Lite, `.html`     | 17,5         | 22,9         | 12,8             |
 
-Lề đã khớp. Còn lệch cỡ chữ: WebKit in 1 px CSS thành 0,8 pt, Chromium
-thành 0,75 pt, nên chữ của Lite to hơn khoảng 6,7%. Tài liệu dài vì thế
-có thể ngắt dòng, ngắt trang khác bản Electron.
+Lề đã khớp, nhưng chữ của Lite to hơn khoảng 6,7%: WebKit in 1 px CSS
+thành 0,8 pt (dàn trang rộng hơn 1,25 lần rồi thu lại), còn Chromium thành
+0,75 pt. Bản Lite giờ phóng tài liệu in theo tỷ lệ 0,9375 (`zoom`), nên cỡ
+chữ và độ rộng dòng khớp Electron. Trên Linux sau khi sửa: chữ thân 12,0 pt ở
+cả hai bản, lề trái 20,0 mm (Lite) so với 20,1 mm, chỗ ngắt dòng giống nhau.
 
 ## Những gì chưa chuyển (báo lỗi rõ hoặc trả rỗng)
 

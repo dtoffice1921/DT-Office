@@ -7,28 +7,47 @@ không bị thay đổi. Mã nằm trong `apps/tauri`, hướng dẫn kỹ thu�
 
 ## Kết quả chính
 
-| Hạng mục                       | Kết quả                                                                                                                               |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Vỏ Tauri chạy Markdown và HTML | Đạt. Giao diện web của hai ứng dụng và preload của chúng dùng lại nguyên vẹn, không sửa dòng nào.                                     |
-| Lớp tương thích IPC            | Đạt. Module `electron` được thay bằng shim JS; Rust trả lời theo đúng tên kênh cũ. Kênh chưa chuyển báo lỗi rõ tên.                   |
-| Mở, sửa, lưu                   | Đạt trên Linux/WebKitGTK: Markdown lưu lại giữ nguyên từng ký tự phần không sửa; đóng khi chưa lưu có hỏi Lưu / Không lưu / Hủy.      |
-| Xuất PDF                       | Đạt trên Linux/WebKitGTK (khổ A4, lề 0,6 inch, có in màu nền, ảnh, công thức KaTeX, bảng). Trên macOS: xem mục "Số liệu trên macOS".  |
-| Workflow build Mac             | `.github/workflows/tauri-mac.yml`: build `.app` + `.dmg` chưa ký, tự xuất PDF trên runner, đo so với bản Electron phát hành mới nhất. |
+| Hạng mục                       | Kết quả                                                                                                                                                                                       |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Vỏ Tauri chạy Markdown và HTML | Đạt. Giao diện web của hai ứng dụng và preload của chúng dùng lại nguyên vẹn, không sửa dòng nào.                                                                                             |
+| Lớp tương thích IPC            | Đạt. Module `electron` được thay bằng shim JS; Rust trả lời theo đúng tên kênh cũ. Kênh chưa chuyển báo lỗi rõ tên.                                                                           |
+| Mở, sửa, lưu                   | Đạt trên Linux/WebKitGTK: Markdown lưu lại giữ nguyên từng ký tự phần không sửa; đóng khi chưa lưu có hỏi Lưu / Không lưu / Hủy.                                                              |
+| Xuất PDF                       | Đạt trên Linux/WebKitGTK (khổ A4, lề 0,6 inch, có in màu nền, ảnh, công thức KaTeX, bảng) và trên máy ảo macOS (tự xuất được PDF cho cả hai mẫu). Chưa so bằng mắt với bản Electron trên Mac. |
+| Workflow build Mac             | `.github/workflows/tauri-mac.yml`: build `.app` + `.dmg` chưa ký, tự xuất PDF trên runner, đo so với bản Electron phát hành mới nhất.                                                         |
 
 ## Số liệu trên macOS
 
-Chưa có: workflow macOS chưa chạy được vì nhánh chưa đẩy lên GitHub (phiên
-làm việc chưa có quyền ghi vào repo). Khi workflow chạy, phần tóm tắt của lần
-chạy sẽ có dung lượng `.dmg`, kết quả xuất PDF trên Mac, thời gian mở cửa sổ
-đầu và RAM của cả bản Tauri lẫn bản Electron phát hành mới nhất.
+Đo tự động trên máy ảo macOS 26 arm64 của GitHub (lần chạy
+[48695985697](https://github.com/dtoffice1921/DT-Office/actions/runs/48695985697)),
+không phải máy của bạn. Máy ảo không có GPU nên số tuyệt đối sẽ khác, nhưng
+hai bản được đo trên cùng một máy nên có thể so sánh với nhau. Bản Electron
+dùng để so là v1.0.7, bản chính thức mới nhất (v1.1.0 đang là bản thử
+nghiệm).
 
-Số đo tạm trên Linux (chỉ để tham khảo, không phải máy đích):
+| Chỉ số                                         | DT Office Lite (Tauri)  | DT Office v1.0.7 (Electron) |
+| ---------------------------------------------- | ----------------------- | --------------------------- |
+| Gói tải về (`.dmg`)                            | 7,5 MB (7 463 275 byte) | 208 MB (207 926 198 byte)   |
+| Dung lượng sau khi cài (`.app`)                | 8 MB                    | 572 MB                      |
+| Thời gian tới cửa sổ đầu tiên (trung vị 3 lần) | 0,91 giây               | 2,10 giây                   |
+| RAM sau 10 giây, mở một tệp `.md`              | 327 MB                  | 755 MB                      |
 
-| Chỉ số                                     | Bản Tauri (Linux, release)                  | Bản Electron v1.1.0 (macOS arm64) |
-| ------------------------------------------ | ------------------------------------------- | --------------------------------- |
-| Tệp chạy                                   | 8,6 MB (đã nhúng giao diện Markdown + HTML) | —                                 |
-| Gói tải về                                 | chưa có `.dmg`                              | 184 MB (`.dmg`)                   |
-| Từ lúc chạy tới khi tài liệu hiện nội dung | khoảng 0,9 giây (Xvfb, dựng hình bằng CPU)  | chưa đo                           |
+RAM tính cả các tiến trình WebKit của hệ thống mà bản Tauri dùng. Lần mở
+đầu tiên trên máy ảo (chưa có bộ nhớ đệm) mất khoảng 7 giây mới hiện nội
+dung; các lần sau khoảng 1 đến 3 giây.
+
+Xuất PDF trên Mac chạy tự động, không cần thao tác:
+
+| Tài liệu      | Kết quả                     |
+| ------------- | --------------------------- |
+| `sample.md`   | PDF hợp lệ, 1 trang, 119 KB |
+| `sample.html` | PDF hợp lệ, 1 trang, 24 KB  |
+
+Tệp PDF và ảnh trang đầu nằm trong artifact `tauri-mac-report` của lần chạy.
+Chưa so bằng mắt với PDF của bản Electron trên Mac; việc này nằm trong danh
+sách thử bên dưới.
+
+Số đo tạm trên Linux trước đó (WebKitGTK, Xvfb): tệp chạy 8,6 MB, khoảng
+0,9 giây tới khi hiện nội dung.
 
 ## Xuất PDF: cách làm và so sánh
 

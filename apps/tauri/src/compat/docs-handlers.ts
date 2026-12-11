@@ -29,7 +29,30 @@ export function printZoomFor(scale: unknown): number {
   return WEBKIT_PRINT_ZOOM * s
 }
 
-/** Run `job` with the print-only zoom in place; it is removed afterwards. */
+/**
+ * The style in place while a print job runs. Besides the zoom it renders every
+ * preview sheet on screen: the sheets are `content-visibility: auto`, and
+ * WebKit's print operation on macOS keeps the skipped (off-screen) ones
+ * empty even though the print stylesheet asks for them.
+ */
+export function printStyleFor(scale: unknown): string {
+  return (
+    `.pv-page { content-visibility: visible !important; }\n` +
+    `@media print { html { zoom: ${printZoomFor(scale)} !important; } }`
+  )
+}
+
+function nextFrame(win: Window | null): Promise<void> {
+  return new Promise((resolve) => {
+    if (!win || typeof win.requestAnimationFrame !== 'function') {
+      setTimeout(resolve, 16)
+      return
+    }
+    win.requestAnimationFrame(() => resolve())
+  })
+}
+
+/** Run `job` with the print style in place; it is removed afterwards. */
 export async function withPrintZoom<T>(
   doc: Document | undefined,
   scale: unknown,
@@ -39,9 +62,12 @@ export async function withPrintZoom<T>(
   doc.getElementById(STYLE_ID)?.remove()
   const style = doc.createElement('style')
   style.id = STYLE_ID
-  style.textContent = `@media print { html { zoom: ${printZoomFor(scale)} !important; } }`
+  style.textContent = printStyleFor(scale)
   doc.head.appendChild(style)
   try {
+    // let the sheets that were skipped lay out and paint before printing
+    await nextFrame(doc.defaultView)
+    await nextFrame(doc.defaultView)
     return await job()
   } finally {
     style.remove()

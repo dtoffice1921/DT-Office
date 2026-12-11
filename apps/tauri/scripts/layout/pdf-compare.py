@@ -25,8 +25,10 @@ def words(path):
     out = []
     starts = []
     sizes = []
+    per_page = []
     for index, page in enumerate(doc):
         page_words = page.get_text("words")
+        per_page.append(len(page_words))
         page_words.sort(key=lambda w: (w[5], w[6], w[7]))  # block, line, word order
         starts.append(len(out))
         for x0, y0, x1, y1, text, *_ in page_words:
@@ -42,6 +44,7 @@ def words(path):
                         body[round(span["size"], 1)] += len(text)
     return {
         "words": out,
+        "per_page": per_page,
         "starts": starts,
         "sizes": sizes,
         "body": body.most_common(1)[0][0] if body else None,
@@ -67,6 +70,9 @@ def compare(reference, candidate):
             pairs.append((block.a + k, block.b + k))
     dx = []
     dy = []
+    # signed vertical shift of the first matched word of each page: a constant
+    # value is a different top margin, a growing one a different line height
+    page_top_dy = {}
     same_page = 0
     mapping = {}
     for a, b in pairs:
@@ -77,6 +83,7 @@ def compare(reference, candidate):
             same_page += 1
             dx.append(abs(ra[2] - cb[2]) * MM_PER_PT)
             dy.append(abs(ra[3] - cb[3]) * MM_PER_PT)
+            page_top_dy.setdefault(ra[1], (cb[3] - ra[3]) * MM_PER_PT)
     # a page break matches when the first word of a reference page is matched to
     # the first word of the candidate page with the same number
     breaks_total = len(ref["starts"])
@@ -107,6 +114,8 @@ def compare(reference, candidate):
         "dx_p95": percentile(dx, 0.95),
         "dy_p95": percentile(dy, 0.95),
         "body_pt": [ref["body"], cand["body"]],
+        "words_per_page": [ref["per_page"], cand["per_page"]],
+        "page_top_dy": [round(page_top_dy[k], 2) for k in sorted(page_top_dy)],
     }
 
 
@@ -147,6 +156,13 @@ def main(argv):
             f"| {fmt(r['dy_median'])} / {fmt(r['dy_p95'])} "
             f"| {r['body_pt'][0]} / {r['body_pt'][1]} |"
         )
+    print()
+    print("Words per page (reference / new) and the vertical shift (mm) of the first matched word of each page:")
+    print()
+    for name, r in results.items():
+        if "error" in r:
+            continue
+        print(f"- {name}: {r['words_per_page'][0]} / {r['words_per_page'][1]}; shift {r['page_top_dy']}")
     if json_out:
         with open(json_out, "w", encoding="utf-8") as handle:
             json.dump(results, handle, indent=2)

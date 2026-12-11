@@ -45,6 +45,7 @@ describe('print zoom', () => {
     expect(answer).toBe(7)
     expect(during).toContain('@media print')
     expect(during).toContain('zoom: 0.9375')
+    expect(during).toContain('.pv-page { content-visibility: visible !important; }')
     expect(document.getElementById('dto-tauri-print-zoom')).toBeNull()
   })
 

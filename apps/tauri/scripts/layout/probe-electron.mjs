@@ -9,7 +9,7 @@
 // `build-web.mjs probe`) and runs it with the truth cases.
 /* global window, location -- page.evaluate callbacks run in the editor page */
 import { createRequire } from 'node:module'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { layoutTargets, option, repoRoot } from './targets.mjs'
@@ -68,7 +68,9 @@ async function run(target) {
       BrowserWindow.getAllWindows()[0]?.setBounds({ x: 0, y: 0, width: 1360, height: 1500 })
     })
     await sleep(500)
-    await page.addScriptTag({ path: PROBE })
+    // the editor's CSP refuses inline scripts; evaluating over the DevTools
+    // protocol is not subject to it
+    await page.evaluate(readFileSync(PROBE, 'utf8'))
     const result = await page.evaluate(
       ([cases]) => window.__dtoLayoutProbe(cases, 'chromium'),
       [target.cases ?? []],

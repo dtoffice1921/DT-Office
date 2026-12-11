@@ -177,6 +177,7 @@ jobs:
         run: |
           node apps/tauri/scripts/layout/compare.mjs --tauri report/layout/tauri.json \
             --electron report/layout/electron.json --out report/layout.md --json report/layout/summary.json
+          cat report/layout.md
 
       - name: Compare Word PDF exports with Electron
         if: steps.electron_src.outcome == 'success'

@@ -260,4 +260,3 @@ if (disagreements.length === 0) lines.push('| (none) | | | | | | |')
 
 writeFileSync(out, `${lines.join('\n')}\n`)
 if (jsonOut) writeFileSync(jsonOut, JSON.stringify({ tally, docs, cases: caseRows }, null, 1))
-console.log(lines.slice(0, 16).join('\n'))

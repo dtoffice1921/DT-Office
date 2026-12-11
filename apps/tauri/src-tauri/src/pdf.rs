@@ -111,6 +111,7 @@ impl Page {
         }
     }
 
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn is_a4(&self) -> bool {
         (self.width - A4_POINTS.0).abs() < 0.5 && (self.height - A4_POINTS.1).abs() < 0.5
     }

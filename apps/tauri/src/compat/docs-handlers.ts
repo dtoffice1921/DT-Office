@@ -4,7 +4,15 @@
  *
  * The editor prints its own window: its print stylesheet shows only the
  * pagination preview, one `.pv-page` per sheet, on paper of the document's
- * size with zero margins. Two engine differences are bridged here:
+ * size with zero margins.
+ *
+ * On macOS the sheets are taken one by one instead (sheets_macos.rs): the web
+ * view lays the page out for print media, WebKit makes a one-page PDF of each
+ * sheet's rectangle, and pdf-lib scales every sheet onto its paper and joins
+ * them. WebKit's own print pagination slices the preview continuously and
+ * drifts about 4 mm per page from the sheets. Where that path is missing
+ * (Linux, macOS 10) the print path below runs. Two engine differences are
+ * bridged on it:
  *
  * - Scale. Chromium prints a CSS pixel as 0.75 pt; WebKit lays a print job out
  *   1.25x wider than the paper and shrinks it, so a pixel prints as 0.8 pt.
@@ -16,7 +24,7 @@
  *   only writes the finished bytes.
  */
 import type { PdfInternalLink } from '../../../docs/src/shared/ipc'
-import { FALL_THROUGH, type HandlerContext, type JsHandler } from './ipc-renderer'
+import { bytesToBase64, FALL_THROUGH, type HandlerContext, type JsHandler } from './ipc-renderer'
 
 /** CSS pixel to point ratio of Chromium (0.75) over WebKit's (0.8). */
 export const WEBKIT_PRINT_ZOOM = 0.75 / 0.8
@@ -71,6 +79,110 @@ export async function withPrintZoom<T>(
     return await job()
   } finally {
     style.remove()
+  }
+}
+
+/** Paper size in points. */
+export interface Paper {
+  width: number
+  height: number
+}
+
+const TWIPS_PER_POINT = 20
+
+/** The paper of a `widthTwips`/`heightTwips` pair, or null when invalid. */
+export function paperFromTwips(width: unknown, height: unknown): Paper | null {
+  const w = Number(width) / TWIPS_PER_POINT
+  const h = Number(height) / TWIPS_PER_POINT
+  return Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0 ? { width: w, height: h } : null
+}
+
+/** A4, for a print request that names no paper. */
+export const A4: Paper = { width: 595.2756, height: 841.8898 }
+
+const CAPTURE_STYLE_ID = 'dto-tauri-sheet-capture'
+
+/**
+ * While sheets are captured: every sheet rendered, and the document itself
+ * as tall as its sheets, so page coordinates reach the last one.
+ */
+export const CAPTURE_STYLE =
+  '.pv-page { content-visibility: visible !important; }\n' +
+  '@media print { html, body { height: auto !important; overflow: visible !important; } }'
+
+/**
+ * The capture rectangles in page coordinates (CSS px): each sheet's own box,
+ * its height taken from the paper so the scale onto the paper is uniform.
+ */
+export function sheetRects(doc: Document, paper: Paper): number[][] {
+  const win = doc.defaultView
+  const scrollX = win?.scrollX ?? 0
+  const scrollY = win?.scrollY ?? 0
+  return Array.from(doc.querySelectorAll<HTMLElement>('.pv-page'))
+    .filter((sheet) => !sheet.classList.contains('pv-print-skip'))
+    .map((sheet) => sheet.getBoundingClientRect())
+    .filter((rect) => rect.width > 0 && rect.height > 0)
+    .map((rect) => [
+      rect.left + scrollX,
+      rect.top + scrollY,
+      rect.width,
+      (rect.width * paper.height) / paper.width,
+    ])
+}
+
+/** One PDF from one-page sheet PDFs, each scaled onto `paper`. */
+export async function joinSheets(parts: Uint8Array[], paper: Paper): Promise<Uint8Array> {
+  const { PDFDocument } = await import('pdf-lib')
+  const joined = await PDFDocument.create()
+  for (const bytes of parts) {
+    const sheet = await PDFDocument.load(bytes)
+    const [page] = await joined.copyPages(sheet, [0])
+    const { width, height } = page.getSize()
+    page.scale(paper.width / width, paper.height / height)
+    joined.addPage(page)
+  }
+  return joined.save()
+}
+
+interface CaptureAnswer {
+  ok?: boolean
+  parts?: unknown
+  error?: string
+}
+
+/**
+ * The job's sheets as one PDF on `paper`, or null where this path is missing
+ * and the print path has to run. A failed capture is an error.
+ */
+export async function captureSheets(
+  context: HandlerContext,
+  doc: Document | undefined,
+  paper: Paper,
+): Promise<Uint8Array | null> {
+  if (!doc) return null
+  const media = (await context.forwardInvoke('docs:sheets-media', [true])) as CaptureAnswer | null
+  if (!media?.ok) return null
+  doc.getElementById(CAPTURE_STYLE_ID)?.remove()
+  const style = doc.createElement('style')
+  style.id = CAPTURE_STYLE_ID
+  style.textContent = CAPTURE_STYLE
+  doc.head.appendChild(style)
+  try {
+    await nextFrame(doc.defaultView)
+    await nextFrame(doc.defaultView)
+    const rects = sheetRects(doc, paper)
+    if (rects.length === 0) throw new Error('no sheets to export')
+    const answer = (await context.forwardInvoke('docs:sheets-capture', [
+      rects,
+    ])) as CaptureAnswer | null
+    const parts = answer?.parts
+    if (!answer?.ok || !Array.isArray(parts) || parts.some((p) => typeof p !== 'string')) {
+      throw new Error(answer?.error ?? 'sheet capture failed')
+    }
+    return await joinSheets((parts as string[]).map(base64ToBytes), paper)
+  } finally {
+    style.remove()
+    await context.forwardInvoke('docs:sheets-media', [false])
   }
 }
 
@@ -134,18 +246,44 @@ export function createDocsHandlers(
       context.forwardInvoke('docs:print-pdf-buffer', [w, h]),
     ) as Promise<PrintBuffer>
 
+  /** The job as PDF bytes: sheet by sheet where possible, else printed. */
+  const jobPdf = async (
+    context: HandlerContext,
+    w: unknown,
+    h: unknown,
+    scale: unknown,
+  ): Promise<{ bytes?: Uint8Array; error?: string }> => {
+    const paper = paperFromTwips(w, h)
+    if (paper) {
+      try {
+        const bytes = await captureSheets(context, doc, paper)
+        if (bytes) return { bytes }
+      } catch (error) {
+        return { error: String(error) }
+      }
+    }
+    const printed = await printBuffer(context, w, h, scale)
+    if (!printed?.ok || typeof printed.base64 !== 'string') {
+      return { error: printed?.error ?? 'print failed' }
+    }
+    return { bytes: base64ToBytes(printed.base64) }
+  }
+
   return {
     // (defaultName, pageWidthTwips, pageHeightTwips, outPath?, scale?, links?)
     'docs:export-pdf': async (context, args) => {
       const [defaultName, w, h, outPath, scale, links] = args
-      const printed = await printBuffer(context, w, h, scale)
-      if (!printed?.ok || typeof printed.base64 !== 'string') {
-        return { ok: false, error: printed?.error ?? 'print failed' }
-      }
-      return writeMerged(context, defaultName, [base64ToBytes(printed.base64)], outPath, links)
+      const job = await jobPdf(context, w, h, scale)
+      if (!job.bytes) return { ok: false, error: job.error }
+      return writeMerged(context, defaultName, [job.bytes], outPath, links)
     },
     // (pageWidthTwips, pageHeightTwips, scale?)
-    'docs:print-pdf-buffer': (context, args) => printBuffer(context, args[0], args[1], args[2]),
+    'docs:print-pdf-buffer': async (context, args) => {
+      const job = await jobPdf(context, args[0], args[1], args[2])
+      return job.bytes
+        ? { ok: true, base64: bytesToBase64(job.bytes) }
+        : { ok: false, error: job.error }
+    },
     // (defaultName, base64Parts, outPath?, links?)
     'docs:save-merged-pdf': (context, args) => {
       const [defaultName, base64Parts, outPath, links] = args
@@ -160,9 +298,29 @@ export function createDocsHandlers(
         links,
       )
     },
-    // (scale?, job?, paper?)
-    'docs:print': (context, args) =>
-      withPrintZoom(doc, args[0], () => context.forwardInvoke('docs:print', args)),
+    // (scale?, job?, paper?): the finished sheets in the system print panel,
+    // else the window printed through WebKit's own pagination
+    'docs:print': async (context, args) => {
+      const given = args[2] as { widthTwips?: unknown; heightTwips?: unknown } | null | undefined
+      const paper = paperFromTwips(given?.widthTwips, given?.heightTwips) ?? A4
+      let bytes: Uint8Array | null
+      try {
+        bytes = await captureSheets(context, doc, paper)
+      } catch (error) {
+        return { ok: false, error: String(error) }
+      }
+      if (!bytes) {
+        return withPrintZoom(doc, args[0], () => context.forwardInvoke('docs:print', args))
+      }
+      const printed = (await context.forwardInvoke('docs:print-pdf-document', [
+        bytes,
+        given ?? null,
+      ])) as { ok?: boolean; unsupported?: boolean } | null
+      if (printed?.unsupported) {
+        return withPrintZoom(doc, args[0], () => context.forwardInvoke('docs:print', args))
+      }
+      return printed
+    },
     // Electron blocks the renderer here until the main process has the menu
     // request; nothing waits on it without a native context menu bridge
     'docs:context-menu-claim': () => null,

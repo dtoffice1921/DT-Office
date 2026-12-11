@@ -188,6 +188,48 @@ jobs:
           apps/tauri/scripts/mac/docx-pdf-compare.sh "${{ steps.bundle.outputs.app }}" report/docx-pdf \
             "$RUNNER_TEMP/pyv2/bin/python"
 
+      # Phase 2b trial: the same measurements with the page laid out four
+      # times finer than it shows (DTO_LAYOUT_SCALE, see windows.rs).
+      - name: Word layout probe (Lite, WebKit, layout scale 4)
+        continue-on-error: true
+        env:
+          DTO_LAYOUT_SCALE: '4'
+        run: |
+          app="${{ steps.bundle.outputs.app }}"
+          name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+          node apps/tauri/scripts/layout/probe-tauri.mjs --exe "$app/Contents/MacOS/$name" \
+            --out report/layout/tauri-scale4.json | tee report/layout/tauri-scale4.log
+          node apps/tauri/scripts/layout/compare.mjs --tauri report/layout/tauri-scale4.json \
+            --electron report/layout/electron.json --out report/layout-scale4.md \
+            --json report/layout/summary-scale4.json
+          cat report/layout-scale4.md
+
+      - name: Compare Word PDF exports with Electron (layout scale 4)
+        if: steps.electron_src.outcome == 'success'
+        continue-on-error: true
+        env:
+          DTO_LAYOUT_SCALE: '4'
+          REUSE_ELECTRON: report/docx-pdf
+        run: |
+          apps/tauri/scripts/mac/docx-pdf-compare.sh "${{ steps.bundle.outputs.app }}" report/docx-pdf-scale4 \
+            "$RUNNER_TEMP/pyv2/bin/python"
+
+      - name: Screenshots (layout scale 1 and 4)
+        continue-on-error: true
+        run: |
+          app="${{ steps.bundle.outputs.app }}"
+          name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+          mkdir -p report/screens
+          for scale in 1 4; do
+            DTO_LAYOUT_SCALE=$scale "$app/Contents/MacOS/$name" "$PWD/apps/tauri/tests/fixtures/sample-vatli.docx" \
+              >"report/screens/scale$scale.log" 2>&1 &
+            pid=$!
+            sleep 15
+            screencapture -x "report/screens/scale$scale.png" || echo "no screenshot"
+            kill "$pid" 2>/dev/null || true
+            sleep 2
+          done
+
       - name: Summary
         if: always()
         run: |
@@ -211,6 +253,11 @@ jobs:
             cat report/docx-pdf/pdf-compare.md 2>/dev/null || echo "(not measured)"
             echo
             cat report/layout.md 2>/dev/null || echo "(Word layout not measured)"
+            echo
+            echo "### Trial: layout scale 4 (Word PDF export, then layout)"
+            cat report/docx-pdf-scale4/pdf-compare.md 2>/dev/null || echo "(not measured)"
+            echo
+            cat report/layout-scale4.md 2>/dev/null || echo "(not measured)"
             echo
             echo "### Runner measurements (GitHub macOS VM, not your Mac)"
             cat report/measure.md 2>/dev/null || echo "(not measured)"

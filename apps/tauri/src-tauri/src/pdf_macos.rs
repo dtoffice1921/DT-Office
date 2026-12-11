@@ -137,6 +137,11 @@ pub fn run(webview: *mut c_void, ns_window: *mut c_void, output: Output, page: P
         view.setFrame(frame);
     }
 
+    run_modal(&operation, window, to_file, done);
+}
+
+/// Run a print operation attached to `window`; `done` gets the outcome.
+pub fn run_modal(operation: &NSPrintOperation, window: &NSWindow, to_file: bool, done: Done) {
     let delegate = PrintDelegate::new(done, to_file);
     LIVE.with(|live| live.borrow_mut().push(delegate.clone()));
     unsafe {

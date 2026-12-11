@@ -28,7 +28,7 @@ function run(target, work) {
     ...process.env,
     DTO_LAYOUT_PROBE_OUT: resultFile,
     DTO_LAYOUT_PROBE_CASES: casesFile,
-    DTO_WINDOW_SIZE: '1360x1500',
+    DTO_WINDOW_SIZE: process.env.DTO_WINDOW_SIZE ?? '1360x1500',
   }
   const headless = process.platform === 'linux' && !process.env.DISPLAY
   const [cmd, args] = headless

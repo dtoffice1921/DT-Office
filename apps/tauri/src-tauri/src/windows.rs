@@ -67,10 +67,50 @@ pub fn open_document(
         // handler would swallow them
         .disable_drag_drop_handler()
         .build();
-    if built.is_err() {
-        state.docs.lock().unwrap().remove(&label);
+    match &built {
+        Ok(window) => {
+            if let Some(scale) = layout_scale() {
+                apply_layout_scale(window, scale);
+            }
+        }
+        Err(_) => {
+            state.docs.lock().unwrap().remove(&label);
+        }
     }
     built
+}
+
+/// DTO_LAYOUT_SCALE=N (trial): lay the Word page out N times finer than it
+/// shows, so WebKit's whole-pixel line heights land within 1/N px of
+/// Chromium's (see sheets_macos::set_layout_scale).
+fn layout_scale() -> Option<f64> {
+    std::env::var("DTO_LAYOUT_SCALE")
+        .ok()?
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|z| (1.0..=8.0).contains(z) && *z != 1.0)
+}
+
+#[cfg(target_os = "macos")]
+fn apply_layout_scale(window: &tauri::WebviewWindow, scale: f64) {
+    let applied = window.with_webview(move |webview| {
+        if let Err(err) = crate::sheets_macos::set_layout_scale(webview.inner(), scale) {
+            eprintln!("[dt-office] layout scale {scale}: {err}");
+        }
+    });
+    if let Err(err) = applied {
+        eprintln!("[dt-office] layout scale {scale}: {err}");
+    }
+}
+
+/// Elsewhere only page zoom: the CSS viewport shrinks N times, so this is for
+/// measurement runs with an N times larger window (DTO_WINDOW_SIZE).
+#[cfg(not(target_os = "macos"))]
+fn apply_layout_scale(window: &tauri::WebviewWindow, scale: f64) {
+    if let Err(err) = window.set_zoom(scale) {
+        eprintln!("[dt-office] layout scale {scale}: {err}");
+    }
 }
 
 /// Document window size; DTO_WINDOW_SIZE=WxH overrides it for measurement

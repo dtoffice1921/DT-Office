@@ -15,6 +15,8 @@ mod pdf_linux;
 #[cfg(target_os = "macos")]
 mod pdf_macos;
 mod protocols;
+#[cfg(target_os = "macos")]
+mod sheets_macos;
 mod state;
 mod strings;
 mod windows;

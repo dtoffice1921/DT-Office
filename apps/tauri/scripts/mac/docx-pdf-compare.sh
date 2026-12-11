@@ -7,7 +7,9 @@
 #
 # Needs `npm run build -w @genoffice/docs -w @genoffice/shell` for the Electron
 # side. Writes <out-dir>/{lite,electron}/<name>.pdf, page-1 renders and
-# <out-dir>/pdf-compare.md.
+# <out-dir>/pdf-compare.md. With REUSE_ELECTRON=<dir> the Electron PDFs come
+# from an earlier run's <dir>/electron instead (Lite-only variants such as
+# DTO_LAYOUT_SCALE).
 set -uo pipefail
 
 app="$1"
@@ -47,13 +49,17 @@ for doc in "${docs[@]}"; do
   [ -n "$found" ] && mv "$found" "$out/lite/$stem.pdf"
   rm -rf "$tmp"
 
-  data="$(mktemp -d)"
-  echo '{"onboardingSeen":true}' >"$data/app-settings.json"
-  GENOFFICE_USER_DATA="$data" GENOFFICE_SKIP_EXTERNAL_CACHE=1 GENOFFICE_NO_SPARE_VIEW=1 GENOFFICE_LANG=en \
-    perl -e 'alarm shift; exec @ARGV' 120 "$electron" "$root/apps/shell" \
-    --headless-export "$doc" --to pdf --out "$out/electron/$stem.pdf" \
-    >"$out/electron/$stem.log" 2>&1 || echo "Electron export of $stem did not finish"
-  rm -rf "$data"
+  if [ -n "${REUSE_ELECTRON:-}" ]; then
+    cp "$REUSE_ELECTRON/electron/$stem.pdf" "$out/electron/" 2>/dev/null || true
+  else
+    data="$(mktemp -d)"
+    echo '{"onboardingSeen":true}' >"$data/app-settings.json"
+    GENOFFICE_USER_DATA="$data" GENOFFICE_SKIP_EXTERNAL_CACHE=1 GENOFFICE_NO_SPARE_VIEW=1 GENOFFICE_LANG=en \
+      perl -e 'alarm shift; exec @ARGV' 120 "$electron" "$root/apps/shell" \
+      --headless-export "$doc" --to pdf --out "$out/electron/$stem.pdf" \
+      >"$out/electron/$stem.log" 2>&1 || echo "Electron export of $stem did not finish"
+    rm -rf "$data"
+  fi
 
   for side in lite electron; do
     [ -f "$out/$side/$stem.pdf" ] &&

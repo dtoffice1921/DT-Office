@@ -359,6 +359,10 @@ pub async fn dispatch(
         "print-pdf-buffer" => print_pdf_buffer(app, window, args).await,
         "write-merged-pdf" => write_merged_pdf(app, window, args).await,
         "print" => print(app, window, args).await,
+        // sheet-by-sheet PDF (macOS): sheets_macos.rs, docs-handlers.ts
+        "sheets-media" => sheets_media(window, args).await,
+        "sheets-capture" => sheets_capture(window, args).await,
+        "print-pdf-document" => print_pdf_document(window, args).await,
         // no printer list yet: the print dialog offers the system panel
         "printers" => Ok(json!({
             "printers": [],
@@ -639,6 +643,148 @@ async fn print(app: &AppHandle, window: &WebviewWindow, args: &[Value]) -> IpcRe
     }
 }
 
+// ---- sheet-by-sheet PDF (macOS) ----
+
+/// Most sheets one export may capture: a guard against a runaway request.
+const MAX_SHEETS: usize = 5000;
+
+#[cfg(not(target_os = "macos"))]
+fn unsupported() -> IpcResult {
+    Ok(json!({ "ok": false, "unsupported": true }))
+}
+
+/// Parses `[[x, y, width, height], ...]` in CSS px; `None` if any is invalid.
+fn sheet_rects(value: &Value) -> Option<Vec<[f64; 4]>> {
+    let list = value.as_array()?;
+    if list.is_empty() || list.len() > MAX_SHEETS {
+        return None;
+    }
+    list.iter()
+        .map(|rect| {
+            let n: Vec<f64> = rect.as_array()?.iter().filter_map(Value::as_f64).collect();
+            let ok = n.len() == 4
+                && n.iter().all(|v| v.is_finite())
+                && n[2] > 0.0
+                && n[3] > 0.0
+                && n[2] < 100_000.0
+                && n[3] < 100_000.0;
+            ok.then(|| [n[0], n[1], n[2], n[3]])
+        })
+        .collect()
+}
+
+/// Run `job` on the main thread with the window's web view and NSWindow.
+#[cfg(target_os = "macos")]
+async fn on_web_view<T: Send + 'static>(
+    window: &WebviewWindow,
+    job: impl FnOnce(*mut std::ffi::c_void, *mut std::ffi::c_void, Box<dyn FnOnce(T) + Send>)
+        + Send
+        + 'static,
+    limit: Duration,
+) -> Result<T, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel::<T>();
+    let reply: Box<dyn FnOnce(T) + Send> = Box::new(move |value| {
+        let _ = tx.send(value);
+    });
+    window
+        .with_webview(move |webview| job(webview.inner(), webview.ns_window(), reply))
+        .map_err(|e| e.to_string())?;
+    match tokio::time::timeout(limit, rx).await {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(_)) => Err("the web view did not answer".into()),
+        Err(_) => Err("the web view timed out".into()),
+    }
+}
+
+/// `docs:sheets-media(print: bool)`: lay the page out for print or screen media.
+#[cfg(target_os = "macos")]
+async fn sheets_media(window: &WebviewWindow, args: &[Value]) -> IpcResult {
+    let on = arg(args, 0).as_bool() == Some(true);
+    let done = on_web_view(
+        window,
+        move |view, _, reply| reply(crate::sheets_macos::set_print_media(view, on)),
+        Duration::from_secs(10),
+    )
+    .await
+    .and_then(|r| r);
+    Ok(match done {
+        Ok(()) => json!({ "ok": true }),
+        Err(error) => json!({ "ok": false, "unsupported": true, "error": error }),
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn sheets_media(_window: &WebviewWindow, _args: &[Value]) -> IpcResult {
+    unsupported()
+}
+
+/// `docs:sheets-capture(rects)`: each sheet as a one-page PDF, in base64.
+async fn sheets_capture(window: &WebviewWindow, args: &[Value]) -> IpcResult {
+    let Some(rects) = sheet_rects(arg(args, 0)) else {
+        return Ok(json!({ "ok": false, "error": "docs: bad sheet list" }));
+    };
+    #[cfg(target_os = "macos")]
+    {
+        let mut parts = Vec::with_capacity(rects.len());
+        for rect in rects {
+            let captured = on_web_view(
+                window,
+                move |view, _, reply| crate::sheets_macos::capture(view, rect, reply),
+                Duration::from_secs(60),
+            )
+            .await
+            .and_then(|r| r);
+            match captured {
+                Ok(bytes) => parts.push(base64::engine::general_purpose::STANDARD.encode(bytes)),
+                Err(error) => return Ok(json!({ "ok": false, "error": error })),
+            }
+        }
+        Ok(json!({ "ok": true, "parts": parts }))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (window, rects);
+        unsupported()
+    }
+}
+
+/// `docs:print-pdf-document(bytes, paper?)`: the print panel for a finished PDF.
+async fn print_pdf_document(window: &WebviewWindow, args: &[Value]) -> IpcResult {
+    let Some(bytes) = bytes_arg(arg(args, 0)) else {
+        return Ok(json!({ "ok": false, "error": "docs: bad print request" }));
+    };
+    let paper = arg(args, 1);
+    let (w, h) = paper
+        .get("widthTwips")
+        .zip(paper.get("heightTwips"))
+        .and_then(|(w, h)| page_points(w, h))
+        .unwrap_or(pdf::A4_POINTS);
+    #[cfg(target_os = "macos")]
+    {
+        let page = Page::sheet(w, h);
+        let outcome = on_web_view(
+            window,
+            move |_, ns_window, reply| {
+                crate::sheets_macos::print_pdf(&bytes, ns_window, page, reply)
+            },
+            // the print panel stays open as long as the user likes
+            Duration::from_secs(1800),
+        )
+        .await
+        .and_then(|r| r);
+        Ok(match outcome {
+            Ok(true) => json!({ "ok": true }),
+            Ok(false) => json!({ "ok": false }),
+            Err(error) => json!({ "ok": false, "error": error }),
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (window, bytes, w, h);
+        unsupported()
+    }
+}
+
 // ---- layout probe (CI): apps/tauri/src/probe, tools/tauri/compare-layout.mjs ----
 
 /// The cases to measure when the app runs with DTO_LAYOUT_PROBE_OUT, else null.
@@ -680,6 +826,17 @@ pub fn open_window(app: &AppHandle, path: Option<PathBuf>) -> IpcResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sheet_rects_accepts_only_finite_positive_boxes() {
+        let ok = sheet_rects(&json!([[0, 8, 794, 1123], [0.5, 1140.25, 794, 1123]])).unwrap();
+        assert_eq!(ok[1], [0.5, 1140.25, 794.0, 1123.0]);
+        assert!(sheet_rects(&json!([])).is_none());
+        assert!(sheet_rects(&json!([[0, 0, 0, 10]])).is_none());
+        assert!(sheet_rects(&json!([[0, 0, 10]])).is_none());
+        assert!(sheet_rects(&json!([[0, "a", 10, 10]])).is_none());
+        assert!(sheet_rects(&json!("x")).is_none());
+    }
 
     #[test]
     fn page_geometry_is_bounded_like_electron() {

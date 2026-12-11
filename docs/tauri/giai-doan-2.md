@@ -45,7 +45,67 @@ bộ phông của Mac. Workflow `.github/workflows/tauri-mac.yml` chạy toàn b
 
 ## Số liệu trên macOS
 
-(Điền sau lần chạy CI đầu tiên của nhánh này.)
+Đo trên máy ảo macOS của GitHub (Apple Silicon), lần chạy
+[48747613128](https://github.com/dtoffice1921/DT-Office/actions/runs/48747613128).
+Bản Electron được dựng từ cùng mã nguồn, nên hai bên chạy đúng một phần Docs.
+
+### Bố cục trên màn hình (74 tài liệu: corpus phân trang, truth Word, tệp mẫu)
+
+| Phép đo                                     | Kết quả                                    |
+| ------------------------------------------- | ------------------------------------------ |
+| Cùng số trang với Electron                  | 71/74                                      |
+| Cùng số trang và mỗi trang bắt đầu cùng chữ | 63/74                                      |
+| Số trang bằng Word (67 tệp có đáp án Word)  | Electron 66/67, Lite 64/67                 |
+| Phép đo "sự thật Word" đạt                  | Electron 232/237 (98%), Lite 202/237 (85%) |
+| Phép đo Electron đạt mà Lite trượt          | 30 (chiều ngược lại: 0)                    |
+
+Ba tệp khác số trang: `14-chinese-no-docgrid` (Lite 5, Electron 4),
+`22-two-columns` (2 và 1), `24-header-footer-strips` (10 và 13). Lệch chữ đầu
+trang thêm ở `10-cn-official-doc`, `15-mixed-content` và `render-grid-tail-fit`.
+`sample-vatli.docx` khớp: 2 trang, mỗi trang bắt đầu cùng chữ.
+
+Nguyên nhân chính đã tìm ra: WebKit làm tròn xuống chiều cao dòng về số nguyên
+điểm ảnh CSS, Chromium thì giữ số lẻ. Một dòng Calibri 11 pt cao 17,92 px trên
+Electron còn 17 px trên Lite (Times 12 pt: 16,96 px thành 16 px). Mỗi dòng ngắn
+đi chưa tới 1 px, cộng dồn qua nhiều dòng thì một trang chứa được thêm dòng, nên
+tài liệu dài hoặc dày chữ có thể lệch ngắt trang. Các phép đo truth trượt đều
+lệch 0,75 đến 1,5 pt, đúng bội số của 1 px. Thử trên Linux cho thấy phóng to
+nội dung bên trong lên 4 lần thì sai số còn dưới 0,25 px mỗi dòng, đây là hướng sửa
+nếu đi tiếp.
+
+### Xuất PDF (12 tệp, so từng chữ với PDF của Electron)
+
+| Tệp                     | Trang (Electron / Lite) | Trang bắt đầu cùng chữ | Lệch dọc trung vị | Cỡ chữ thân bài |
+| ----------------------- | ----------------------- | ---------------------- | ----------------- | --------------- |
+| sample-vatli            | 2 / 2                   | 2/2                    | 1,8 mm            | 13 pt cả hai    |
+| 01-simple-english       | 4 / 4                   | 2/4                    | 4,1 mm            | khớp            |
+| 13-english-report       | 8 / 8                   | 2/8                    | 5,8 mm            | khớp            |
+| 15-mixed-content        | 4 / 4                   | 1/4                    | 9,9 mm            | khớp            |
+| 22-two-columns          | 1 / 2                   | 0/1                    | 20,9 mm           | khớp            |
+| 24-header-footer-strips | 13 / 10                 | 2/13                   | 1,6 mm            | khớp            |
+
+Lề trái, khổ giấy và cỡ chữ khớp ở cả 12 tệp. Chỗ chưa khớp: trên màn hình
+`01-simple-english` và `13-english-report` có trang giống hệt Electron, nhưng
+khi in, WebKit cắt trang liền một mạch thay vì theo từng tờ của bản xem trước,
+nên mỗi trang trôi xuống khoảng 4 mm so với trang trước. Lỗi này nằm ở đường in
+của bản Lite, không phải ở bố cục.
+
+Đã thử thay phép thu nhỏ CSS bằng tỉ lệ in của hệ thống
+(`NSPrintScalingFactor`): trên Mac chữ in ra 11,2 pt thay vì 12 và trang vẫn
+trôi, nên đã bỏ. Hướng sửa tiếp theo: chụp PDF từng tờ xem trước riêng
+(`WKWebView createPDF` theo khung của tờ) rồi ghép lại bằng pdf-lib, như bản
+Electron đang ghép nhóm trang.
+
+### Cổng 2
+
+Bố cục màn hình gần với Electron ở phần lớn tài liệu (71/74 cùng số trang), lệch
+ở tài liệu dài và đặc chữ do cách WebKit làm tròn chiều cao dòng. PDF xuất ra
+khớp cỡ chữ và lề nhưng ngắt trang còn trôi. Ba lựa chọn:
+
+1. Chấp nhận mức lệch hiện tại và đi tiếp giai đoạn 3.
+2. Làm thêm giai đoạn 2b: sửa đường in PDF theo từng tờ và thử phóng to nội bộ
+   để bớt lỗi làm tròn dòng, rồi đo lại.
+3. Giữ phần Docs trên Electron.
 
 ## Lỗi đã biết của bản Electron
 

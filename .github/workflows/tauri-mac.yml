@@ -29,10 +29,11 @@ permissions:
 
 jobs:
   build:
-    # macos-15 arm64 jobs were twice cancelled for lack of hosted capacity and
-    # macos-14 is retired; macos-26 is also Apple silicon, so the smoke test
-    # still runs natively.
-    runs-on: macos-26
+    # Apple silicon either way, so the smoke test runs natively. Hosted
+    # capacity comes and goes: macos-15 was twice cancelled for lack of
+    # runners on 2026-12-10, macos-26 four times on 2026-12-11. macos-14 is
+    # retired.
+    runs-on: macos-15
     timeout-minutes: 120
     steps:
       - name: Checkout

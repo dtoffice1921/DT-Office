@@ -107,6 +107,41 @@ khớp cỡ chữ và lề nhưng ngắt trang còn trôi. Ba lựa chọn:
    để bớt lỗi làm tròn dòng, rồi đo lại.
 3. Giữ phần Docs trên Electron.
 
+## Giai đoạn 2b (thầy chọn lựa chọn 2)
+
+### PDF theo từng tờ (macOS)
+
+Bản Mac không còn in qua khâu chia trang của WebKit. Khi xuất hay in tài liệu
+Word, khung xem chuyển sang kiểu in (`WKWebView.mediaType = "print"`), từng tờ
+xem trước được chụp riêng bằng `createPDFWithConfiguration:` theo khung của tờ
+(vẫn là PDF vector, chọn được chữ), rồi pdf-lib co từng tờ vừa khổ giấy và
+ghép lại. Lệnh In đưa PDF đã ghép cho PDFKit mở hộp thoại in. Mỗi tờ là một
+trang nên ngắt trang trùng với bản xem trước. Linux (WebKitGTK không có
+`createPDF`) giữ đường in cũ; đã kiểm tra hai tài liệu xuất như trước.
+
+Mã: `src-tauri/src/sheets_macos.rs`, các kênh `docs:sheets-media`,
+`docs:sheets-capture`, `docs:print-pdf-document` trong `docs.rs`, và
+`captureSheets`/`joinSheets` trong `src/compat/docs-handlers.ts`. Nếu máy không
+chụp được (macOS cũ), bản Mac quay về đường in cũ.
+
+### Làm tròn chiều cao dòng (bản thử, tắt sẵn)
+
+`DTO_LAYOUT_SCALE=4` dàn trang mịn gấp 4 lần mức hiển thị: trên Mac là
+page zoom 4 và vẽ khung xem ở 1/4 (`_setViewScale:`, API riêng của WebKit), nên
+trang vẫn cùng cỡ trên màn hình. Dòng Calibri 11 pt (17,92 px) thành 17,75 px
+thay vì 17 px.
+
+Đo trên Linux (WebKitGTK, cửa sổ lớn gấp 4 thay cho việc thu nhỏ khung xem),
+74 tài liệu:
+
+| | Mức 1 | Mức 4 |
+| --- | --- | --- |
+| Ca truth Word đạt | 202/237 | 218/237 |
+| Số trang bằng Word | 65/67 | 66/67 |
+
+Quy trình Mac đo thêm bố cục, PDF và chụp màn hình ở mức 4. Chưa bật mặc định
+vì cần thử bấm chuột, gõ chữ và chọn chữ trên máy thật.
+
 ## Lỗi đã biết của bản Electron
 
 Lỗi chuyển Word sang Markdown làm hỏng công thức là việc riêng, không sửa

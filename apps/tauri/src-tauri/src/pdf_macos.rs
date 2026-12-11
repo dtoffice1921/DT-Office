@@ -12,10 +12,10 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, NSObject};
 use objc2::{define_class, msg_send, sel, AllocAnyThread, DefinedClass, MainThreadMarker};
 use objc2_app_kit::{
-    NSPrintInfo, NSPrintJobSavingURL, NSPrintOperation, NSPrintSaveJob, NSPrintingPaginationMode,
-    NSView, NSWindow,
+    NSPrintInfo, NSPrintJobSavingURL, NSPrintOperation, NSPrintSaveJob, NSPrintScalingFactor,
+    NSPrintingPaginationMode, NSView, NSWindow,
 };
-use objc2_foundation::{NSObjectProtocol, NSSize, NSString, NSURL};
+use objc2_foundation::{NSNumber, NSObjectProtocol, NSSize, NSString, NSURL};
 use objc2_web_kit::WKWebView;
 
 use crate::pdf::{Output, Page, PrintOutcome};
@@ -111,6 +111,12 @@ pub fn run(webview: *mut c_void, ns_window: *mut c_void, output: Output, page: P
     info.setVerticallyCentered(false);
     info.setHorizontalPagination(NSPrintingPaginationMode::Fit);
     info.setVerticalPagination(NSPrintingPaginationMode::Automatic);
+    // the print system's own scale: a CSS zoom would cost the forced page breaks
+    unsafe {
+        let dict = info.dictionary();
+        let factor = NSNumber::new_f64(page.scale);
+        let _: () = msg_send![&dict, setObject: &*factor, forKey: NSPrintScalingFactor];
+    }
 
     let to_file = matches!(output, Output::File(_));
     if let Output::File(path) = &output {

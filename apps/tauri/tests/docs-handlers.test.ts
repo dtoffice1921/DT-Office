@@ -4,9 +4,8 @@ import {
   base64ToBytes,
   createDocsHandlers,
   mergePdfParts,
-  printZoomFor,
-  WEBKIT_PRINT_ZOOM,
-  withPrintZoom,
+  PRINT_STYLE,
+  withPrintStyle,
 } from '../src/compat/docs-handlers'
 import { bytesToBase64, type HandlerContext } from '../src/compat/ipc-renderer'
 
@@ -27,35 +26,28 @@ async function onePagePdf(width: number): Promise<Uint8Array> {
   return doc.save()
 }
 
-describe('print zoom', () => {
-  it('maps Chromium pixels onto WebKit print pixels', () => {
-    expect(WEBKIT_PRINT_ZOOM).toBeCloseTo(0.9375)
-    expect(printZoomFor(undefined)).toBeCloseTo(0.9375)
-    expect(printZoomFor(2)).toBeCloseTo(1.875)
-    expect(printZoomFor(-1)).toBeCloseTo(0.9375)
-    expect(printZoomFor(Number.NaN)).toBeCloseTo(0.9375)
-  })
-
-  it('adds a print-only zoom for the job and removes it afterwards', async () => {
+describe('print style', () => {
+  it('renders every sheet for the job, without a CSS zoom, and removes itself', async () => {
     let during = ''
-    const answer = await withPrintZoom(document, 1, async () => {
-      during = document.getElementById('dto-tauri-print-zoom')?.textContent ?? ''
+    const answer = await withPrintStyle(document, async () => {
+      during = document.getElementById('dto-tauri-print-style')?.textContent ?? ''
       return 7
     })
     expect(answer).toBe(7)
-    expect(during).toContain('@media print')
-    expect(during).toContain('zoom: 0.9375')
+    expect(during).toBe(PRINT_STYLE)
     expect(during).toContain('.pv-page { content-visibility: visible !important; }')
-    expect(document.getElementById('dto-tauri-print-zoom')).toBeNull()
+    // a root zoom makes WebKit ignore the sheets' forced page breaks
+    expect(during).not.toContain('zoom')
+    expect(document.getElementById('dto-tauri-print-style')).toBeNull()
   })
 
-  it('removes the zoom when the job fails', async () => {
+  it('removes the style when the job fails', async () => {
     await expect(
-      withPrintZoom(document, 1, async () => {
+      withPrintStyle(document, async () => {
         throw new Error('boom')
       }),
     ).rejects.toThrow('boom')
-    expect(document.getElementById('dto-tauri-print-zoom')).toBeNull()
+    expect(document.getElementById('dto-tauri-print-style')).toBeNull()
   })
 })
 
@@ -77,8 +69,13 @@ describe('docs handlers', () => {
     const part = await onePagePdf(595)
     const ctx = context({ 'docs:print-pdf-buffer': { ok: true, base64: bytesToBase64(part) } })
     const handlers = createDocsHandlers(document)
-    await handlers['docs:export-pdf'](ctx, ['a.pdf', 11906, 16838, '/tmp/a.pdf', 1, []])
-    expect(ctx.forwardInvoke).toHaveBeenNthCalledWith(1, 'docs:print-pdf-buffer', [11906, 16838])
+    await handlers['docs:export-pdf'](ctx, ['a.pdf', 11906, 16838, '/tmp/a.pdf', 1.5, []])
+    // the renderer's print scale goes to Rust, which sets the native scale
+    expect(ctx.forwardInvoke).toHaveBeenNthCalledWith(
+      1,
+      'docs:print-pdf-buffer',
+      [11906, 16838, 1.5],
+    )
     const [channel, args] = ctx.forwardInvoke.mock.calls[1]
     expect(channel).toBe('docs:write-merged-pdf')
     expect(args[0]).toBe('a.pdf')

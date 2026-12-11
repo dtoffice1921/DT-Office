@@ -85,6 +85,26 @@ pub struct Page {
     pub width: f64,
     pub height: f64,
     pub margins: Margins,
+    /// Native print scale (1.0 = the engine's own size). Applied by the print
+    /// system rather than a CSS zoom: WebKit drops forced page breaks
+    /// (`break-after: page`) when the root element is zoomed for print.
+    pub scale: f64,
+}
+
+/// The native scale that makes WebKit print a CSS pixel as Chromium does
+/// (0.75 pt). WebKit on macOS prints one as 0.8 pt; WebKitGTK as 0.9375 pt.
+#[cfg(target_os = "linux")]
+pub const WEBKIT_PRINT_SCALE: f64 = 0.8;
+#[cfg(not(target_os = "linux"))]
+pub const WEBKIT_PRINT_SCALE: f64 = 0.75 / 0.8;
+
+/// The native scale for the Word editor's print `scale` argument (the
+/// renderer prints its zoomed preview at the inverse zoom, print-zoom.ts).
+pub fn sheet_scale(renderer_scale: Option<f64>) -> f64 {
+    let s = renderer_scale
+        .filter(|s| s.is_finite() && *s > 0.0)
+        .unwrap_or(1.0);
+    (WEBKIT_PRINT_SCALE * s).clamp(0.1, 4.0)
 }
 
 impl Page {
@@ -93,15 +113,17 @@ impl Page {
             width: A4_POINTS.0,
             height: A4_POINTS.1,
             margins,
+            scale: 1.0,
         }
     }
 
     /// A sheet whose content carries its own margins (the Word editor's
     /// preview pages are the full paper, padding included).
-    pub fn sheet(width: f64, height: f64) -> Self {
+    pub fn sheet(width: f64, height: f64, scale: f64) -> Self {
         Page {
             width,
             height,
+            scale,
             margins: Margins {
                 top: 0.0,
                 right: 0.0,
@@ -314,6 +336,15 @@ mod tests {
         assert_eq!(m.right, MARGIN_INCHES);
         assert_eq!(m.bottom, 1.0);
         assert_eq!(m.left, 0.0);
+    }
+
+    #[test]
+    fn sheet_scale_folds_the_renderer_scale_in() {
+        assert_eq!(sheet_scale(None), WEBKIT_PRINT_SCALE);
+        assert_eq!(sheet_scale(Some(f64::NAN)), WEBKIT_PRINT_SCALE);
+        assert_eq!(sheet_scale(Some(-2.0)), WEBKIT_PRINT_SCALE);
+        assert!((sheet_scale(Some(0.5)) - WEBKIT_PRINT_SCALE * 0.5).abs() < 1e-9);
+        assert_eq!(sheet_scale(Some(1e6)), 4.0);
     }
 
     #[test]

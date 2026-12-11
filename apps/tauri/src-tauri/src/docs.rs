@@ -551,6 +551,26 @@ fn open_generated(app: &AppHandle, path: &Path) {
     }
 }
 
+/// The paper for printing the editor's preview sheets, at the native scale.
+///
+/// Test hook (CI): with DTO_PRINT_CSS_ZOOM set, the same scale is applied the
+/// earlier way, as a print-only `html { zoom }` with the native scale left at
+/// 1, so a run can compare both ways against Electron. The style stays until
+/// the window closes, which the smoke export does right after.
+async fn sheet_page(window: &WebviewWindow, w: f64, h: f64, scale: Option<f64>) -> Page {
+    let native = pdf::sheet_scale(scale);
+    if std::env::var_os("DTO_PRINT_CSS_ZOOM").is_none_or(|v| v.is_empty()) {
+        return Page::sheet(w, h, native);
+    }
+    let _ = window.eval(format!(
+        "(function () {{ var s = document.getElementById('dto-css-zoom') || \
+         document.head.appendChild(document.createElement('style')); s.id = 'dto-css-zoom'; \
+         s.textContent = '@media print {{ html {{ zoom: {native} !important; }} }}'; }})();"
+    ));
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    Page::sheet(w, h, 1.0)
+}
+
 /// `docs:export-pdf(defaultName, pageWidthTwips, pageHeightTwips, outPath?, scale?, links?)`:
 /// the editor window prints itself (its print CSS shows the preview sheets).
 async fn export_pdf(app: &AppHandle, window: &WebviewWindow, args: &[Value]) -> IpcResult {
@@ -562,7 +582,8 @@ async fn export_pdf(app: &AppHandle, window: &WebviewWindow, args: &[Value]) -> 
         Ok(None) => return Ok(json!({ "ok": false })),
         Err(error) => return Ok(json!({ "ok": false, "error": error })),
     };
-    match pdf::print_webview(window, Output::File(target.clone()), Page::sheet(w, h)).await {
+    let page = sheet_page(window, w, h, arg(args, 4).as_f64()).await;
+    match pdf::print_webview(window, Output::File(target.clone()), page).await {
         Ok(_) => {
             open_generated(app, &target);
             Ok(json!({ "ok": true, "path": target.to_string_lossy() }))
@@ -580,7 +601,8 @@ async fn print_pdf_buffer(app: &AppHandle, window: &WebviewWindow, args: &[Value
         "dto-docs-part-{}.pdf",
         app.state::<AppState>().next_id()
     ));
-    let printed = pdf::print_webview(window, Output::File(temp.clone()), Page::sheet(w, h)).await;
+    let page = sheet_page(window, w, h, arg(args, 2).as_f64()).await;
+    let printed = pdf::print_webview(window, Output::File(temp.clone()), page).await;
     let read = printed.and_then(|_| std::fs::read(&temp).map_err(|e| e.to_string()));
     let _ = std::fs::remove_file(&temp);
     match read {
@@ -617,12 +639,12 @@ async fn write_merged_pdf(app: &AppHandle, window: &WebviewWindow, args: &[Value
 /// `docs:print(scale?, job?, paper?)`: the system print panel on the document's paper.
 async fn print(app: &AppHandle, window: &WebviewWindow, args: &[Value]) -> IpcResult {
     let paper = arg(args, 2);
-    let page = paper
+    let (w, h) = paper
         .get("widthTwips")
         .zip(paper.get("heightTwips"))
         .and_then(|(w, h)| page_points(w, h))
-        .map(|(w, h)| Page::sheet(w, h))
-        .unwrap_or_else(|| Page::sheet(pdf::A4_POINTS.0, pdf::A4_POINTS.1));
+        .unwrap_or(pdf::A4_POINTS);
+    let page = sheet_page(window, w, h, arg(args, 0).as_f64()).await;
     let _ = app;
     match pdf::print_webview(
         window,
@@ -639,7 +661,7 @@ async fn print(app: &AppHandle, window: &WebviewWindow, args: &[Value]) -> IpcRe
     }
 }
 
-// ---- layout probe (CI): apps/tauri/src/probe, tools/tauri/compare-layout.mjs ----
+// ---- layout probe (CI): apps/tauri/src/probe, scripts/layout/compare.mjs ----
 
 /// The cases to measure when the app runs with DTO_LAYOUT_PROBE_OUT, else null.
 pub fn probe_config() -> Value {

@@ -1,11 +1,11 @@
 name: Tauri macOS trial
 
 # Tauri build (apps/tauri): Word, Markdown and HTML editors on a Rust shell.
-# Builds an unsigned macOS arm64 .app/.dmg, runs an unattended PDF export on
+# Builds an unsigned macOS .app/.dmg (x64 for now, see runs-on), runs an unattended PDF export on
 # the runner, and measures it against Electron: the latest release for the
 # Markdown/HTML exports, and Electron built from this checkout for the Word
 # layout (phase 2), so both engines run the very same renderer code.
-# Artifacts: "DT-Office-Lite-macos-arm64" (dmg + zipped .app) and
+# Artifacts: "DT-Office-Lite-macos-<arch>" (dmg + zipped .app) and
 # "tauri-mac-report" (PDFs, page renders, measurements). The Electron build and
 # its release automation are untouched.
 
@@ -29,11 +29,15 @@ permissions:
 
 jobs:
   build:
-    # Apple silicon either way, so the smoke test runs natively. Hosted
-    # capacity comes and goes: macos-15 was twice cancelled for lack of
-    # runners on 2026-12-10, macos-26 four times on 2026-12-11. macos-14 is
-    # retired.
-    runs-on: macos-15
+    # Intel for now: GitHub had no hosted Apple silicon runner for eight
+    # attempts on 2026-12-11 (macos-26 and macos-15). The x64 build runs on
+    # Apple silicon through Rosetta, and the measurements still compare WebKit
+    # with Chromium on the same machine. Back to arm64: runs-on macos-26,
+    # RUST_TARGET aarch64-apple-darwin, ARCH arm64.
+    runs-on: macos-15-intel
+    env:
+      RUST_TARGET: x86_64-apple-darwin
+      ARCH: x64
     timeout-minutes: 120
     steps:
       - name: Checkout
@@ -50,7 +54,7 @@ jobs:
         uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable branch, 2026-07
         with:
           toolchain: stable
-          targets: aarch64-apple-darwin
+          targets: ${{ env.RUST_TARGET }}
 
       - name: Cache cargo (tauri shell)
         uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
@@ -63,18 +67,19 @@ jobs:
       - name: Compat layer tests
         run: npm run test -w @genoffice/tauri
 
-      - name: Build app (unsigned, arm64)
-        run: npm run build:mac -w @genoffice/tauri
+      - name: Build app (unsigned)
+        working-directory: apps/tauri
+        run: npx tauri build --target "$RUST_TARGET"
 
       # after the app build: generate_context! needs the web bundle in apps/tauri/dist
       - name: Rust unit tests
         working-directory: apps/tauri/src-tauri
-        run: cargo test --target aarch64-apple-darwin
+        run: cargo test --target "$RUST_TARGET"
 
       - name: Locate bundle
         id: bundle
         run: |
-          base=apps/tauri/src-tauri/target/aarch64-apple-darwin/release/bundle
+          base="apps/tauri/src-tauri/target/$RUST_TARGET/release/bundle"
           app="$(find "$base/macos" -maxdepth 1 -name '*.app' | head -1)"
           dmg="$(find "$base/dmg" -maxdepth 1 -name '*.dmg' | head -1)"
           echo "app=$app" >> "$GITHUB_OUTPUT"
@@ -85,14 +90,14 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign -dv "$app" 2>&1 | grep -E 'Signature|Sealed Resources'
           # ditto keeps the bundle's symlinks and exec bits inside the zip
-          ditto -c -k --keepParent "$app" "dist-mac/DT-Office-Lite-macos-arm64.app.zip"
+          ditto -c -k --keepParent "$app" "dist-mac/DT-Office-Lite-macos-$ARCH.app.zip"
           cp "$dmg" dist-mac/
           ls -la dist-mac
 
       - name: Upload app
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: DT-Office-Lite-macos-arm64
+          name: DT-Office-Lite-macos-${{ env.ARCH }}
           path: dist-mac/
           retention-days: 30
 
@@ -106,7 +111,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p electron
-          gh release download --repo "${{ github.repository }}" --pattern '*arm64.dmg' --dir electron
+          gh release download --repo "${{ github.repository }}" --pattern "*$ARCH.dmg" --dir electron
           dmg="$(ls electron/*.dmg | head -1)"
           mount="$(hdiutil attach -nobrowse -readonly "$dmg" | awk -F'\t' '/\/Volumes\// {print $NF}' | tail -1)"
           app="$(find "$mount" -maxdepth 1 -name '*.app' | head -1)"

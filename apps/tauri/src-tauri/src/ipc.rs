@@ -77,6 +77,7 @@ pub fn new_document(app: AppHandle, kind: String) -> Result<(), String> {
     let kind = match kind.as_str() {
         "markdown" => DocKind::Markdown,
         "html" => DocKind::Html,
+        "docs" => DocKind::Docs,
         _ => return Err(format!("unknown document kind '{kind}'")),
     };
     windows::open_document(&app, kind, None)
@@ -93,7 +94,8 @@ pub fn report_ready(app: AppHandle, window: WebviewWindow) -> u128 {
         println!("DTO_READY window={} ms={ms}", window.label());
     }
     if smoke_mode() {
-        if let Some(kind) = doc_kind(&app, window.label()) {
+        // the Word editor runs its own headless export (docs:consume-headless-export)
+        if let Some(kind) = doc_kind(&app, window.label()).filter(|k| *k != DocKind::Docs) {
             let label = window.label().to_string();
             std::thread::spawn(move || {
                 // give the editor time to load and lay out the document
@@ -185,6 +187,29 @@ async fn dispatch(
     let Some(kind) = doc_kind(app, &label) else {
         return not_ported(channel);
     };
+    if kind == DocKind::Docs {
+        match channel {
+            "win:new" => {
+                let path = arg(args, 0).as_str().map(PathBuf::from);
+                return crate::docs::open_window(app, path);
+            }
+            "win:focus" => return Ok(Value::Null),
+            "win:list" => return Ok(json!([])),
+            "app:get-author-name" => return Ok(json!("")),
+            "dto-probe:config" => return Ok(crate::docs::probe_config()),
+            "dto-probe:log" => {
+                eprintln!("[dto-probe] {}", arg(args, 0).as_str().unwrap_or_default());
+                return Ok(Value::Null);
+            }
+            "dto-probe:result" => return crate::docs::probe_result(app, arg(args, 0)),
+            _ => {}
+        }
+        if let Some(op) = channel.strip_prefix("docs:") {
+            if let Some(result) = crate::docs::dispatch(app, window, op, args).await {
+                return result;
+            }
+        }
+    }
     let Some(op) = channel
         .strip_prefix(kind.prefix())
         .and_then(|s| s.strip_prefix(':'))
@@ -369,6 +394,7 @@ async fn save(
             let (filter, exts): (&str, &[&str]) = match kind {
                 DocKind::Markdown => (t(&lang, S::FilterMarkdown), &["md", "markdown"]),
                 DocKind::Html => (t(&lang, S::FilterHtml), &["html", "htm"]),
+                DocKind::Docs => (t(&lang, S::FilterWord), &["docx"]),
             };
             match save_dialog(app, window, &name, filter, exts, current.as_deref()) {
                 Some(path) => path,

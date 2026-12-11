@@ -1,9 +1,11 @@
 name: Tauri macOS trial
 
-# Phase-1 Tauri build (apps/tauri): Markdown + HTML editors on a Rust shell.
-# Builds an unsigned macOS arm64 .app/.dmg, runs an unattended PDF export on
-# the runner, and measures it against the latest released Electron build.
-# Artifacts: "DT-Office-Lite-macos-arm64" (dmg + zipped .app) and
+# Tauri build (apps/tauri): Word, Markdown and HTML editors on a Rust shell.
+# Builds an unsigned macOS .app/.dmg (x64 for now, see runs-on), runs an unattended PDF export on
+# the runner, and measures it against Electron: the latest release for the
+# Markdown/HTML exports, and Electron built from this checkout for the Word
+# layout (phase 2), so both engines run the very same renderer code.
+# Artifacts: "DT-Office-Lite-macos-<arch>" (dmg + zipped .app) and
 # "tauri-mac-report" (PDFs, page renders, measurements). The Electron build and
 # its release automation are untouched.
 
@@ -13,6 +15,8 @@ on:
       - 'apps/tauri/**'
       - 'apps/markdown/src/**'
       - 'apps/html/src/**'
+      - 'apps/docs/src/**'
+      - 'packages/docx-engine/**'
       - '.github/workflows/tauri-mac.yml'
   workflow_dispatch:
 
@@ -25,11 +29,16 @@ permissions:
 
 jobs:
   build:
-    # macos-15 arm64 jobs were twice cancelled for lack of hosted capacity and
-    # macos-14 is retired; macos-26 is also Apple silicon, so the smoke test
-    # still runs natively.
-    runs-on: macos-26
-    timeout-minutes: 60
+    # Intel for now: GitHub had no hosted Apple silicon runner for eight
+    # attempts on 2026-12-11 (macos-26 and macos-15). The x64 build runs on
+    # Apple silicon through Rosetta, and the measurements still compare WebKit
+    # with Chromium on the same machine. Back to arm64: runs-on macos-26,
+    # RUST_TARGET aarch64-apple-darwin, ARCH arm64.
+    runs-on: macos-15-intel
+    env:
+      RUST_TARGET: x86_64-apple-darwin
+      ARCH: x64
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,7 +54,7 @@ jobs:
         uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable branch, 2026-07
         with:
           toolchain: stable
-          targets: aarch64-apple-darwin
+          targets: ${{ env.RUST_TARGET }}
 
       - name: Cache cargo (tauri shell)
         uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
@@ -58,18 +67,19 @@ jobs:
       - name: Compat layer tests
         run: npm run test -w @genoffice/tauri
 
-      - name: Build app (unsigned, arm64)
-        run: npm run build:mac -w @genoffice/tauri
+      - name: Build app (unsigned)
+        working-directory: apps/tauri
+        run: npx tauri build --target "$RUST_TARGET"
 
       # after the app build: generate_context! needs the web bundle in apps/tauri/dist
       - name: Rust unit tests
         working-directory: apps/tauri/src-tauri
-        run: cargo test --target aarch64-apple-darwin
+        run: cargo test --target "$RUST_TARGET"
 
       - name: Locate bundle
         id: bundle
         run: |
-          base=apps/tauri/src-tauri/target/aarch64-apple-darwin/release/bundle
+          base="apps/tauri/src-tauri/target/$RUST_TARGET/release/bundle"
           app="$(find "$base/macos" -maxdepth 1 -name '*.app' | head -1)"
           dmg="$(find "$base/dmg" -maxdepth 1 -name '*.dmg' | head -1)"
           echo "app=$app" >> "$GITHUB_OUTPUT"
@@ -80,14 +90,14 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign -dv "$app" 2>&1 | grep -E 'Signature|Sealed Resources'
           # ditto keeps the bundle's symlinks and exec bits inside the zip
-          ditto -c -k --keepParent "$app" "dist-mac/DT-Office-Lite-macos-arm64.app.zip"
+          ditto -c -k --keepParent "$app" "dist-mac/DT-Office-Lite-macos-$ARCH.app.zip"
           cp "$dmg" dist-mac/
           ls -la dist-mac
 
       - name: Upload app
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: DT-Office-Lite-macos-arm64
+          name: DT-Office-Lite-macos-${{ env.ARCH }}
           path: dist-mac/
           retention-days: 30
 
@@ -101,7 +111,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p electron
-          gh release download --repo "${{ github.repository }}" --pattern '*arm64.dmg' --dir electron
+          gh release download --repo "${{ github.repository }}" --pattern "*$ARCH.dmg" --dir electron
           dmg="$(ls electron/*.dmg | head -1)"
           mount="$(hdiutil attach -nobrowse -readonly "$dmg" | awk -F'\t' '/\/Volumes\// {print $NF}' | tail -1)"
           app="$(find "$mount" -maxdepth 1 -name '*.app' | head -1)"
@@ -141,11 +151,96 @@ jobs:
           apps/tauri/scripts/mac/measure.sh "${{ steps.electron.outputs.app }}" "${{ steps.bundle.outputs.app }}" \
             "$PWD/apps/tauri/tests/fixtures/sample.md" 3 | tee report/measure.md
 
+      # Phase 2: the Word layout on WebKit against Chromium (and Word, where a
+      # fixture records Word's answer). Same renderer code on both sides.
+      - name: Word layout probe (Lite, WebKit)
+        continue-on-error: true
+        run: |
+          app="${{ steps.bundle.outputs.app }}"
+          name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+          mkdir -p report/layout
+          node apps/tauri/scripts/layout/probe-tauri.mjs --exe "$app/Contents/MacOS/$name" \
+            --out report/layout/tauri.json | tee report/layout/tauri.log
+
+      - name: Build Electron from this checkout (Word editor + shell)
+        id: electron_src
+        continue-on-error: true
+        run: |
+          npm run build -w @genoffice/docs
+          npm run build -w @genoffice/shell
+
+      - name: Word layout probe (Electron, Chromium)
+        if: steps.electron_src.outcome == 'success'
+        continue-on-error: true
+        run: |
+          mkdir -p report/layout
+          node apps/tauri/scripts/layout/probe-electron.mjs \
+            --out report/layout/electron.json | tee report/layout/electron.log
+
+      - name: Compare Word layouts
+        if: always()
+        continue-on-error: true
+        run: |
+          node apps/tauri/scripts/layout/compare.mjs --tauri report/layout/tauri.json \
+            --electron report/layout/electron.json --out report/layout.md --json report/layout/summary.json
+          cat report/layout.md
+
+      - name: Compare Word PDF exports with Electron
+        if: steps.electron_src.outcome == 'success'
+        continue-on-error: true
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pyv2"
+          "$RUNNER_TEMP/pyv2/bin/pip" install --quiet pymupdf
+          apps/tauri/scripts/mac/docx-pdf-compare.sh "${{ steps.bundle.outputs.app }}" report/docx-pdf \
+            "$RUNNER_TEMP/pyv2/bin/python"
+
+      # Phase 2b trial: the same measurements with the page laid out four
+      # times finer than it shows (DTO_LAYOUT_SCALE, see windows.rs).
+      - name: Word layout probe (Lite, WebKit, layout scale 4)
+        continue-on-error: true
+        env:
+          DTO_LAYOUT_SCALE: '4'
+        run: |
+          app="${{ steps.bundle.outputs.app }}"
+          name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+          node apps/tauri/scripts/layout/probe-tauri.mjs --exe "$app/Contents/MacOS/$name" \
+            --out report/layout/tauri-scale4.json | tee report/layout/tauri-scale4.log
+          node apps/tauri/scripts/layout/compare.mjs --tauri report/layout/tauri-scale4.json \
+            --electron report/layout/electron.json --out report/layout-scale4.md \
+            --json report/layout/summary-scale4.json
+          cat report/layout-scale4.md
+
+      - name: Compare Word PDF exports with Electron (layout scale 4)
+        if: steps.electron_src.outcome == 'success'
+        continue-on-error: true
+        env:
+          DTO_LAYOUT_SCALE: '4'
+          REUSE_ELECTRON: report/docx-pdf
+        run: |
+          apps/tauri/scripts/mac/docx-pdf-compare.sh "${{ steps.bundle.outputs.app }}" report/docx-pdf-scale4 \
+            "$RUNNER_TEMP/pyv2/bin/python"
+
+      - name: Screenshots (layout scale 1 and 4)
+        continue-on-error: true
+        run: |
+          app="${{ steps.bundle.outputs.app }}"
+          name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+          mkdir -p report/screens
+          for scale in 1 4; do
+            DTO_LAYOUT_SCALE=$scale "$app/Contents/MacOS/$name" "$PWD/apps/tauri/tests/fixtures/sample-vatli.docx" \
+              >"report/screens/scale$scale.log" 2>&1 &
+            pid=$!
+            sleep 15
+            screencapture -x "report/screens/scale$scale.png" || echo "no screenshot"
+            kill "$pid" 2>/dev/null || true
+            sleep 2
+          done
+
       - name: Summary
         if: always()
         run: |
           {
-            echo "## DT Office Lite (Tauri, phase 1)"
+            echo "## DT Office Lite (Tauri, phase 2)"
             echo
             echo "Download dmg size: $(stat -f %z "${{ steps.bundle.outputs.dmg }}" 2>/dev/null || echo '?') bytes"
             if [ -n "${{ steps.electron.outputs.dmg_name }}" ]; then
@@ -159,6 +254,16 @@ jobs:
             echo
             echo "### PDF page geometry vs Electron (same documents)"
             cat report/pdf-geometry.md 2>/dev/null || echo "(not measured)"
+            echo
+            echo "### Word PDF export: Lite vs Electron built from this checkout"
+            cat report/docx-pdf/pdf-compare.md 2>/dev/null || echo "(not measured)"
+            echo
+            cat report/layout.md 2>/dev/null || echo "(Word layout not measured)"
+            echo
+            echo "### Trial: layout scale 4 (Word PDF export, then layout)"
+            cat report/docx-pdf-scale4/pdf-compare.md 2>/dev/null || echo "(not measured)"
+            echo
+            cat report/layout-scale4.md 2>/dev/null || echo "(not measured)"
             echo
             echo "### Runner measurements (GitHub macOS VM, not your Mac)"
             cat report/measure.md 2>/dev/null || echo "(not measured)"

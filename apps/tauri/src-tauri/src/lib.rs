@@ -1,10 +1,12 @@
-//! DT Office on Tauri (phase 1: Markdown and HTML editors, macOS arm64 target).
+//! DT Office on Tauri (phase 2: Word, Markdown and HTML editors, macOS arm64 target).
 //!
 //! The web renderers of apps/markdown and apps/html run unchanged; their
 //! Electron preloads are rebuilt against a JS `electron` shim (apps/tauri/src)
 //! that forwards every channel to `ipc::ipc_invoke`.
 
+mod docs;
 mod files;
+mod fonts;
 mod ipc;
 mod menu;
 mod pdf;
@@ -13,6 +15,8 @@ mod pdf_linux;
 #[cfg(target_os = "macos")]
 mod pdf_macos;
 mod protocols;
+#[cfg(target_os = "macos")]
+mod sheets_macos;
 mod state;
 mod strings;
 mod windows;
@@ -64,6 +68,7 @@ pub fn run() {
         .register_uri_scheme_protocol("html-asset", protocols::html_asset)
         .register_asynchronous_uri_scheme_protocol("html-preview", protocols::html_preview)
         .register_uri_scheme_protocol("dto-print", protocols::print_job)
+        .register_uri_scheme_protocol("genoffice-docx-media", protocols::docx_media)
         .invoke_handler(tauri::generate_handler![
             ipc::ipc_invoke,
             ipc::ipc_send,
@@ -76,6 +81,8 @@ pub fn run() {
             let mut app_state = AppState::new(settings);
             app_state.started = started;
             app.manage(app_state);
+            // index the system fonts while the first window loads
+            std::thread::spawn(fonts::warm_up);
             app.set_menu(menu::build(app.handle())?)?;
             app.on_menu_event(menu::handle);
             let docs = argv_documents();

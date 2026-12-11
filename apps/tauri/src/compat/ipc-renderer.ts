@@ -51,6 +51,35 @@ export function eventName(channel: string): string {
 
 const SHIM_EVENT: ShimEvent = { sender: null, senderId: 0 }
 
+/** Same tag as `bytes_arg` in docs.rs: Tauri's JSON IPC turns an ArrayBuffer into `{}`. */
+export interface TaggedBytes {
+  __dtoBytes: string
+}
+
+export function bytesToBase64(bytes: Uint8Array): string {
+  let binary = ''
+  const CHUNK = 0x8000
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK))
+  }
+  return btoa(binary)
+}
+
+/** Binary arguments (ArrayBuffer, typed arrays) travel base64-tagged. */
+export function encodeArg(value: unknown): unknown {
+  if (value instanceof ArrayBuffer) {
+    return { __dtoBytes: bytesToBase64(new Uint8Array(value)) } satisfies TaggedBytes
+  }
+  if (ArrayBuffer.isView(value)) {
+    const view = new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+    return { __dtoBytes: bytesToBase64(view) } satisfies TaggedBytes
+  }
+  return value
+}
+
+/** Channels whose answer carries the path of the document the window now holds. */
+const DOC_PATH_CHANNEL = /:(save|save-as|save-new|consume-pending-open|open|open-path)$/
+
 export class IpcRendererShim {
   private readonly listeners = new Map<string, Set<Listener>>()
   private readonly subscriptions = new Map<string, Promise<() => void>>()
@@ -88,6 +117,15 @@ export class IpcRendererShim {
       return
     }
     this.rustSend(channel, args)
+  }
+
+  /**
+   * Electron's synchronous send. A WKWebView has no synchronous IPC; the only
+   * caller (the Word editor's context-menu claim) needs no answer.
+   */
+  sendSync(channel: string, ...args: unknown[]): undefined {
+    this.send(channel, ...args)
+    return undefined
   }
 
   on(channel: string, listener: Listener): this {
@@ -153,7 +191,7 @@ export class IpcRendererShim {
   private async rustInvoke(channel: string, args: unknown[]): Promise<unknown> {
     let result: unknown
     try {
-      result = await this.transport.invoke('ipc_invoke', { channel, args })
+      result = await this.transport.invoke('ipc_invoke', { channel, args: args.map(encodeArg) })
     } catch (error) {
       throw error instanceof Error ? error : new Error(String(error))
     }
@@ -163,14 +201,14 @@ export class IpcRendererShim {
 
   private rustSend(channel: string, args: unknown[]): void {
     this.transport
-      .invoke('ipc_send', { channel, args })
+      .invoke('ipc_send', { channel, args: args.map(encodeArg) })
       .catch((error: unknown) => console.warn(`[tauri-compat] send ${channel}:`, error))
   }
 
   private trackDocPath(channel: string, result: unknown): void {
     if (channel.endsWith(':consume-pending') && typeof result === 'string') {
       this.currentDocPath = result
-    } else if (channel.endsWith(':save') && result && typeof result === 'object') {
+    } else if (DOC_PATH_CHANNEL.test(channel) && result && typeof result === 'object') {
       const path = (result as { path?: unknown }).path
       if (typeof path === 'string') this.currentDocPath = path
     }

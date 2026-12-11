@@ -3,10 +3,14 @@
  * scripts/build-web.mjs). Exposes the three names the preloads import.
  */
 import { contextBridge, IpcRendererShim, webUtils } from './ipc-renderer'
+import { createDocsHandlers } from './docs-handlers'
 import { createJsHandlers } from './js-handlers'
 import { tauriTransport } from './tauri-transport'
 
-export const ipcRenderer = new IpcRendererShim(tauriTransport, createJsHandlers())
+export const ipcRenderer = new IpcRendererShim(tauriTransport, {
+  ...createJsHandlers(),
+  ...createDocsHandlers(),
+})
 
 export { contextBridge, webUtils }
 

@@ -1,7 +1,10 @@
 // Build the web half of the Tauri app into apps/tauri/dist:
 //   dist/markdown/  apps/markdown renderer + its preload, rebuilt on the shim
 //   dist/html/      apps/html renderer + its preload, rebuilt on the shim
+//   dist/docs/      apps/docs (Word) renderer + its preload, rebuilt on the shim
 //   dist/launcher/  the start window (new / open)
+//   dist/probe/     layout-probe.js, the layout probe as an IIFE for the
+//                   Electron comparison run (tools/tauri/probe-electron.mjs)
 //
 // Each editor build starts from that app's own vite.renderer.config.ts, so its
 // plugins and dedupe rules stay the single source of truth; only output, base,
@@ -15,6 +18,23 @@ const tauriRoot = resolve(here, '..')
 const appsRoot = resolve(tauriRoot, '..')
 const outRoot = join(tauriRoot, 'dist')
 const compat = join(tauriRoot, 'src/compat')
+const packagesRoot = resolve(appsRoot, '../packages')
+
+/** Same source aliases as apps/docs/electron.vite.config.ts (workspace TS, not a stale copy). */
+const docxEngineAlias = [
+  {
+    find: /^@genoffice\/docx-engine\/lazy-media$/,
+    replacement: join(packagesRoot, 'docx-engine/src/lazy-media.ts'),
+  },
+  {
+    find: /^@genoffice\/docx-engine\/zip-splice$/,
+    replacement: join(packagesRoot, 'docx-engine/src/zip-splice.ts'),
+  },
+  {
+    find: /^@genoffice\/docx-engine$/,
+    replacement: join(packagesRoot, 'docx-engine/src/index.ts'),
+  },
+]
 
 /** Tauri IPC on macOS goes through the ipc: scheme (http://ipc.localhost elsewhere). */
 const TAURI_CONNECT_SOURCES = 'ipc: http://ipc.localhost'
@@ -41,6 +61,9 @@ function preludePlugin(app) {
           ? [`import ${JSON.stringify(join(compat, 'markdown-prelude.ts'))};`]
           : []),
         `import ${JSON.stringify(preload)};`,
+        ...(app === 'docs'
+          ? [`import ${JSON.stringify(join(tauriRoot, 'src/probe/probe-tauri.ts'))};`]
+          : []),
       ].join('\n')
       return { code: `${prelude}\n${code}`, map: null }
     },
@@ -64,7 +87,10 @@ async function buildEditor(app) {
     logLevel: 'warn',
     plugins: [preludePlugin(app)],
     resolve: {
-      alias: [{ find: /^electron$/, replacement: join(compat, 'electron-shim.ts') }],
+      alias: [
+        { find: /^electron$/, replacement: join(compat, 'electron-shim.ts') },
+        ...(app === 'docs' ? docxEngineAlias : []),
+      ],
     },
     build: {
       outDir: join(outRoot, app),
@@ -93,13 +119,35 @@ async function buildLauncher() {
   })
 }
 
+async function buildProbe() {
+  await build({
+    configFile: false,
+    logLevel: 'warn',
+    build: {
+      outDir: join(outRoot, 'probe'),
+      emptyOutDir: true,
+      // runs in Electron's Chromium and in WebKit alike
+      target: ['safari14', 'es2021'],
+      minify: false,
+      reportCompressedSize: false,
+      lib: {
+        entry: join(tauriRoot, 'src/probe/probe-iife.ts'),
+        formats: ['iife'],
+        name: 'dtoLayoutProbe',
+        fileName: () => 'layout-probe.js',
+      },
+    },
+  })
+}
+
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 if (isMain) {
   const only = process.argv.slice(2)
-  const targets = only.length ? only : ['launcher', 'markdown', 'html']
+  const targets = only.length ? only : ['launcher', 'markdown', 'html', 'docs', 'probe']
   for (const target of targets) {
     const started = Date.now()
     if (target === 'launcher') await buildLauncher()
+    else if (target === 'probe') await buildProbe()
     else await buildEditor(target)
     console.log(`[build-web] ${target} built in ${((Date.now() - started) / 1000).toFixed(1)}s`)
   }

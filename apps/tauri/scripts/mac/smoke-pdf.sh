@@ -14,7 +14,7 @@ exe="$app/Contents/MacOS/$name"
 mkdir -p "$out"
 status=0
 
-for doc in sample.md sample.html; do
+for doc in sample.md sample.html sample-vatli.docx; do
   dir="$out/${doc//./-}"
   mkdir -p "$dir"
   echo "== $doc"

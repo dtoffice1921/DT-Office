@@ -4,13 +4,13 @@
  * host app implements printing for the page, so in the Tauri build the iframe's
  * `print` sends its document to the native print path instead (the system
  * print panel), then fires `afterprint`, which the renderer waits for.
+ *
+ * The `@page` margin the renderer adds for the dialog stays in the document:
+ * the native print path reads the document's `@page` margins (see pdf.rs).
  */
 
-/** Margins come from the native print info; the dialog-only @page rule would double them. */
-const DIALOG_PAGE_RULE = '<style>@page { margin: 0.6in; }</style>'
-
 export function serializePrintDocument(doc: Document): string {
-  return `<!DOCTYPE html>\n${doc.documentElement.outerHTML.replace(DIALOG_PAGE_RULE, '')}`
+  return `<!DOCTYPE html>\n${doc.documentElement.outerHTML}`
 }
 
 export function installPrintBridge(

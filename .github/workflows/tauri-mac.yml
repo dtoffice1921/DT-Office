@@ -111,6 +111,28 @@ jobs:
           echo "dmg_bytes=$(stat -f %z "$dmg")" >> "$GITHUB_OUTPUT"
           echo "dmg_name=$(basename "$dmg")" >> "$GITHUB_OUTPUT"
 
+      - name: Compare PDF page geometry with Electron
+        if: steps.electron.outcome == 'success'
+        continue-on-error: true
+        env:
+          ELECTRON_APP: ${{ steps.electron.outputs.app }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pyv"
+          "$RUNNER_TEMP/pyv/bin/pip" install --quiet pymupdf
+          exe="$(find "$ELECTRON_APP/Contents/MacOS" -maxdepth 1 -type f -perm -u+x | head -1)"
+          mkdir -p report/electron-pdf
+          for f in sample.md sample.html; do
+            out="$PWD/report/electron-pdf/${f%.*}-${f#*.}.pdf"
+            perl -e 'alarm shift; exec @ARGV' 120 \
+              "$exe" --headless-export "$PWD/apps/tauri/tests/fixtures/$f" --to pdf --out "$out" \
+              || echo "Electron export of $f failed"
+          done
+          "$RUNNER_TEMP/pyv/bin/python" apps/tauri/scripts/pdf-geometry.py \
+            "Electron sample.md=report/electron-pdf/sample-md.pdf" \
+            "Lite sample.md=report/pdf/sample-md/sample.pdf" \
+            "Electron sample.html=report/electron-pdf/sample-html.pdf" \
+            "Lite sample.html=report/pdf/sample-html/sample.pdf" | tee report/pdf-geometry.md
+
       - name: Measure size, launch time, memory
         if: steps.electron.outcome == 'success'
         continue-on-error: true
@@ -134,6 +156,9 @@ jobs:
             echo "| Document | PDF | Pages |"
             echo "| --- | --- | --- |"
             cat report/pdf/summary.md 2>/dev/null || echo "| (failed) | | |"
+            echo
+            echo "### PDF page geometry vs Electron (same documents)"
+            cat report/pdf-geometry.md 2>/dev/null || echo "(not measured)"
             echo
             echo "### Runner measurements (GitHub macOS VM, not your Mac)"
             cat report/measure.md 2>/dev/null || echo "(not measured)"

@@ -67,6 +67,17 @@ Chromium (engine của `printToPDF` trong Electron):
   WebKit, cần đo lại trên WebKit của macOS. Nếu vẫn lệch, chỉnh tỷ lệ in
   (`scalingFactor` của `NSPrintInfo`) là đủ, không phải đổi cách làm.
 
+### Lề trang
+
+Bản Electron gọi `printToPDF` với lề 0,6 inch, nhưng Chromium ưu tiên lề do
+tài liệu tự đặt bằng `@page`. CSS in của Markdown đặt `@page { margin: 2cm }`
+nên PDF Markdown của Electron có lề 2 cm. WebKit bỏ qua `@page` và dùng lề
+0,6 inch, vì thế bản Lite có lề hẹp hơn. Bản Lite giờ đọc lề `@page` của
+tài liệu và đặt lề in theo đó (không có thì dùng 0,6 inch như Electron).
+Đo trên Linux, cùng tệp mẫu: lề trái 20,0 mm (Lite) so với 20,1 mm
+(Chromium). Workflow Mac in bảng so sánh lề với PDF do chính bản Electron
+xuất ra (`scripts/pdf-geometry.py`).
+
 ## Những gì chưa chuyển (báo lỗi rõ hoặc trả rỗng)
 
 - AI: trò chuyện, tạo ảnh, đặt tên tệp bằng AI. Bảng AI được ẩn mặc định.

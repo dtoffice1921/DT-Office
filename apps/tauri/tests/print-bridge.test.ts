@@ -25,7 +25,7 @@ describe('print bridge', () => {
     const html = print.mock.calls[0][0]
     expect(html.startsWith('<!DOCTYPE html>')).toBe(true)
     expect(html).toContain('<p>Xin chào</p>')
-    expect(html).not.toContain('@page')
+    expect(html).toContain('@page { margin: 0.6in; }')
     frame.remove()
   })
 

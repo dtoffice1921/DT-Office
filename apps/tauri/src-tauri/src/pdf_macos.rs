@@ -18,7 +18,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSObjectProtocol, NSSize, NSString, NSURL};
 use objc2_web_kit::WKWebView;
 
-use crate::pdf::{Output, PrintOutcome, MARGIN_INCHES};
+use crate::pdf::{Margins, Output, PrintOutcome};
 
 type Done = Box<dyn FnOnce(PrintOutcome) + Send>;
 
@@ -72,7 +72,13 @@ const POINTS_PER_INCH: f64 = 72.0;
 const A4_POINTS: (f64, f64) = (595.2756, 841.8898);
 
 /// Runs on the main thread (called from `with_webview`).
-pub fn run(webview: *mut c_void, ns_window: *mut c_void, output: Output, done: Done) {
+pub fn run(
+    webview: *mut c_void,
+    ns_window: *mut c_void,
+    output: Output,
+    margins: Margins,
+    done: Done,
+) {
     if MainThreadMarker::new().is_none() || webview.is_null() || ns_window.is_null() {
         done(Err("print: web view unavailable".into()));
         return;
@@ -102,12 +108,11 @@ pub fn run(webview: *mut c_void, ns_window: *mut c_void, output: Output, done: D
     let shared = NSPrintInfo::sharedPrintInfo();
     // a copy: settings must not leak into the shared info other print paths use
     let info: Retained<NSPrintInfo> = unsafe { msg_send![&shared, copy] };
-    let margin = MARGIN_INCHES * POINTS_PER_INCH;
     info.setPaperSize(NSSize::new(A4_POINTS.0, A4_POINTS.1));
-    info.setTopMargin(margin);
-    info.setBottomMargin(margin);
-    info.setLeftMargin(margin);
-    info.setRightMargin(margin);
+    info.setTopMargin(margins.top * POINTS_PER_INCH);
+    info.setBottomMargin(margins.bottom * POINTS_PER_INCH);
+    info.setLeftMargin(margins.left * POINTS_PER_INCH);
+    info.setRightMargin(margins.right * POINTS_PER_INCH);
     info.setHorizontallyCentered(false);
     info.setVerticallyCentered(false);
     info.setHorizontalPagination(NSPrintingPaginationMode::Fit);

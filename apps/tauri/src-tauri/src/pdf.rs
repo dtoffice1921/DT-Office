@@ -20,18 +20,99 @@ use crate::state::AppState;
 /// A4 at 96 CSS px per inch, the layout width the print view starts from.
 const VIEW_WIDTH: f64 = 794.0;
 const VIEW_HEIGHT: f64 = 1123.0;
-/// Page margins in inches, as the Electron `printToPDF` calls used.
+/// Page margins in inches where the document sets none: Electron's
+/// `printToPDF({ margins: 0.6 in })`.
 pub const MARGIN_INCHES: f64 = 0.6;
+
+/// Page margins in inches.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Margins {
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+    pub left: f64,
+}
+
+impl Default for Margins {
+    fn default() -> Self {
+        Margins {
+            top: MARGIN_INCHES,
+            right: MARGIN_INCHES,
+            bottom: MARGIN_INCHES,
+            left: MARGIN_INCHES,
+        }
+    }
+}
+
+impl Margins {
+    /// Parses the probe's `top,right,bottom,left` list; an empty or invalid
+    /// side keeps the default.
+    fn from_probe(list: &str) -> Self {
+        let mut margins = Margins::default();
+        let sides: Vec<Option<f64>> = list
+            .split(',')
+            .map(|v| {
+                v.trim()
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|x| x.is_finite() && *x >= 0.0)
+            })
+            .collect();
+        if sides.len() == 4 {
+            if let Some(v) = sides[0] {
+                margins.top = v;
+            }
+            if let Some(v) = sides[1] {
+                margins.right = v;
+            }
+            if let Some(v) = sides[2] {
+                margins.bottom = v;
+            }
+            if let Some(v) = sides[3] {
+                margins.left = v;
+            }
+        }
+        margins
+    }
+}
 
 const READY_MARK: &str = "__dto_print_ready__";
 
 /// Same readiness probe as electron-utils PRINT_READY_SCRIPT, capped at 5 s so
 /// a script that never yields cannot wedge printing; reports via the title.
 /// No requestAnimationFrame: a hidden window never ticks it.
+///
+/// It also reports the document's `@page` margins: Chromium's printToPDF lets
+/// them win over the margins Electron passes (the Markdown print CSS sets
+/// 2 cm), while WebKit ignores them, so they are applied natively instead.
 const READY_SCRIPT: &str = r#"(function () {
   var original = document.title;
+  var perInch = { px: 96, in: 1, cm: 2.54, mm: 25.4, pt: 72, pc: 6, q: 101.6 };
+  var toInches = function (value) {
+    var m = /^(-?[0-9.]+)([a-z]*)$/i.exec(String(value).trim());
+    if (!m) return null;
+    var n = parseFloat(m[1]);
+    if (n === 0) return 0;
+    var per = perInch[(m[2] || 'px').toLowerCase()];
+    return per && n > 0 ? n / per : null;
+  };
+  var margins = ['', '', '', ''];
+  var visit = function (rules) {
+    Array.from(rules || []).forEach(function (rule) {
+      if (rule.type === 4 && !/^(|.*\b(print|all)\b.*)$/i.test(rule.media.mediaText)) return;
+      if (rule.type === 4) return visit(rule.cssRules);
+      if (rule.type !== 6 || rule.selectorText) return;
+      ['top', 'right', 'bottom', 'left'].forEach(function (side, i) {
+        var inches = toInches(rule.style.getPropertyValue('margin-' + side));
+        if (inches !== null) margins[i] = String(inches);
+      });
+    });
+  };
+  Array.from(document.styleSheets).forEach(function (sheet) {
+    try { visit(sheet.cssRules); } catch (e) {}
+  });
   var done = function () {
-    document.title = '__dto_print_ready__';
+    document.title = '__dto_print_ready__|' + margins.join(',');
     setTimeout(function () { document.title = original; }, 0);
   };
   var waits = [document.fonts ? document.fonts.ready : null].concat(
@@ -81,7 +162,7 @@ pub async fn render(app: &AppHandle, html: String, output: Output) -> PrintOutco
 }
 
 async fn render_job(app: &AppHandle, id: u64, output: Output) -> PrintOutcome {
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Margins>();
     let url: tauri::Url = format!("dto-print://job-{id}/")
         .parse()
         .map_err(|e| format!("bad print url: {e}"))?;
@@ -102,24 +183,26 @@ async fn render_job(app: &AppHandle, id: u64, output: Output) -> PrintOutcome {
             })
             .on_document_title_changed(move |_win, title| {
                 debug_log(&format!("print title {title}"));
-                if title == READY_MARK {
-                    let _ = tx.send(());
+                if let Some(list) = title
+                    .strip_prefix(READY_MARK)
+                    .and_then(|rest| rest.strip_prefix('|'))
+                {
+                    let _ = tx.send(Margins::from_probe(list));
                 }
             })
             .build()
             .map_err(|e| format!("print window: {e}"))?;
 
     // the probe itself gives up after 5 s; this only covers a page that never loads
-    if tokio::time::timeout(Duration::from_secs(20), rx.recv())
-        .await
-        .is_err()
-    {
-        return Err("print document did not finish loading".into());
-    }
-    print_window(&window, output).await
+    let margins = match tokio::time::timeout(Duration::from_secs(20), rx.recv()).await {
+        Ok(Some(margins)) => margins,
+        _ => return Err("print document did not finish loading".into()),
+    };
+    debug_log(&format!("print margins {margins:?}"));
+    print_window(&window, output, margins).await
 }
 
-async fn print_window(window: &WebviewWindow, output: Output) -> PrintOutcome {
+async fn print_window(window: &WebviewWindow, output: Output, margins: Margins) -> PrintOutcome {
     let (tx, rx) = tokio::sync::oneshot::channel::<PrintOutcome>();
     let done: Box<dyn FnOnce(PrintOutcome) + Send> = Box::new(move |outcome| {
         let _ = tx.send(outcome);
@@ -134,7 +217,7 @@ async fn print_window(window: &WebviewWindow, output: Output) -> PrintOutcome {
                 .unwrap_or_else(|| webview.ns_window()),
             Output::File(_) => webview.ns_window(),
         };
-        crate::pdf_macos::run(webview.inner(), host, output, done);
+        crate::pdf_macos::run(webview.inner(), host, output, margins, done);
     });
     #[cfg(target_os = "linux")]
     let scheduled = window.with_webview(move |webview| {
@@ -144,11 +227,11 @@ async fn print_window(window: &WebviewWindow, output: Output) -> PrintOutcome {
                 .and_then(|w| w.gtk_window().ok()),
             Output::File(_) => None,
         };
-        crate::pdf_linux::run(webview.inner(), parent, output, done);
+        crate::pdf_linux::run(webview.inner(), parent, output, margins, done);
     });
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let scheduled: tauri::Result<()> = {
-        let _ = (window, output);
+        let _ = (window, output, margins);
         done(Err("printing is not implemented on this platform".into()));
         Ok(())
     };
@@ -164,5 +247,26 @@ async fn print_window(window: &WebviewWindow, output: Output) -> PrintOutcome {
 pub fn debug_log(message: &str) {
     if std::env::var_os("DTO_DEBUG").is_some() {
         eprintln!("[dt-office] {message}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn probe_margins_override_per_side() {
+        let m = Margins::from_probe("0.7874015748031495,,1,0");
+        assert!((m.top - 0.787).abs() < 1e-3);
+        assert_eq!(m.right, MARGIN_INCHES);
+        assert_eq!(m.bottom, 1.0);
+        assert_eq!(m.left, 0.0);
+    }
+
+    #[test]
+    fn probe_without_page_rule_keeps_electron_defaults() {
+        assert_eq!(Margins::from_probe(",,,"), Margins::default());
+        assert_eq!(Margins::from_probe("garbage"), Margins::default());
+        assert_eq!(Margins::from_probe("-1,NaN,inf,"), Margins::default());
     }
 }

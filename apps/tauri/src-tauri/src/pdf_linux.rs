@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use gtk::prelude::*;
 use webkit2gtk::{PrintOperation, PrintOperationExt};
 
-use crate::pdf::{Output, PrintOutcome, MARGIN_INCHES};
+use crate::pdf::{Margins, Output, PrintOutcome};
 
 type Done = Box<dyn FnOnce(PrintOutcome) + Send>;
 
@@ -14,6 +14,7 @@ pub fn run(
     webview: webkit2gtk::WebView,
     parent: Option<gtk::ApplicationWindow>,
     output: Output,
+    margins: Margins,
     done: Done,
 ) {
     let done = Arc::new(Mutex::new(Some(done)));
@@ -26,11 +27,10 @@ pub fn run(
     let operation = PrintOperation::new(&webview);
     let setup = gtk::PageSetup::new();
     setup.set_paper_size(&gtk::PaperSize::new(Some("iso_a4")));
-    let margin_mm = MARGIN_INCHES * 25.4;
-    setup.set_top_margin(margin_mm, gtk::Unit::Mm);
-    setup.set_bottom_margin(margin_mm, gtk::Unit::Mm);
-    setup.set_left_margin(margin_mm, gtk::Unit::Mm);
-    setup.set_right_margin(margin_mm, gtk::Unit::Mm);
+    setup.set_top_margin(margins.top * 25.4, gtk::Unit::Mm);
+    setup.set_bottom_margin(margins.bottom * 25.4, gtk::Unit::Mm);
+    setup.set_left_margin(margins.left * 25.4, gtk::Unit::Mm);
+    setup.set_right_margin(margins.right * 25.4, gtk::Unit::Mm);
     operation.set_page_setup(&setup);
 
     let on_finish = finish.clone();

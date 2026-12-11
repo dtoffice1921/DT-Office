@@ -139,8 +139,41 @@ thay vì 17 px.
 | Ca truth Word đạt | 202/237 | 218/237 |
 | Số trang bằng Word | 65/67 | 66/67 |
 
-Quy trình Mac đo thêm bố cục, PDF và chụp màn hình ở mức 4. Chưa bật mặc định
-vì cần thử bấm chuột, gõ chữ và chọn chữ trên máy thật.
+### Số liệu trên máy Mac Intel (run 48790264437, bản x64)
+
+Ngày 11/12/2026 GitHub hết máy Mac chip M 8 lần liền, nên quy trình tạm dựng
+bản x64 trên `macos-15-intel`. Bản này chạy trên Mac chip M qua Rosetta. Hai
+bên (WebKit và Chromium) vẫn đo trên cùng một máy.
+
+PDF theo từng tờ, so từng chữ với PDF của Electron dựng từ cùng mã nguồn:
+
+| Tệp | Trang | Trang bắt đầu giống | Lệch dọc trang đầu mỗi tờ (mm) | Cỡ chữ thân |
+| --- | --- | --- | --- | --- |
+| sample-vatli | 2 / 2 | 2/2 | 0,01; 0,27 | 13 / 13 |
+| 01-simple-english | 4 / 4 | 4/4 | 0,01; 0,28; 0,01; 0,28 | 12 / 12 |
+| 03-mixed-lang | 3 / 3 | 2/3 | 0,55; 0,28; 0,01 | 12 / 12 |
+| 13-english-report | 8 / 8 | 1/8 | 0,01; −11,6; −20,6 … | 12 / 12 |
+| 24-header-footer-strips | 13 / 10 | 2/13 | | 11 / 11 |
+
+Trước 2b (in qua WebKit, máy chip M), 01-simple-english chỉ có 2/4 trang bắt
+đầu giống và trôi khoảng 4 mm mỗi trang. Giờ PDF đi đúng theo tờ xem trước: ở
+tài liệu mà bản xem trước trên màn hình chia trang giống Electron thì không còn
+trôi. Chỗ còn khác (13, 15, 24) là do chính bản xem trước chia trang khác: trang
+1 của 13-english-report trong bản Lite chứa 350 chữ, Electron 324 chữ. Trên màn
+hình, 24-header-footer-strips cũng là 10 trang. Đó là phần lỗi làm tròn chiều
+cao dòng, chưa sửa. (So "trang bắt đầu giống" trên màn hình bị đánh lừa ở
+13-english-report vì nhiều đoạn mở đầu bằng cùng một câu Lorem ipsum.)
+
+Bố cục màn hình ở mức 1: 71/74 cùng số trang với Electron, 63/74 cùng trang bắt
+đầu; ca truth Word Electron 232/237, Lite 199/237 (máy chip M trước đó: 202).
+
+Mức thử `DTO_LAYOUT_SCALE=4` chưa dùng được trên Mac: `_setViewScale:` không
+giữ bề rộng khung xem như mong đợi, nên trình soạn thảo tự thu nhỏ trang và các
+ca truth đo theo pt sai đơn vị (Lite 132/237). Số khối lệch dưới 2 pt tăng từ
+18 lên 37/74 và 24-header-footer-strips về đúng 13 trang, nhưng tài liệu tiếng
+Trung xấu đi. PDF ở mức 4 ra chữ 3 pt vì khung chụp đã nhân thêm page zoom; nếu
+tiếp tục thử thì bỏ phép nhân đó trong `sheets_macos::capture`. Cần một máy Mac
+thật để thử tiếp, nên vẫn để tắt.
 
 ## Lỗi đã biết của bản Electron
 

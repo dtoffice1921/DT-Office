@@ -4,12 +4,14 @@
  */
 import { contextBridge, IpcRendererShim, webUtils } from './ipc-renderer'
 import { createDocsHandlers } from './docs-handlers'
+import { createImageHandlers } from './image-handlers'
 import { createJsHandlers } from './js-handlers'
 import { tauriTransport } from './tauri-transport'
 
 export const ipcRenderer = new IpcRendererShim(tauriTransport, {
   ...createJsHandlers(),
   ...createDocsHandlers(),
+  ...createImageHandlers(),
 })
 
 export { contextBridge, webUtils }

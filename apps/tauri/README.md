@@ -52,14 +52,26 @@ src-tauri/src/windows.rs        one window per document, close-with-save prompt
   Electron's. Grouped exports and internal links are merged with pdf-lib in
   the page.
 
-Not ported in the Word editor: encrypted documents, the printer list (print
-goes through the system dialog), AI, spelling, mail merge, crash recovery,
-the native context menu (WebKit's default menu shows).
+- **Phase 3 (shell and Word editor).** Document windows open as native
+  macOS window tabs of the focused document window (View → Open Documents in
+  Tabs turns it off; `DTO_TABS=0` and `DTO_WINDOW_SIZE` runs keep separate
+  windows). Cmd+Q asks Save / Don't Save / Cancel for each open document
+  before quitting. Password-protected `.docx` files open and save
+  (`docx_password.rs`: `office-crypto` decrypts, `ms-offcrypto-writer` writes
+  Agile AES-256 like Word). Crash-recovery copies are written every 30 s
+  while edits are unsaved (`recovery.rs`) and offered on the next open. The
+  editor's own right-click menu replaces WebKit's. Insert Picture, Save Image
+  As and Copy Image work (`src/compat/image-handlers.ts`).
+
+Not ported in the Word editor: the printer list (print goes through the
+system dialog), AI, spelling (WebKit's spelling suggestions are not in the
+editor's menu), mail merge, Markdown/HTML export. Quitting from the Dock
+icon is not intercepted: unsaved edits there survive only as a recovery copy.
 
 Not ported in phase 1 (these channels report "not ported"): AI chat and
 image generation, wiki index/backlinks/graph (empty answers), image hosting,
 pasted-image assets, Markdown → PNG export, HTML → Word export, single-file
-HTML export, drag-to-open, tabs.
+HTML export, drag-to-open.
 
 ## Build
 

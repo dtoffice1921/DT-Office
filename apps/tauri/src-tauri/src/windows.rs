@@ -59,18 +59,29 @@ pub fn open_document(
     );
     let title = window_title(&lang(app), path.as_deref(), false);
     let (width, height) = window_size();
-    let built = WebviewWindowBuilder::new(app, &label, WebviewUrl::App(kind.page().into()))
+    let host = tab_host(app);
+    #[allow(unused_mut)]
+    let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::App(kind.page().into()))
         .title(title)
         .inner_size(width, height)
         .min_inner_size(640.0, 480.0)
+        // a new tab shows once it joined its group, not first as a window
+        .visible(host.is_none())
         // HTML5 drops must reach the editors (image drops); the Tauri file-drop
         // handler would swallow them
-        .disable_drag_drop_handler()
-        .build();
+        .disable_drag_drop_handler();
+    #[cfg(target_os = "macos")]
+    if tabs_enabled(app) {
+        builder = builder.tabbing_identifier(TAB_GROUP);
+    }
+    let built = builder.build();
     match &built {
         Ok(window) => {
             if let Some(scale) = layout_scale() {
                 apply_layout_scale(window, scale);
+            }
+            if let Some(host) = host {
+                join_tabs(app, host, window.clone());
             }
         }
         Err(_) => {
@@ -78,6 +89,101 @@ pub fn open_document(
         }
     }
     built
+}
+
+#[cfg(target_os = "macos")]
+const TAB_GROUP: &str = "vn.dtoffice.documents";
+
+/// Tabs are on unless the user turned them off (View menu) or a measurement
+/// run fixes the window size (a tab bar would take height from the page).
+fn tabs_enabled(app: &AppHandle) -> bool {
+    cfg!(target_os = "macos")
+        && std::env::var_os("DTO_WINDOW_SIZE").is_none()
+        && std::env::var("DTO_TABS").map_or(true, |v| v != "0")
+        && app.state::<AppState>().settings.lock().unwrap().tabs
+}
+
+/// The document window a new document should join as a tab: the one that
+/// last had focus, when it is still open and not full screen elsewhere.
+fn tab_host(app: &AppHandle) -> Option<WebviewWindow> {
+    if !tabs_enabled(app) {
+        return None;
+    }
+    let label = app
+        .state::<AppState>()
+        .last_focused_doc
+        .lock()
+        .unwrap()
+        .clone()?;
+    app.get_webview_window(&label)
+}
+
+/// Add `tab` to `host`'s tab group (macOS native window tabs), then show it.
+/// Whatever happens, the new window ends up visible and focused.
+#[cfg(target_os = "macos")]
+fn join_tabs(app: &AppHandle, host: WebviewWindow, tab: WebviewWindow) {
+    use objc2_app_kit::{NSWindow, NSWindowOrderingMode};
+    let fallback = tab.clone();
+    let queued = app.run_on_main_thread(move || {
+        if let (Ok(host_ptr), Ok(tab_ptr)) = (host.ns_window(), tab.ns_window()) {
+            // SAFETY: both pointers are live NSWindows owned by tao, and this
+            // runs on the main thread where AppKit may be called.
+            unsafe {
+                let host_ns = &*(host_ptr as *const NSWindow);
+                let tab_ns = &*(tab_ptr as *const NSWindow);
+                host_ns.addTabbedWindow_ordered(tab_ns, NSWindowOrderingMode::Above);
+            }
+        }
+        let _ = tab.show();
+        let _ = tab.set_focus();
+    });
+    if queued.is_err() {
+        let _ = fallback.show();
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn join_tabs(_app: &AppHandle, _host: WebviewWindow, tab: WebviewWindow) {
+    let _ = tab.show();
+}
+
+/// View > Open Documents in Tabs.
+pub fn set_tabs(app: &AppHandle, on: bool) {
+    let state = app.state::<AppState>();
+    {
+        let mut settings = state.settings.lock().unwrap();
+        settings.tabs = on;
+        save_settings(app, &settings);
+    }
+    if let Ok(menu) = crate::menu::build(app) {
+        let _ = app.set_menu(menu);
+    }
+}
+
+/// File > Quit (Cmd+Q): every document window gets its Save / Don't Save /
+/// Cancel in turn; Cancel on any of them keeps the app running.
+pub fn quit(app: &AppHandle) {
+    use std::sync::atomic::Ordering;
+    let state = app.state::<AppState>();
+    if state.quitting.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let mut labels: Vec<String> = state.docs.lock().unwrap().keys().cloned().collect();
+    labels.sort_by_key(|l| {
+        l.trim_start_matches("doc-")
+            .parse::<u64>()
+            .unwrap_or(u64::MAX)
+    });
+    for label in labels {
+        if let Some(win) = app.get_webview_window(&label) {
+            let _ = win.set_focus();
+        }
+        if !approve_close(app, &label) {
+            state.quitting.store(false, Ordering::SeqCst);
+            return;
+        }
+    }
+    app.exit(0);
 }
 
 /// DTO_LAYOUT_SCALE=N (trial): lay the Word page out N times finer than it
@@ -302,23 +408,27 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     match event {
         WindowEvent::CloseRequested { api, .. } => {
             let state = app.state::<AppState>();
-            let pending = {
-                let docs = state.docs.lock().unwrap();
-                docs.get(&label)
-                    .map(|d| (d.dirty && !d.close_approved, d.kind))
-            };
             // the Word editor keeps its dirty state to itself: ask it first
-            let docs_unapproved = {
+            let must_ask = {
                 let docs = state.docs.lock().unwrap();
                 docs.get(&label)
-                    .is_some_and(|d| d.kind == DocKind::Docs && !d.close_approved)
+                    .is_some_and(|d| !d.close_approved && (d.kind == DocKind::Docs || d.dirty))
             };
-            if docs_unapproved {
+            if must_ask {
                 api.prevent_close();
-                std::thread::spawn(move || check_docs_close(&app, &label));
-            } else if let Some((true, kind)) = pending {
-                api.prevent_close();
-                std::thread::spawn(move || confirm_close(&app, &label, kind));
+                std::thread::spawn(move || {
+                    if approve_close(&app, &label) {
+                        if let Some(win) = app.get_webview_window(&label) {
+                            let _ = win.close();
+                        }
+                    }
+                });
+            }
+        }
+        WindowEvent::Focused(true) => {
+            let state = app.state::<AppState>();
+            if state.docs.lock().unwrap().contains_key(&label) {
+                *state.last_focused_doc.lock().unwrap() = Some(label);
             }
         }
         WindowEvent::Destroyed => {
@@ -326,39 +436,70 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
             state.docs.lock().unwrap().remove(&label);
             state.close_waiters.lock().unwrap().remove(&label);
             state.check_waiters.lock().unwrap().remove(&label);
+            let mut last = state.last_focused_doc.lock().unwrap();
+            if last.as_deref() == Some(label.as_str()) {
+                *last = None;
+            }
+            crate::docx_password::forget(&label);
         }
         _ => {}
     }
 }
 
-/// `docs:close-check` → `docs:close-check-result { dirty }`, then the usual
-/// Save / Don't Save / Cancel when the document has unsaved edits. A renderer
-/// that does not answer gets the question too, so nothing closes unasked.
-fn check_docs_close(app: &AppHandle, label: &str) {
-    let (tx, rx) = std::sync::mpsc::channel();
-    app.state::<AppState>()
-        .check_waiters
+/// Decide whether the document window `label` may close, asking Save /
+/// Don't Save / Cancel when it has unsaved edits. The Word editor is asked
+/// for its dirty state first (`docs:close-check` → `close-check-result`); a
+/// renderer that does not answer counts as dirty, so nothing closes unasked.
+/// An approved close drops the document's crash-recovery copy: its edits
+/// were saved or deliberately discarded. Blocks: call off the main thread.
+pub fn approve_close(app: &AppHandle, label: &str) -> bool {
+    let state = app.state::<AppState>();
+    let Some((kind, dirty, approved)) = state
+        .docs
         .lock()
         .unwrap()
-        .insert(label.to_string(), tx);
-    emit_channel(app, label, "docs:close-check", vec![]);
-    let dirty = rx.recv_timeout(Duration::from_secs(3)).unwrap_or(true);
-    if dirty {
-        confirm_close(app, label, DocKind::Docs);
-        return;
+        .get(label)
+        .map(|d| (d.kind, d.dirty, d.close_approved))
+    else {
+        return true;
+    };
+    if approved {
+        return true;
     }
-    if let Some(doc) = app.state::<AppState>().docs.lock().unwrap().get_mut(label) {
+    let dirty = if kind == DocKind::Docs {
+        let (tx, rx) = std::sync::mpsc::channel();
+        state
+            .check_waiters
+            .lock()
+            .unwrap()
+            .insert(label.to_string(), tx);
+        emit_channel(app, label, "docs:close-check", vec![]);
+        rx.recv_timeout(Duration::from_secs(3)).unwrap_or(true)
+    } else {
+        dirty
+    };
+    if dirty && !confirm_close(app, label, kind) {
+        return false;
+    }
+    let path = {
+        let mut docs = state.docs.lock().unwrap();
+        let Some(doc) = docs.get_mut(label) else {
+            return true;
+        };
         doc.close_approved = true;
+        doc.path.clone().filter(|_| doc.kind == DocKind::Docs)
+    };
+    if let Some(path) = path {
+        crate::recovery::clear(app, &path);
     }
-    if let Some(win) = app.get_webview_window(label) {
-        let _ = win.close();
-    }
+    true
 }
 
-fn confirm_close(app: &AppHandle, label: &str, kind: DocKind) {
+/// Save / Don't Save / Cancel; true when the window may close.
+fn confirm_close(app: &AppHandle, label: &str, kind: DocKind) -> bool {
     let l = lang(app);
     let Some(win) = app.get_webview_window(label) else {
-        return;
+        return true;
     };
     let answer = app
         .dialog()
@@ -371,7 +512,7 @@ fn confirm_close(app: &AppHandle, label: &str, kind: DocKind) {
             t(&l, S::CancelButton).into(),
         ))
         .blocking_show_with_result();
-    let approve = match answer {
+    match answer {
         MessageDialogResult::Yes => request_close_save(app, label, kind),
         MessageDialogResult::Custom(text) if text == t(&l, S::SaveButton) => {
             request_close_save(app, label, kind)
@@ -379,14 +520,7 @@ fn confirm_close(app: &AppHandle, label: &str, kind: DocKind) {
         MessageDialogResult::No => true,
         MessageDialogResult::Custom(text) if text == t(&l, S::DontSaveButton) => true,
         _ => false,
-    };
-    if !approve {
-        return;
     }
-    if let Some(doc) = app.state::<AppState>().docs.lock().unwrap().get_mut(label) {
-        doc.close_approved = true;
-    }
-    let _ = win.close();
 }
 
 /// Ask the renderer to save (it may show Save As) and wait for its verdict.

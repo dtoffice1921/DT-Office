@@ -236,3 +236,35 @@ describe('docs handlers', () => {
     expect(base64ToBytes(bytesToBase64(bytes))).toEqual(bytes)
   })
 })
+
+describe('context menu claim', () => {
+  it('cancels only the contextmenu event the editor claimed', async () => {
+    const handlers = createDocsHandlers(document)
+    const ctx = context()
+    handlers['docs:context-menu-arm']!(ctx, [])
+    const target = document.createElement('div')
+    document.body.appendChild(target)
+    target.addEventListener('contextmenu', () => {
+      handlers['docs:context-menu-claim']!(ctx, [1])
+    })
+    const claimed = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    target.dispatchEvent(claimed)
+    expect(claimed.defaultPrevented).toBe(true)
+
+    // a right-click the editor leaves alone keeps the native menu
+    const other = document.createElement('div')
+    document.body.appendChild(other)
+    const plain = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    other.dispatchEvent(plain)
+    expect(plain.defaultPrevented).toBe(false)
+  })
+
+  it('drops a claim whose event never arrives', async () => {
+    const handlers = createDocsHandlers(document)
+    handlers['docs:context-menu-claim']!(context(), [2])
+    await new Promise((r) => setTimeout(r, 5))
+    const later = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    document.body.dispatchEvent(later)
+    expect(later.defaultPrevented).toBe(false)
+  })
+})

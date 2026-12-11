@@ -25,7 +25,9 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    # macos-15 arm64 jobs were twice cancelled for lack of hosted capacity;
+    # macos-14 is also Apple silicon, so the smoke test still runs natively.
+    runs-on: macos-14
     timeout-minutes: 60
     steps:
       - name: Checkout

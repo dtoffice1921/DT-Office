@@ -11,9 +11,9 @@ use crate::strings::{t, S};
 
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let state = app.state::<AppState>();
-    let (lang, theme) = {
+    let (lang, theme, tabs) = {
         let s = state.settings.lock().unwrap();
-        (s.language.clone(), s.theme.clone())
+        (s.language.clone(), s.theme.clone(), s.tabs)
     };
     let l = lang.as_str();
 
@@ -104,12 +104,24 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                 .build(app)?,
         )
         .build()?;
-    let view = SubmenuBuilder::new(app, t(l, S::View))
+    #[allow(unused_mut)]
+    let mut view = SubmenuBuilder::new(app, t(l, S::View))
         .item(&theme_menu)
         .item(&lang_menu)
-        .separator()
-        .fullscreen()
-        .build()?;
+        .separator();
+    #[cfg(target_os = "macos")]
+    {
+        view = view
+            .item(
+                &CheckMenuItemBuilder::with_id("tabs", t(l, S::OpenInTabs))
+                    .checked(tabs)
+                    .build(app)?,
+            )
+            .separator();
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = tabs;
+    let view = view.fullscreen().build()?;
 
     let window = SubmenuBuilder::new(app, t(l, S::Window))
         .minimize()
@@ -129,15 +141,26 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             .hide_others()
             .show_all()
             .separator()
-            .quit()
+            // not the predefined Quit: that one ends the app without asking
+            // to save the open documents
+            .item(
+                &MenuItemBuilder::with_id("quit", t(l, S::Quit))
+                    .accelerator("CmdOrCtrl+Q")
+                    .build(app)?,
+            )
             .build()?;
         menu = menu.item(&app_menu);
     }
-    menu.item(&file)
+    let menu = menu
+        .item(&file)
         .item(&edit)
         .item(&view)
         .item(&window)
-        .build()
+        .build()?;
+    // macOS lists the windows and adds the tab commands to this menu
+    #[cfg(target_os = "macos")]
+    window.set_as_windows_menu_for_nsapp()?;
+    Ok(menu)
 }
 
 pub fn handle(app: &AppHandle, event: MenuEvent) {
@@ -166,6 +189,14 @@ pub fn handle(app: &AppHandle, event: MenuEvent) {
             crate::windows::send_to_focused_doc(app, "export-request", vec!["docx".into()])
         }
         "print" => crate::windows::send_to_focused_doc(app, "print-request", vec![]),
+        "quit" => {
+            let app = app.clone();
+            std::thread::spawn(move || crate::windows::quit(&app));
+        }
+        "tabs" => {
+            let on = !app.state::<AppState>().settings.lock().unwrap().tabs;
+            crate::windows::set_tabs(app, on);
+        }
         _ => {
             if let Some(theme) = id.strip_prefix("theme:") {
                 crate::windows::set_theme(app, theme);

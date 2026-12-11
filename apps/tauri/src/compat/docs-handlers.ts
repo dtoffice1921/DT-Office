@@ -321,11 +321,47 @@ export function createDocsHandlers(
       }
       return printed
     },
-    // Electron blocks the renderer here until the main process has the menu
-    // request; nothing waits on it without a native context menu bridge
-    'docs:context-menu-claim': () => null,
-    'docs:context-menu-arm': () => null,
+    // The editor claims a right-click in the document body from its own
+    // contextmenu handler and draws its own menu. Electron then drops the
+    // native menu in the main process; here the claimed event itself is
+    // cancelled once it has bubbled past the editor, so WebKit's menu does not
+    // open on top of the editor's.
+    'docs:context-menu-claim': () => {
+      claimContextMenu(doc)
+      return null
+    },
+    'docs:context-menu-arm': () => {
+      armContextMenuGuard(doc)
+      return null
+    },
   }
+}
+
+const guarded = new WeakSet<Document>()
+const claimed = new WeakSet<Document>()
+
+/**
+ * The claim arrives synchronously while the contextmenu event is still being
+ * dispatched (React handles it at its root), so a listener on the window, the
+ * last stop of the bubbling event, sees the same event and cancels it.
+ */
+export function armContextMenuGuard(doc: Document | undefined): void {
+  const win = doc?.defaultView
+  if (!doc || !win || guarded.has(doc)) return
+  guarded.add(doc)
+  win.addEventListener('contextmenu', (event) => {
+    if (!claimed.has(doc)) return
+    claimed.delete(doc)
+    event.preventDefault()
+  })
+}
+
+export function claimContextMenu(doc: Document | undefined): void {
+  if (!doc) return
+  armContextMenuGuard(doc)
+  claimed.add(doc)
+  // a claim whose event never reaches the window must not cancel the next menu
+  doc.defaultView?.setTimeout(() => claimed.delete(doc), 0)
 }
 
 export { FALL_THROUGH }

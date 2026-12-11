@@ -102,8 +102,33 @@ fn set_doc_path(app: &AppHandle, label: &str, path: &Path) {
     windows::refresh_title(app, label);
 }
 
-/// `OpenDocxResult` of docs-main.ts loadDocx (no lazy media, no encryption).
-fn load_docx(app: &AppHandle, label: &str, path: &Path) -> IpcResult {
+/// Why an open did not produce a document.
+enum LoadError {
+    Decrypt(crate::docx_password::DecryptFail),
+    Other(String),
+}
+
+impl From<LoadError> for String {
+    fn from(err: LoadError) -> String {
+        match err {
+            LoadError::Decrypt(fail) => fail.reason().to_string(),
+            LoadError::Other(text) => text,
+        }
+    }
+}
+
+/// `OpenDocxResult` of docs-main.ts loadDocx (no lazy media). An encrypted
+/// file without a known password answers `{ needsPassword }`; the renderer
+/// asks for it and retries through `docs:open-decrypt`. Nothing is recorded
+/// for the window until the password checks out.
+fn load_docx(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    path: &Path,
+    password: Option<&str>,
+) -> Result<Value, LoadError> {
+    use crate::docx_password as pw;
+    let label = window.label();
     let is_docx = path
         .extension()
         .and_then(|e| e.to_str())
@@ -111,24 +136,53 @@ fn load_docx(app: &AppHandle, label: &str, path: &Path) -> IpcResult {
     if !is_docx {
         return Ok(Value::Null);
     }
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", file_name(path)))?;
-    // ECMA-376 encrypted package: an OLE compound file, not a zip
-    if bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) {
-        return Err(format!(
-            "{}: password-protected documents are not supported in this build yet",
-            file_name(path)
-        ));
+    let original =
+        std::fs::read(path).map_err(|e| LoadError::Other(format!("{}: {e}", file_name(path))))?;
+    let encrypted = pw::is_encrypted(&original);
+    let (plain, password) = if encrypted {
+        let Some(password) = password
+            .map(str::to_string)
+            .or_else(|| pw::disk_password(label, path))
+        else {
+            return Ok(json!({
+                "needsPassword": true,
+                "path": path.to_string_lossy(),
+                "name": file_name(path),
+            }));
+        };
+        let plain = pw::decrypt(&original, &password).map_err(LoadError::Decrypt)?;
+        (plain, Some(password))
+    } else {
+        (original.clone(), None)
+    };
+    pw::remember_disk(label, path, password.as_deref());
+    let hash = format!("{:x}-{}", original.len(), crate::files::fnv1a(&original));
+    // a recovery copy of an encrypted file is encrypted with the same password
+    let mut recovered = false;
+    let mut bytes = plain;
+    if let Some(copy) = crate::recovery::offer(app, window, path) {
+        let copy = match &password {
+            Some(password) if pw::is_encrypted(&copy) => pw::decrypt(&copy, password).ok(),
+            _ => Some(copy),
+        };
+        if let Some(copy) = copy {
+            bytes = copy;
+            recovered = true;
+        }
     }
-    let hash = format!("{:x}-{}", bytes.len(), crate::files::fnv1a(&bytes));
     set_doc_path(app, label, path);
     windows::remember_dir(app, path);
-    Ok(json!({
+    let mut result = json!({
         "path": path.to_string_lossy(),
         "name": file_name(path),
         "dataUrl": hand_off(bytes, app),
         "hash": hash,
-        "encrypted": false,
-    }))
+        "encrypted": encrypted,
+    });
+    if recovered {
+        result["recovered"] = json!(true);
+    }
+    Ok(result)
 }
 
 fn word_dialog_filters(app: &AppHandle) -> (String, Vec<&'static str>) {
@@ -262,7 +316,7 @@ pub async fn dispatch(
                 })
             };
             match pending {
-                Some(path) => load_docx(app, &label, &path),
+                Some(path) => load_docx(app, window, &path, None).map_err(String::from),
                 None => Ok(Value::Null),
             }
         }
@@ -280,18 +334,14 @@ pub async fn dispatch(
             })))
         }
         "open" => match pick_docx(app, window) {
-            Some(path) => load_docx(app, &label, &path),
+            Some(path) => load_docx(app, window, &path, None).map_err(String::from),
             None => Ok(Value::Null),
         },
         "open-path" => match arg(args, 0).as_str() {
-            Some(path) => load_docx(app, &label, Path::new(path)),
+            Some(path) => load_docx(app, window, Path::new(path), None).map_err(String::from),
             None => Ok(Value::Null),
         },
-        "open-decrypt" => Ok(json!({
-            "ok": false,
-            "reason": "error",
-            "error": "password-protected documents are not supported in this build yet",
-        })),
+        "open-decrypt" => Ok(open_decrypt(app, window, arg(args, 0), arg(args, 1))),
         "confirm-document-replace" => Ok(json!(true)),
         "consume-ai-doc-content" => Ok(Value::Null),
         "consume-headless-export" => Ok(headless_target(app, &label)),
@@ -323,10 +373,16 @@ pub async fn dispatch(
             }
             Ok(Value::Object(out))
         }
-        // ---- passwords (encrypted documents are not supported yet) ----
-        "password-intent-revision" => Ok(json!(0)),
-        "discard-password-intents" => Ok(json!({ "ok": true })),
-        "set-password" => Ok(json!({ "ok": false })),
+        // ---- passwords (Review > Protect), applied by the next save ----
+        "password-intent-revision" => Ok(json!(crate::docx_password::current_revision())),
+        "discard-password-intents" => Ok(match arg(args, 0).as_u64() {
+            Some(through) => {
+                crate::docx_password::discard_intents(&label, through);
+                json!({ "ok": true })
+            }
+            None => json!({ "ok": false }),
+        }),
+        "set-password" => Ok(set_password(app, &label, arg(args, 0), arg(args, 1))),
         // ---- spelling: WebKit's own checker, no custom dictionary yet ----
         "spell-languages" | "spell-set-languages" => Ok(json!({ "active": [], "available": [] })),
         "spell-add-word" | "spell-ignore-word" | "spell-replace" | "respell-kick" => {
@@ -336,7 +392,7 @@ pub async fn dispatch(
         "save" => save(app, &label, arg(args, 0), arg(args, 1)),
         "save-as" => save_as(app, window, arg(args, 0), arg(args, 1), arg(args, 2)),
         "save-new" => save_new(app, &label, arg(args, 0), arg(args, 1)),
-        "write-recovery" => Ok(json!({ "ok": false })),
+        "write-recovery" => Ok(write_recovery(app, &label, arg(args, 0), arg(args, 1))),
         // ---- closing ----
         "close-check-result" => {
             let dirty = arg(args, 0).get("dirty").and_then(Value::as_bool) == Some(true);
@@ -364,6 +420,9 @@ pub async fn dispatch(
         "sheets-capture" => sheets_capture(window, args).await,
         "print-pdf-document" => print_pdf_document(window, args).await,
         // no printer list yet: the print dialog offers the system panel
+        // ---- pictures ----
+        "pick-image" => Ok(pick_image(app, window)),
+        "save-image-bytes" => Ok(save_image_bytes(app, window, arg(args, 0), arg(args, 1))),
         "printers" => Ok(json!({
             "printers": [],
             "defaultPrinterName": null,
@@ -386,13 +445,33 @@ fn save(app: &AppHandle, label: &str, path: &Value, data: &Value) -> IpcResult {
     let Some(bytes) = bytes_arg(data) else {
         return Ok(json!({ "ok": false, "error": "docs: bad save request" }));
     };
-    match write_atomic(&path, &bytes) {
-        Ok(()) => {
-            set_doc_path(app, label, &path);
-            Ok(json!({ "ok": true, "passwordIntentPending": false }))
-        }
-        Err(err) => Ok(json!({ "ok": false, "error": err.to_string() })),
+    match write_doc(app, label, Some(&path), &path, bytes) {
+        Ok(pending) => Ok(json!({ "ok": true, "passwordIntentPending": pending })),
+        Err(err) => Ok(json!({ "ok": false, "error": err })),
     }
+}
+
+/// Write a save (encrypted when Review > Protect or the file on disk asks for
+/// it), then record the new path and drop recovery copies that it replaces.
+/// Answers whether a password change made during the save is still pending.
+fn write_doc(
+    app: &AppHandle,
+    label: &str,
+    source: Option<&Path>,
+    target: &Path,
+    plain: Vec<u8>,
+) -> Result<bool, String> {
+    use crate::docx_password as pw;
+    let snap = pw::snapshot(label, source);
+    let bytes = pw::bytes_for_save(&snap, plain).map_err(|e| e.to_string())?;
+    write_atomic(target, &bytes).map_err(|e| e.to_string())?;
+    let pending = pw::commit_save(label, &snap, target);
+    set_doc_path(app, label, target);
+    crate::recovery::clear(app, target);
+    if let Some(source) = source.filter(|s| *s != target) {
+        crate::recovery::clear(app, source);
+    }
+    Ok(pending)
 }
 
 fn save_as(
@@ -423,14 +502,13 @@ fn save_as(
     ) else {
         return Ok(json!({ "ok": false }));
     };
-    match write_atomic(&target, &bytes) {
-        Ok(()) => {
-            set_doc_path(app, window.label(), &target);
-            Ok(
-                json!({ "ok": true, "path": target.to_string_lossy(), "passwordIntentPending": false }),
-            )
-        }
-        Err(err) => Ok(json!({ "ok": false, "error": err.to_string() })),
+    // the source only counts when it is the document this window holds
+    let source = source.filter(|s| doc_path(app, window.label()).as_deref() == Some(s.as_path()));
+    match write_doc(app, window.label(), source.as_deref(), &target, bytes) {
+        Ok(pending) => Ok(
+            json!({ "ok": true, "path": target.to_string_lossy(), "passwordIntentPending": pending }),
+        ),
+        Err(err) => Ok(json!({ "ok": false, "error": err })),
     }
 }
 
@@ -447,15 +525,135 @@ fn save_new(app: &AppHandle, label: &str, default_name: &Value, data: &Value) ->
         return Ok(json!({ "ok": false, "error": "no folder to save into" }));
     };
     let target = unique_path_in(&dir, &with_ext(&name, "docx"));
-    match write_atomic(&target, &bytes) {
-        Ok(()) => {
-            set_doc_path(app, label, &target);
-            Ok(
-                json!({ "ok": true, "path": target.to_string_lossy(), "passwordIntentPending": false }),
-            )
-        }
-        Err(err) => Ok(json!({ "ok": false, "error": err.to_string() })),
+    match write_doc(app, label, None, &target, bytes) {
+        Ok(pending) => Ok(
+            json!({ "ok": true, "path": target.to_string_lossy(), "passwordIntentPending": pending }),
+        ),
+        Err(err) => Ok(json!({ "ok": false, "error": err })),
     }
+}
+
+/// Largest picture Insert > Picture reads (the bytes cross IPC as base64).
+const MAX_PICKED_IMAGE: u64 = 64 * 1024 * 1024;
+
+/// `docs:pick-image`: Insert > Picture from a file.
+fn pick_image(app: &AppHandle, window: &WebviewWindow) -> Value {
+    let lang = windows::lang(app);
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_parent(window)
+        .set_title(t(&lang, S::InsertImage))
+        .add_filter(t(&lang, S::FilterImages), &["png", "jpg", "jpeg", "gif"]);
+    if let Some(dir) = windows::last_dir(app) {
+        dialog = dialog.set_directory(dir);
+    }
+    let Some(path) = dialog.blocking_pick_file().and_then(|p| p.into_path().ok()) else {
+        return Value::Null;
+    };
+    let mime = crate::files::mime_for(&path);
+    if !matches!(mime, "image/png" | "image/jpeg" | "image/gif") {
+        return Value::Null;
+    }
+    if std::fs::metadata(&path).map_or(true, |m| m.len() > MAX_PICKED_IMAGE) {
+        return Value::Null;
+    }
+    let Ok(bytes) = std::fs::read(&path) else {
+        return Value::Null;
+    };
+    windows::remember_dir(app, &path);
+    json!({
+        "base64": base64::engine::general_purpose::STANDARD.encode(bytes),
+        "mime": mime,
+        "name": file_name(&path),
+    })
+}
+
+/// Save Image As, second half (image-handlers.ts read the bytes): where to?
+fn save_image_bytes(app: &AppHandle, window: &WebviewWindow, name: &Value, data: &Value) -> Value {
+    let Some(bytes) = bytes_arg(data) else {
+        return json!({ "ok": false, "error": "docs: bad image" });
+    };
+    let lang = windows::lang(app);
+    let name = safe_name(name.as_str().unwrap_or("image.png"), "image.png");
+    let ext = Path::new(&name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("png")
+        .to_ascii_lowercase();
+    let filter = ext.to_ascii_uppercase();
+    let picked = {
+        let mut dialog = app
+            .dialog()
+            .file()
+            .set_parent(window)
+            .set_title(t(&lang, S::SaveImage))
+            .set_file_name(&name)
+            .add_filter(filter, &[ext.as_str()]);
+        if let Some(dir) = windows::last_dir(app) {
+            dialog = dialog.set_directory(dir);
+        }
+        dialog.blocking_save_file().and_then(|p| p.into_path().ok())
+    };
+    let Some(target) = picked else {
+        return json!({ "ok": false });
+    };
+    windows::remember_dir(app, &target);
+    match write_atomic(&target, &bytes) {
+        Ok(()) => json!({ "ok": true, "path": target.to_string_lossy() }),
+        Err(err) => json!({ "ok": false, "error": err.to_string() }),
+    }
+}
+
+/// `docs:open-decrypt(path, password)`: retry an open that answered
+/// `needsPassword`. Only a path this window was offered may be read.
+fn open_decrypt(app: &AppHandle, window: &WebviewWindow, path: &Value, password: &Value) -> Value {
+    let (Some(path), Some(password)) = (path.as_str(), password.as_str()) else {
+        return json!({ "ok": false, "reason": "error", "error": "bad request" });
+    };
+    let path = Path::new(path);
+    if !crate::docx_password::is_encrypted(&std::fs::read(path).unwrap_or_default()) {
+        return json!({ "ok": false, "reason": "error", "error": "not an encrypted document" });
+    }
+    match load_docx(app, window, path, Some(password)) {
+        Ok(result) => json!({ "ok": true, "result": result }),
+        Err(LoadError::Decrypt(fail)) => json!({ "ok": false, "reason": fail.reason() }),
+        Err(LoadError::Other(text)) => json!({ "ok": false, "reason": "error", "error": text }),
+    }
+}
+
+/// `docs:set-password(path | null, password | null)`: the next save of this
+/// window's document uses the password (null removes it).
+fn set_password(app: &AppHandle, label: &str, path: &Value, password: &Value) -> Value {
+    let password = match password {
+        Value::Null => None,
+        Value::String(p) if !p.is_empty() => Some(p.clone()),
+        _ => return json!({ "ok": false }),
+    };
+    let path = match path {
+        Value::Null => None,
+        Value::String(p) => Some(PathBuf::from(p)),
+        _ => return json!({ "ok": false }),
+    };
+    if path.is_some() && path != doc_path(app, label) {
+        return json!({ "ok": false });
+    }
+    crate::docx_password::set_desired(label, path.as_deref(), password);
+    json!({ "ok": true })
+}
+
+/// `docs:write-recovery(path, bytes)`: the 30-second crash copy.
+fn write_recovery(app: &AppHandle, label: &str, path: &Value, data: &Value) -> Value {
+    let (Some(path), Some(bytes)) = (path.as_str().map(PathBuf::from), bytes_arg(data)) else {
+        return json!({ "ok": false });
+    };
+    if doc_path(app, label).as_deref() != Some(path.as_path()) {
+        return json!({ "ok": false });
+    }
+    let ok = crate::recovery::write(app, label, &path, bytes, || {
+        doc_path(app, label).as_deref() == Some(path.as_path())
+    });
+    json!({ "ok": ok })
 }
 
 // ---- headless export (CI): the renderer runs the File menu's own export ----

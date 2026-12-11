@@ -5,6 +5,7 @@
 //! that forwards every channel to `ipc::ipc_invoke`.
 
 mod docs;
+mod docx_password;
 mod files;
 mod fonts;
 mod ipc;
@@ -15,6 +16,7 @@ mod pdf_linux;
 #[cfg(target_os = "macos")]
 mod pdf_macos;
 mod protocols;
+mod recovery;
 #[cfg(target_os = "macos")]
 mod sheets_macos;
 mod state;

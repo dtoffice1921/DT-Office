@@ -83,6 +83,8 @@ pub struct Settings {
     pub markdown_theme: Value,
     /// Last folder used by an open/save dialog.
     pub last_dir: Option<PathBuf>,
+    /// macOS: new documents open as tabs of the focused document window.
+    pub tabs: bool,
 }
 
 impl Default for Settings {
@@ -92,6 +94,7 @@ impl Default for Settings {
             theme: "system".into(),
             markdown_theme: Value::String("default".into()),
             last_dir: None,
+            tabs: true,
         }
     }
 }
@@ -106,6 +109,10 @@ pub struct AppState {
     pub check_waiters: Mutex<HashMap<String, std::sync::mpsc::Sender<bool>>>,
     /// Start of the process, for the launch-time report.
     pub started: std::time::Instant,
+    /// Document window that last had focus: new documents join its tab group.
+    pub last_focused_doc: Mutex<Option<String>>,
+    /// A Quit is walking the open documents; a second one waits for it.
+    pub quitting: std::sync::atomic::AtomicBool,
 }
 
 impl AppState {
@@ -117,6 +124,8 @@ impl AppState {
             close_waiters: Mutex::new(HashMap::new()),
             check_waiters: Mutex::new(HashMap::new()),
             started: std::time::Instant::now(),
+            last_focused_doc: Mutex::new(None),
+            quitting: std::sync::atomic::AtomicBool::new(false),
         }
     }
 

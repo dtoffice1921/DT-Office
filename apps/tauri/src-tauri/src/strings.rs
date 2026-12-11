@@ -33,6 +33,18 @@ pub enum S {
     FilterWord,
     UnsupportedFile,
     ExportFailed,
+    RecoveryTitle,
+    RecoveryBody,
+    RecoveryDiskNewer,
+    RecoveryRestore,
+    RecoveryDiscard,
+    InsertImage,
+    FilterImages,
+    SaveImage,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    OpenInTabs,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Quit,
 }
 
 pub fn t(lang: &str, key: S) -> &'static str {
@@ -81,6 +93,25 @@ pub fn t(lang: &str, key: S) -> &'static str {
             "The phase-2 Tauri build only opens Word (.docx), Markdown and HTML files.",
         ),
         S::ExportFailed => pick(vi, "Xuất tệp không thành công", "Export failed"),
+        // the Electron editor's own wording (docs-main.ts autosave*)
+        S::RecoveryTitle => pick(vi, "Tìm thấy phiên bản khôi phục", "Recovered version found"),
+        S::RecoveryBody => pick(
+            vi,
+            "Có những thay đổi chưa được lưu từ phiên làm việc trước của bạn. Khôi phục phiên bản đã lưu tự động?",
+            "There are unsaved changes from your last session. Restore the autosaved version?",
+        ),
+        S::RecoveryDiskNewer => pick(
+            vi,
+            "Lưu ý: tệp trên đĩa đã được sửa đổi sau khi bản sao khôi phục này được lưu. Khôi phục sẽ thay thế những thay đổi mới hơn đó.",
+            "Note: the file on disk was modified after this recovery copy was saved. Restoring replaces those newer changes.",
+        ),
+        S::RecoveryRestore => pick(vi, "Khôi phục", "Restore"),
+        S::RecoveryDiscard => pick(vi, "Bỏ qua", "Discard"),
+        S::InsertImage => pick(vi, "Chèn hình ảnh", "Insert Image"),
+        S::FilterImages => pick(vi, "Hình ảnh", "Images"),
+        S::SaveImage => pick(vi, "Lưu hình ảnh", "Save Image"),
+        S::OpenInTabs => pick(vi, "Mở tài liệu thành tab", "Open Documents in Tabs"),
+        S::Quit => pick(vi, "Thoát DT Office", "Quit DT Office"),
     }
 }
 

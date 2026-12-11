@@ -208,7 +208,12 @@ export class IpcRendererShim {
   private trackDocPath(channel: string, result: unknown): void {
     if (channel.endsWith(':consume-pending') && typeof result === 'string') {
       this.currentDocPath = result
+    } else if (channel.endsWith(':open-decrypt') && result && typeof result === 'object') {
+      // { ok, result: OpenDocxResult } once the password checked out
+      this.trackDocPath(':open', (result as { result?: unknown }).result)
     } else if (DOC_PATH_CHANNEL.test(channel) && result && typeof result === 'object') {
+      // a password prompt names the file but the window does not hold it yet
+      if ((result as { needsPassword?: unknown }).needsPassword === true) return
       const path = (result as { path?: unknown }).path
       if (typeof path === 'string') this.currentDocPath = path
     }

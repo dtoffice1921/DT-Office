@@ -55,12 +55,13 @@ jobs:
       - name: Compat layer tests
         run: npm run test -w @genoffice/tauri
 
+      - name: Build app (unsigned, arm64)
+        run: npm run build:mac -w @genoffice/tauri
+
+      # after the app build: generate_context! needs the web bundle in apps/tauri/dist
       - name: Rust unit tests
         working-directory: apps/tauri/src-tauri
         run: cargo test --target aarch64-apple-darwin
-
-      - name: Build app (unsigned, arm64)
-        run: npm run build:mac -w @genoffice/tauri
 
       - name: Locate bundle
         id: bundle

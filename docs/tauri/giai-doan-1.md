@@ -7,13 +7,13 @@ không bị thay đổi. Mã nằm trong `apps/tauri`, hướng dẫn kỹ thu�
 
 ## Kết quả chính
 
-| Hạng mục | Kết quả |
-| --- | --- |
-| Vỏ Tauri chạy Markdown và HTML | Đạt. Giao diện web của hai ứng dụng và preload của chúng dùng lại nguyên vẹn, không sửa dòng nào. |
-| Lớp tương thích IPC | Đạt. Module `electron` được thay bằng shim JS; Rust trả lời theo đúng tên kênh cũ. Kênh chưa chuyển báo lỗi rõ tên. |
-| Mở, sửa, lưu | Đạt trên Linux/WebKitGTK: Markdown lưu lại giữ nguyên từng ký tự phần không sửa; đóng khi chưa lưu có hỏi Lưu / Không lưu / Hủy. |
-| Xuất PDF | Đạt trên Linux/WebKitGTK (khổ A4, lề 0,6 inch, có in màu nền, ảnh, công thức KaTeX, bảng). Trên macOS: xem mục "Số liệu trên macOS". |
-| Workflow build Mac | `.github/workflows/tauri-mac.yml`: build `.app` + `.dmg` chưa ký, tự xuất PDF trên runner, đo so với bản Electron phát hành mới nhất. |
+| Hạng mục                       | Kết quả                                                                                                                               |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Vỏ Tauri chạy Markdown và HTML | Đạt. Giao diện web của hai ứng dụng và preload của chúng dùng lại nguyên vẹn, không sửa dòng nào.                                     |
+| Lớp tương thích IPC            | Đạt. Module `electron` được thay bằng shim JS; Rust trả lời theo đúng tên kênh cũ. Kênh chưa chuyển báo lỗi rõ tên.                   |
+| Mở, sửa, lưu                   | Đạt trên Linux/WebKitGTK: Markdown lưu lại giữ nguyên từng ký tự phần không sửa; đóng khi chưa lưu có hỏi Lưu / Không lưu / Hủy.      |
+| Xuất PDF                       | Đạt trên Linux/WebKitGTK (khổ A4, lề 0,6 inch, có in màu nền, ảnh, công thức KaTeX, bảng). Trên macOS: xem mục "Số liệu trên macOS".  |
+| Workflow build Mac             | `.github/workflows/tauri-mac.yml`: build `.app` + `.dmg` chưa ký, tự xuất PDF trên runner, đo so với bản Electron phát hành mới nhất. |
 
 ## Số liệu trên macOS
 
@@ -24,11 +24,11 @@ chạy sẽ có dung lượng `.dmg`, kết quả xuất PDF trên Mac, thời g
 
 Số đo tạm trên Linux (chỉ để tham khảo, không phải máy đích):
 
-| Chỉ số | Bản Tauri (Linux, release) | Bản Electron v1.1.0 (macOS arm64) |
-| --- | --- | --- |
-| Tệp chạy | 8,6 MB (đã nhúng giao diện Markdown + HTML) | — |
-| Gói tải về | chưa có `.dmg` | 184 MB (`.dmg`) |
-| Từ lúc chạy tới khi tài liệu hiện nội dung | khoảng 0,9 giây (Xvfb, dựng hình bằng CPU) | chưa đo |
+| Chỉ số                                     | Bản Tauri (Linux, release)                  | Bản Electron v1.1.0 (macOS arm64) |
+| ------------------------------------------ | ------------------------------------------- | --------------------------------- |
+| Tệp chạy                                   | 8,6 MB (đã nhúng giao diện Markdown + HTML) | —                                 |
+| Gói tải về                                 | chưa có `.dmg`                              | 184 MB (`.dmg`)                   |
+| Từ lúc chạy tới khi tài liệu hiện nội dung | khoảng 0,9 giây (Xvfb, dựng hình bằng CPU)  | chưa đo                           |
 
 ## Xuất PDF: cách làm và so sánh
 

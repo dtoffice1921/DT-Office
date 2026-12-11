@@ -61,12 +61,12 @@ which is how the export pipeline is exercised outside a Mac.
 
 ## Test hooks
 
-| Variable | Effect |
-| --- | --- |
+| Variable                                      | Effect                                                                                   |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `DTO_SMOKE_EXPORT=1` + `DTO_EXPORT_DIR=<dir>` | every opened document exports itself to PDF in `<dir>`, then the app exits (0 = written) |
-| `DTO_REPORT_READY=1` | prints `DTO_READY window=<label> ms=<since start>` when a page has painted |
-| `DTO_DUMP_PRINT_DIR=<dir>` | keeps each print document as HTML, to compare engines |
-| `DTO_DEBUG=1` | logs print-window progress |
+| `DTO_REPORT_READY=1`                          | prints `DTO_READY window=<label> ms=<since start>` when a page has painted               |
+| `DTO_DUMP_PRINT_DIR=<dir>`                    | keeps each print document as HTML, to compare engines                                    |
+| `DTO_DEBUG=1`                                 | logs print-window progress                                                               |
 
 `scripts/mac/measure.sh <A.app> <B.app> [doc]` compares installed size, time
 to first window and memory of two app bundles on a Mac.

@@ -53,8 +53,10 @@ pub fn job_html(id: u64) -> Option<String> {
 pub enum Output {
     /// Write a PDF to this path without any dialog.
     File(PathBuf),
-    /// Show the system print panel (which also offers "Save as PDF").
-    Dialog,
+    /// Show the system print panel (which also offers "Save as PDF") on the
+    /// document window labelled `parent`: the print view's own window is hidden,
+    /// so a panel attached to it would never be seen.
+    Dialog { parent: String },
 }
 
 /// Outcome of a print run: `Ok(true)` done, `Ok(false)` the user canceled.
@@ -122,13 +124,27 @@ async fn print_window(window: &WebviewWindow, output: Output) -> PrintOutcome {
     let done: Box<dyn FnOnce(PrintOutcome) + Send> = Box::new(move |outcome| {
         let _ = tx.send(outcome);
     });
+    let app = window.app_handle().clone();
     #[cfg(target_os = "macos")]
     let scheduled = window.with_webview(move |webview| {
-        crate::pdf_macos::run(webview.inner(), webview.ns_window(), output, done);
+        let host = match &output {
+            Output::Dialog { parent } => app
+                .get_webview_window(parent)
+                .and_then(|w| w.ns_window().ok())
+                .unwrap_or_else(|| webview.ns_window()),
+            Output::File(_) => webview.ns_window(),
+        };
+        crate::pdf_macos::run(webview.inner(), host, output, done);
     });
     #[cfg(target_os = "linux")]
     let scheduled = window.with_webview(move |webview| {
-        crate::pdf_linux::run(webview.inner(), output, done);
+        let parent = match &output {
+            Output::Dialog { parent } => app
+                .get_webview_window(parent)
+                .and_then(|w| w.gtk_window().ok()),
+            Output::File(_) => None,
+        };
+        crate::pdf_linux::run(webview.inner(), parent, output, done);
     });
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let scheduled: tauri::Result<()> = {

@@ -10,7 +10,12 @@ use crate::pdf::{Output, PrintOutcome, MARGIN_INCHES};
 
 type Done = Box<dyn FnOnce(PrintOutcome) + Send>;
 
-pub fn run(webview: webkit2gtk::WebView, output: Output, done: Done) {
+pub fn run(
+    webview: webkit2gtk::WebView,
+    parent: Option<gtk::ApplicationWindow>,
+    output: Output,
+    done: Done,
+) {
     let done = Arc::new(Mutex::new(Some(done)));
     let finish = move |outcome: PrintOutcome| {
         if let Some(done) = done.lock().unwrap().take() {
@@ -45,10 +50,8 @@ pub fn run(webview: webkit2gtk::WebView, output: Output, done: Done) {
             operation.set_print_settings(&settings);
             operation.print();
         }
-        Output::Dialog => {
-            let parent = webview
-                .toplevel()
-                .and_then(|w| w.downcast::<gtk::Window>().ok());
+        Output::Dialog { .. } => {
+            let parent = parent.map(|w| w.upcast::<gtk::Window>());
             let response = operation.run_dialog(parent.as_ref());
             if response != webkit2gtk::PrintOperationResponse::Print {
                 finish(Ok(false));

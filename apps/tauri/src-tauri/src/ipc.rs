@@ -249,7 +249,15 @@ async fn dispatch(
                 .get("html")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
-            match pdf::render(app, html.to_string(), Output::Dialog).await {
+            match pdf::render(
+                app,
+                html.to_string(),
+                Output::Dialog {
+                    parent: label.clone(),
+                },
+            )
+            .await
+            {
                 Ok(true) => Ok(json!({ "ok": true })),
                 Ok(false) => Ok(json!({ "ok": true, "canceled": true })),
                 Err(error) => Ok(json!({ "ok": false, "error": error })),

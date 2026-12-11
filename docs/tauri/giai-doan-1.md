@@ -74,9 +74,20 @@ tài liệu tự đặt bằng `@page`. CSS in của Markdown đặt `@page { ma
 nên PDF Markdown của Electron có lề 2 cm. WebKit bỏ qua `@page` và dùng lề
 0,6 inch, vì thế bản Lite có lề hẹp hơn. Bản Lite giờ đọc lề `@page` của
 tài liệu và đặt lề in theo đó (không có thì dùng 0,6 inch như Electron).
-Đo trên Linux, cùng tệp mẫu: lề trái 20,0 mm (Lite) so với 20,1 mm
-(Chromium). Workflow Mac in bảng so sánh lề với PDF do chính bản Electron
-xuất ra (`scripts/pdf-geometry.py`).
+Đo trên máy ảo macOS của GitHub, cùng tệp mẫu, PDF do chính bản Electron
+v1.0.7 xuất ra
+([lần chạy 48722746319](https://github.com/dtoffice1921/DT-Office/actions/runs/48722746319)):
+
+| PDF               | Lề trái (mm) | Lề trên (mm) | Cỡ chữ thân (pt) |
+| ----------------- | ------------ | ------------ | ---------------- |
+| Electron, `.md`   | 20,1         | 31,6         | 12,0             |
+| Lite, `.md`       | 20,0         | 32,4         | 12,8             |
+| Electron, `.html` | 17,2         | 22,1         | 12,0             |
+| Lite, `.html`     | 17,5         | 22,9         | 12,8             |
+
+Lề đã khớp. Còn lệch cỡ chữ: WebKit in 1 px CSS thành 0,8 pt, Chromium
+thành 0,75 pt, nên chữ của Lite to hơn khoảng 6,7%. Tài liệu dài vì thế
+có thể ngắt dòng, ngắt trang khác bản Electron.
 
 ## Những gì chưa chuyển (báo lỗi rõ hoặc trả rỗng)
 

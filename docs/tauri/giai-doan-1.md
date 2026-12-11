@@ -89,8 +89,12 @@ Chromium (engine của `printToPDF` trong Electron):
 ## Việc cần bạn thử trên Mac
 
 1. Tải artifact `DT-Office-Lite-macos-arm64` từ lần chạy workflow, mở `.dmg`,
-   kéo app vào Applications. Lần đầu: chuột phải → Mở, hoặc chạy
-   `xattr -dr com.apple.quarantine "/Applications/DT Office Lite.app"`.
+   kéo app vào Applications. App chưa ký bằng chứng chỉ Apple nên macOS chặn
+   lần mở đầu. Nếu báo "bị hỏng" (bản build trước 11/12 chưa có chữ ký
+   ad-hoc) hoặc "không thể xác minh", chạy trong Terminal:
+   `xattr -cr "/Applications/DT Office Lite.app"` rồi mở lại. Với bản build
+   mới, có thể thay bằng Cài đặt hệ thống → Quyền riêng tư & Bảo mật → "Vẫn
+   mở".
 2. Mở một tệp `.md` thật có công thức và ảnh. Sửa, lưu (Cmd+S), mở lại.
 3. Tệp → Xuất PDF (Cmd+Shift+E). So với PDF bản Electron xuất cùng tệp:
    cỡ chữ, ngắt trang, ảnh, công thức.

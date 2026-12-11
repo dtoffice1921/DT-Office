@@ -52,9 +52,11 @@ npm run build:mac -w @genoffice/tauri       # on a Mac: unsigned .app + .dmg
 ```
 
 CI builds the Mac app in `.github/workflows/tauri-mac.yml` (artifact
-`DT-Office-Lite-macos-arm64`). The app is not signed: on first launch,
-right-click → Open, or run
-`xattr -dr com.apple.quarantine "/Applications/DT Office Lite.app"`.
+`DT-Office-Lite-macos-arm64`). The bundle is only ad-hoc signed
+(`signingIdentity: "-"`), so Gatekeeper blocks the first launch of a
+downloaded copy: allow it under System Settings → Privacy & Security, or run
+`xattr -cr "/Applications/DT Office Lite.app"`. Without the ad-hoc signature
+macOS reports the app as "damaged".
 
 On Linux the same crate builds against WebKitGTK (`libwebkit2gtk-4.1-dev`),
 which is how the export pipeline is exercised outside a Mac.

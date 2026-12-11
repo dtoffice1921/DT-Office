@@ -75,6 +75,10 @@ jobs:
           echo "app=$app" >> "$GITHUB_OUTPUT"
           echo "dmg=$dmg" >> "$GITHUB_OUTPUT"
           mkdir -p dist-mac
+          # Without a complete signature a downloaded copy is reported as
+          # "damaged" by Gatekeeper; the bundle is ad-hoc signed ("-").
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv "$app" 2>&1 | grep -E 'Signature|Sealed Resources'
           # ditto keeps the bundle's symlinks and exec bits inside the zip
           ditto -c -k --keepParent "$app" "dist-mac/DT-Office-Lite-macos-arm64.app.zip"
           cp "$dmg" dist-mac/

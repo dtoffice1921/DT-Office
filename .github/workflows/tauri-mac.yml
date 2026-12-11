@@ -1,8 +1,10 @@
 name: Tauri macOS trial
 
-# Phase-1 Tauri build (apps/tauri): Markdown + HTML editors on a Rust shell.
+# Tauri build (apps/tauri): Word, Markdown and HTML editors on a Rust shell.
 # Builds an unsigned macOS arm64 .app/.dmg, runs an unattended PDF export on
-# the runner, and measures it against the latest released Electron build.
+# the runner, and measures it against Electron: the latest release for the
+# Markdown/HTML exports, and Electron built from this checkout for the Word
+# layout (phase 2), so both engines run the very same renderer code.
 # Artifacts: "DT-Office-Lite-macos-arm64" (dmg + zipped .app) and
 # "tauri-mac-report" (PDFs, page renders, measurements). The Electron build and
 # its release automation are untouched.
@@ -13,6 +15,8 @@ on:
       - 'apps/tauri/**'
       - 'apps/markdown/src/**'
       - 'apps/html/src/**'
+      - 'apps/docs/src/**'
+      - 'packages/docx-engine/**'
       - '.github/workflows/tauri-mac.yml'
   workflow_dispatch:
 
@@ -29,7 +33,7 @@ jobs:
     # macos-14 is retired; macos-26 is also Apple silicon, so the smoke test
     # still runs natively.
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -141,11 +145,53 @@ jobs:
           apps/tauri/scripts/mac/measure.sh "${{ steps.electron.outputs.app }}" "${{ steps.bundle.outputs.app }}" \
             "$PWD/apps/tauri/tests/fixtures/sample.md" 3 | tee report/measure.md
 
+      # Phase 2: the Word layout on WebKit against Chromium (and Word, where a
+      # fixture records Word's answer). Same renderer code on both sides.
+      - name: Word layout probe (Lite, WebKit)
+        continue-on-error: true
+        run: |
+          app="${{ steps.bundle.outputs.app }}"
+          name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+          mkdir -p report/layout
+          node apps/tauri/scripts/layout/probe-tauri.mjs --exe "$app/Contents/MacOS/$name" \
+            --out report/layout/tauri.json | tee report/layout/tauri.log
+
+      - name: Build Electron from this checkout (Word editor + shell)
+        id: electron_src
+        continue-on-error: true
+        run: |
+          npm run build -w @genoffice/docs
+          npm run build -w @genoffice/shell
+
+      - name: Word layout probe (Electron, Chromium)
+        if: steps.electron_src.outcome == 'success'
+        continue-on-error: true
+        run: |
+          mkdir -p report/layout
+          node apps/tauri/scripts/layout/probe-electron.mjs \
+            --out report/layout/electron.json | tee report/layout/electron.log
+
+      - name: Compare Word layouts
+        if: always()
+        continue-on-error: true
+        run: |
+          node apps/tauri/scripts/layout/compare.mjs --tauri report/layout/tauri.json \
+            --electron report/layout/electron.json --out report/layout.md --json report/layout/summary.json
+
+      - name: Compare Word PDF exports with Electron
+        if: steps.electron_src.outcome == 'success'
+        continue-on-error: true
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pyv2"
+          "$RUNNER_TEMP/pyv2/bin/pip" install --quiet pymupdf
+          apps/tauri/scripts/mac/docx-pdf-compare.sh "${{ steps.bundle.outputs.app }}" report/docx-pdf \
+            "$RUNNER_TEMP/pyv2/bin/python"
+
       - name: Summary
         if: always()
         run: |
           {
-            echo "## DT Office Lite (Tauri, phase 1)"
+            echo "## DT Office Lite (Tauri, phase 2)"
             echo
             echo "Download dmg size: $(stat -f %z "${{ steps.bundle.outputs.dmg }}" 2>/dev/null || echo '?') bytes"
             if [ -n "${{ steps.electron.outputs.dmg_name }}" ]; then
@@ -159,6 +205,11 @@ jobs:
             echo
             echo "### PDF page geometry vs Electron (same documents)"
             cat report/pdf-geometry.md 2>/dev/null || echo "(not measured)"
+            echo
+            echo "### Word PDF export: Lite vs Electron built from this checkout"
+            cat report/docx-pdf/pdf-compare.md 2>/dev/null || echo "(not measured)"
+            echo
+            cat report/layout.md 2>/dev/null || echo "(Word layout not measured)"
             echo
             echo "### Runner measurements (GitHub macOS VM, not your Mac)"
             cat report/measure.md 2>/dev/null || echo "(not measured)"

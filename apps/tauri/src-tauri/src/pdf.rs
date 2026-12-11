@@ -76,6 +76,46 @@ impl Margins {
     }
 }
 
+/// A4 in points.
+pub const A4_POINTS: (f64, f64) = (595.2756, 841.8898);
+
+/// Paper size in points and margins in inches for one print run.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Page {
+    pub width: f64,
+    pub height: f64,
+    pub margins: Margins,
+}
+
+impl Page {
+    pub fn a4(margins: Margins) -> Self {
+        Page {
+            width: A4_POINTS.0,
+            height: A4_POINTS.1,
+            margins,
+        }
+    }
+
+    /// A sheet whose content carries its own margins (the Word editor's
+    /// preview pages are the full paper, padding included).
+    pub fn sheet(width: f64, height: f64) -> Self {
+        Page {
+            width,
+            height,
+            margins: Margins {
+                top: 0.0,
+                right: 0.0,
+                bottom: 0.0,
+                left: 0.0,
+            },
+        }
+    }
+
+    pub fn is_a4(&self) -> bool {
+        (self.width - A4_POINTS.0).abs() < 0.5 && (self.height - A4_POINTS.1).abs() < 0.5
+    }
+}
+
 const READY_MARK: &str = "__dto_print_ready__";
 
 /// Same readiness probe as electron-utils PRINT_READY_SCRIPT, capped at 5 s so
@@ -206,10 +246,16 @@ async fn render_job(app: &AppHandle, id: u64, output: Output) -> PrintOutcome {
         _ => return Err("print document did not finish loading".into()),
     };
     debug_log(&format!("print margins {margins:?}"));
-    print_window(&window, output, margins).await
+    print_window(&window, output, Page::a4(margins)).await
 }
 
-async fn print_window(window: &WebviewWindow, output: Output, margins: Margins) -> PrintOutcome {
+/// Print a window's own web view as it stands (its `@media print` rules
+/// decide what shows): the Word editor prints its pagination preview.
+pub async fn print_webview(window: &WebviewWindow, output: Output, page: Page) -> PrintOutcome {
+    print_window(window, output, page).await
+}
+
+async fn print_window(window: &WebviewWindow, output: Output, page: Page) -> PrintOutcome {
     let (tx, rx) = tokio::sync::oneshot::channel::<PrintOutcome>();
     let done: Box<dyn FnOnce(PrintOutcome) + Send> = Box::new(move |outcome| {
         let _ = tx.send(outcome);
@@ -224,7 +270,7 @@ async fn print_window(window: &WebviewWindow, output: Output, margins: Margins) 
                 .unwrap_or_else(|| webview.ns_window()),
             Output::File(_) => webview.ns_window(),
         };
-        crate::pdf_macos::run(webview.inner(), host, output, margins, done);
+        crate::pdf_macos::run(webview.inner(), host, output, page, done);
     });
     #[cfg(target_os = "linux")]
     let scheduled = window.with_webview(move |webview| {
@@ -234,11 +280,11 @@ async fn print_window(window: &WebviewWindow, output: Output, margins: Margins) 
                 .and_then(|w| w.gtk_window().ok()),
             Output::File(_) => None,
         };
-        crate::pdf_linux::run(webview.inner(), parent, output, margins, done);
+        crate::pdf_linux::run(webview.inner(), parent, output, page, done);
     });
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let scheduled: tauri::Result<()> = {
-        let _ = (window, output, margins);
+        let _ = (window, output, page);
         done(Err("printing is not implemented on this platform".into()));
         Ok(())
     };

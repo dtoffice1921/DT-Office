@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  encodeArg,
   eventName,
   FALL_THROUGH,
   IpcRendererShim,
@@ -100,5 +101,48 @@ describe('IpcRendererShim', () => {
     expect(ipc.docPath).toBe('/docs/a.html')
     await ipc.invoke('html:save', { text: '' })
     expect(ipc.docPath).toBe('/docs/b.html')
+  })
+})
+
+describe('binary arguments and the Word editor channels', () => {
+  it('tags ArrayBuffers and typed arrays as base64', () => {
+    expect(encodeArg(new Uint8Array([104, 105]).buffer)).toEqual({ __dtoBytes: 'aGk=' })
+    const view = new Uint8Array([0, 104, 105, 0]).subarray(1, 3)
+    expect(encodeArg(view)).toEqual({ __dtoBytes: 'aGk=' })
+    expect(encodeArg('text')).toBe('text')
+  })
+
+  it('sends binary invoke arguments tagged', async () => {
+    const { transport, calls } = fakeTransport()
+    await new IpcRendererShim(transport).invoke(
+      'docs:write-merged-pdf',
+      'a.pdf',
+      new Uint8Array([104, 105]),
+    )
+    expect(calls[0].args).toEqual({
+      channel: 'docs:write-merged-pdf',
+      args: ['a.pdf', { __dtoBytes: 'aGk=' }],
+    })
+  })
+
+  it('sendSync sends and answers undefined', async () => {
+    const { transport, calls } = fakeTransport()
+    expect(new IpcRendererShim(transport).sendSync('docs:context-menu-claim', 1)).toBeUndefined()
+    await Promise.resolve()
+    expect(calls).toEqual([
+      { command: 'ipc_send', args: { channel: 'docs:context-menu-claim', args: [1] } },
+    ])
+  })
+
+  it('tracks the document path from the Word open and save answers', async () => {
+    const { transport } = fakeTransport({
+      'docs:consume-pending-open': { path: '/Users/me/a.docx', base64: '' },
+      'docs:save-as': { ok: true, path: '/Users/me/b.docx' },
+    })
+    const ipc = new IpcRendererShim(transport)
+    await ipc.invoke('docs:consume-pending-open')
+    expect(ipc.docPath).toBe('/Users/me/a.docx')
+    await ipc.invoke('docs:save-as')
+    expect(ipc.docPath).toBe('/Users/me/b.docx')
   })
 })

@@ -63,7 +63,10 @@ pub async fn ipc_invoke(
 /// Fire-and-forget channels (`ipcRenderer.send`).
 #[tauri::command]
 pub async fn ipc_send(app: AppHandle, window: WebviewWindow, channel: String, args: Vec<Value>) {
-    let hosted = doc_kind(&app, window.label()).is_some_and(crate::sidecar::hosts);
+    let kind = doc_kind(&app, window.label());
+    let hosted = kind.is_some_and(crate::sidecar::hosts)
+        // the Word editor's MCP bridge answers the live MCP server in the sidecar
+        || (kind == Some(DocKind::Docs) && channel.starts_with("docs:mcp-"));
     if hosted && crate::sidecar::send(&app, window.label(), &channel, &args) {
         return;
     }

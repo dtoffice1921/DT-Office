@@ -1,6 +1,6 @@
 //! Per-window document state and persisted settings.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -131,6 +131,8 @@ pub struct AppState {
     pub last_focused_doc: Mutex<Option<String>>,
     /// A Quit is walking the open documents; a second one waits for it.
     pub quitting: std::sync::atomic::AtomicBool,
+    /// Word: save targets an MCP client asked for (`docs:save-to`), by window label.
+    pub mcp_save_grants: Mutex<HashMap<String, HashSet<PathBuf>>>,
 }
 
 impl AppState {
@@ -144,6 +146,7 @@ impl AppState {
             started: std::time::Instant::now(),
             last_focused_doc: Mutex::new(None),
             quitting: std::sync::atomic::AtomicBool::new(false),
+            mcp_save_grants: Mutex::new(HashMap::new()),
         }
     }
 

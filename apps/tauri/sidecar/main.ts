@@ -23,6 +23,8 @@ import {
 } from './electron'
 
 type Kind = 'pdf' | 'sheets' | 'slides'
+/** the Word editor: no main-process module here, only its MCP bridge */
+type Observed = 'docs'
 
 const debug = !!process.env.DTO_DEBUG
 
@@ -153,7 +155,19 @@ const kindOf = new Map<string, Kind>()
 /** messages for a window that arrive while its app module is still loading */
 const waiting = new Map<string, Array<Record<string, unknown>>>()
 
-async function open(win: string, kind: Kind, path: string | null): Promise<void> {
+/** A Word window: a WebContents for the live MCP server to address, nothing to load. */
+function observe(win: string, path: string | null): void {
+  if (webContentsForLabel(win)) return
+  bindNextWebContents(win)
+  new BrowserWindow()
+  if (path) pathOf.set(win, path)
+}
+
+async function open(win: string, kind: Kind | Observed, path: string | null): Promise<void> {
+  if (kind === 'docs') {
+    observe(win, path)
+    return
+  }
   kindOf.set(win, kind)
   waiting.set(win, waiting.get(win) ?? [])
   try {
@@ -244,10 +258,16 @@ function handle(message: Record<string, unknown>): void {
       // without it their dialogs fall back to the package default (Chinese)
       setUiLang(normalizeLang(process.env.GENOFFICE_LANG ?? app.getLocale()))
       post({ t: 'ready', channels: announcedChannels() })
+      const socket = (message.paths as { liveSocket?: string } | undefined)?.liveSocket
+      if (socket && !process.env.DTO_NO_LIVE_MCP) {
+        void import('./live-mcp')
+          .then((live) => live.startLiveMcp(socket, app.getVersion()))
+          .catch((error) => console.error('[sidecar] live MCP failed to start:', error))
+      }
       break
     }
     case 'open':
-      void open(win, message.kind as Kind, (message.path as string | null) ?? null)
+      void open(win, message.kind as Kind | Observed, (message.path as string | null) ?? null)
       break
     case 'invoke':
       void invoke(

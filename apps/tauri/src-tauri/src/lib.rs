@@ -89,6 +89,8 @@ pub fn run() {
             std::thread::spawn(fonts::warm_up);
             app.set_menu(menu::build(app.handle())?)?;
             app.on_menu_event(menu::handle);
+            // the live MCP server (open documents) runs in the document engine
+            sidecar::start_early(app.handle());
             let docs = argv_documents();
             if docs.is_empty() {
                 open_launcher(app.handle());

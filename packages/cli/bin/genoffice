@@ -20,6 +20,16 @@ fi
 # DT Office Lite (Tauri) ships its own Node runtime beside the CLI
 # (Contents/Resources/node/node), since its app binary cannot run as Node.
 if [ -x "$here/../node/node" ]; then
+  # `genoffice mcp` also offers the tools that edit the documents open in the
+  # app; its document engine serves them on this socket (src-tauri/src/sidecar.rs)
+  if [ -z "$DTO_LIVE_SOCKET" ]; then
+    if [ "$(uname -s)" = Darwin ]; then
+      DTO_LIVE_SOCKET="$HOME/Library/Application Support/com.genoffice.lite/live-mcp.sock"
+    else
+      DTO_LIVE_SOCKET="${XDG_DATA_HOME:-$HOME/.local/share}/com.genoffice.lite/live-mcp.sock"
+    fi
+    export DTO_LIVE_SOCKET
+  fi
   exec "$here/../node/node" "$here/genoffice.cjs" "$@"
 fi
 

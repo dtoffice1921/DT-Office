@@ -7,6 +7,7 @@ import type { OpFailure } from '../op-errors'
 import type { CommandRegistry } from '../registry'
 import type { JsonOk } from '../result'
 import { DECK_TOOLS, runDeckTool } from './deck'
+import { attachLiveTools, LIVE_INSTRUCTIONS } from './live'
 import { loadTypedSchemas, type TypedSchemas } from './op-schemas'
 import { attachOutputs, defaultOut, materializeInputs, urlErrorOutcome } from './remote'
 import {
@@ -83,7 +84,12 @@ export interface ServerOptions {
   registry?: CommandRegistry
   /** advertise ops / cells / data as untyped `array | object` (GENOFFICE_MCP_COMPACT_SCHEMAS=1, --compact-schemas) */
   compactSchemas?: boolean
+  /** DT Office Lite: the running app's socket, whose tools edit its open documents (DTO_LIVE_SOCKET) */
+  liveSocket?: string
 }
+
+/** The name MCP clients show for this server. */
+export const SERVER_NAME = 'DT Office'
 
 let typedSchemas: Promise<TypedSchemas> | undefined
 
@@ -94,9 +100,16 @@ export async function createMcpServer(
   const registry = opts.registry ?? defaultRegistry()
   const remote = ctx.mode === 'http'
   const typed = opts.compactSchemas ? undefined : await (typedSchemas ??= loadTypedSchemas())
+  const live = !remote && !!opts.liveSocket
   const server = new McpServer(
-    { name: 'genoffice', version: VERSION },
-    { instructions: remote ? remoteInstructions(ctx.baseUrl ?? '') : INSTRUCTIONS },
+    { name: SERVER_NAME, version: VERSION },
+    {
+      instructions: remote
+        ? remoteInstructions(ctx.baseUrl ?? '')
+        : live
+          ? `${INSTRUCTIONS}\n${LIVE_INSTRUCTIONS}`
+          : INSTRUCTIONS,
+    },
   )
 
   for (const tool of resolveTools(registry)) {
@@ -144,6 +157,7 @@ export async function createMcpServer(
       },
     )
   }
+  if (live && opts.liveSocket) attachLiveTools(server, opts.liveSocket, VERSION)
   return server
 }
 
@@ -212,9 +226,16 @@ export async function serveStdio(opts: ServeOptions): Promise<void> {
   const ctx = createContext(opts)
   const transport = new StdioServerTransport()
   try {
-    const server = await createMcpServer(ctx, opts)
+    const server = await createMcpServer(ctx, {
+      ...opts,
+      liveSocket: opts.liveSocket ?? (opts.env.DTO_LIVE_SOCKET || undefined),
+    })
     await new Promise<void>((resolve, reject) => {
-      server.server.onclose = () => resolve()
+      const previous = server.server.onclose
+      server.server.onclose = () => {
+        previous?.()
+        resolve()
+      }
       server.connect(transport).catch(reject)
     })
   } finally {

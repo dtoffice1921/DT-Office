@@ -444,7 +444,7 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
             let state = app.state::<AppState>();
             let kind = state.docs.lock().unwrap().get(&label).map(|d| d.kind);
             if let Some(kind) = kind {
-                if crate::sidecar::hosts(kind) {
+                if crate::sidecar::knows(kind) {
                     crate::sidecar::focused(&label);
                 }
                 *state.last_focused_doc.lock().unwrap() = Some(label);
@@ -453,9 +453,10 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         WindowEvent::Destroyed => {
             let state = app.state::<AppState>();
             let removed = state.docs.lock().unwrap().remove(&label);
-            if removed.is_some_and(|d| crate::sidecar::hosts(d.kind)) {
+            if removed.is_some_and(|d| crate::sidecar::knows(d.kind)) {
                 crate::sidecar::closed(&label);
             }
+            state.mcp_save_grants.lock().unwrap().remove(&label);
             state.close_waiters.lock().unwrap().remove(&label);
             state.check_waiters.lock().unwrap().remove(&label);
             let mut last = state.last_focused_doc.lock().unwrap();

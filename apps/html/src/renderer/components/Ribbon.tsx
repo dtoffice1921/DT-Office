@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import {
+  aiAssistantTitle,
   RibbonCollapseButton,
   RibbonExpandButton,
   useDismissablePopover,
@@ -134,7 +135,7 @@ const TABLE_PICKER_COLS = 10
 const ICON = 20
 
 export function Ribbon(p: Props) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const collapse = useRibbonCollapse('htmlapp.ribbonCollapsed', {
     collapse: t('ribbonCollapse'),
     expand: t('ribbonExpand'),
@@ -280,7 +281,7 @@ export function Ribbon(p: Props) {
               <span className="rb-big-icon">
                 <GensparkMark size={26} />
               </span>
-              <span>Gemini AI</span>
+              <span>{aiAssistantTitle(lang)}</span>
             </button>
             <button
               type="button"

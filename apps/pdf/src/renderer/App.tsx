@@ -201,6 +201,7 @@ import {
 import type { CharStyle } from './color-runs'
 import { platformShortcuts } from '@genoffice/i18n'
 import {
+  aiAssistantTitle,
   Dropdown,
   aiPanelInitiallyOpen,
   rememberAiPanelOpen,
@@ -6875,7 +6876,9 @@ export default function App() {
     printerCapsLoaded &&
     pdfDuplexAvailability.allowed
   const pdfAvailableDuplexModes = PRINT_DUPLEX_MODES.filter(
-    (m) => m === 'simplex' || (pdfDuplexAllowed && (printerCaps?.supportedDuplexModes.includes(m) ?? false)),
+    (m) =>
+      m === 'simplex' ||
+      (pdfDuplexAllowed && (printerCaps?.supportedDuplexModes.includes(m) ?? false)),
   )
   const effectivePrintDuplex: PrintDuplex =
     pdfDuplexAllowed && pdfAvailableDuplexModes.includes(printDuplex) ? printDuplex : 'simplex'
@@ -8405,7 +8408,7 @@ export default function App() {
                     <span className="rb-big-icon">
                       <GensparkMark size={26} />
                     </span>
-                    <span>Gemini AI</span>
+                    <span>{aiAssistantTitle(lang)}</span>
                   </button>
                   <button
                     className="rb-big ai-entry"
@@ -11772,7 +11775,9 @@ export default function App() {
                           ].filter(Boolean)
                           return (
                             <option key={p.name} value={p.name}>
-                              {tags.length > 0 ? `${p.displayName} (${tags.join(', ')})` : p.displayName}
+                              {tags.length > 0
+                                ? `${p.displayName} (${tags.join(', ')})`
+                                : p.displayName}
                             </option>
                           )
                         })}

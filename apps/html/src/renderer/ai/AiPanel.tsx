@@ -1,4 +1,5 @@
 import {
+  aiAssistantTitle,
   aiPanelWidthAtPointer,
   AiPanelSideButton,
   AiModelPicker,
@@ -1229,7 +1230,7 @@ export function AiPanel({
       <header className="ai-panel-header">
         <span className="ai-panel-title">
           <GensparkMark size={22} />
-          Gemini AI
+          {aiAssistantTitle(lang)}
         </span>
         <div className="ai-panel-header-actions">
           <AiPanelSideButton

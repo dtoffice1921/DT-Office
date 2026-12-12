@@ -1,5 +1,6 @@
 import { showToast } from '../components/toast-bus'
 import {
+  aiAssistantTitle,
   aiPanelWidthAtPointer,
   AiPanelSideButton,
   AiModelPicker,
@@ -1428,12 +1429,12 @@ export function AiPanel({
         onPointerDown={startResize}
         role="separator"
         aria-orientation="vertical"
-        aria-label={t('aiPanelTitle')}
+        aria-label={aiAssistantTitle(lang, t('aiPanelTitle'))}
       />
       <div className="ai-panel-header">
         <span className="ai-panel-title">
           <GensparkMark size={22} />
-          {t('aiPanelTitle')}
+          {aiAssistantTitle(lang, t('aiPanelTitle'))}
         </span>
         <div className="ai-panel-header-actions">
           <AiPanelSideButton

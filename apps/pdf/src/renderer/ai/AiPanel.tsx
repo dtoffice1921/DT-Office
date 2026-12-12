@@ -1,4 +1,5 @@
 import {
+  aiAssistantTitle,
   aiPanelWidthAtPointer,
   AiPanelSideButton,
   AiModelPicker,
@@ -713,12 +714,12 @@ export function AiPanel({
         onPointerDown={startResize}
         role="separator"
         aria-orientation="vertical"
-        aria-label={t('ribbonAiAssistant')}
+        aria-label={aiAssistantTitle(lang, t('ribbonAiAssistant'))}
       />
       <header className="ai-panel-header">
         <span className="ai-panel-title">
           <GensparkMark size={22} />
-          Gemini AI
+          {aiAssistantTitle(lang)}
         </span>
         <div className="ai-panel-header-actions">
           <AiPanelSideButton

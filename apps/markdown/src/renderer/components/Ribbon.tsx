@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import type { Editor } from '@tiptap/core'
 import { useEditorState } from '@tiptap/react'
 import {
+  aiAssistantTitle,
   Dropdown,
   RibbonCollapseButton,
   RibbonExpandButton,
@@ -300,7 +301,7 @@ export function Ribbon({
   redactEnabled,
   onToggleRedact,
 }: Props) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const collapse = useRibbonCollapse('mdapp.ribbonCollapsed', {
     collapse: t('ribbonCollapse'),
     expand: t('ribbonExpand'),
@@ -486,7 +487,7 @@ export function Ribbon({
               <span className="rb-big-icon">
                 <GensparkMark size={26} />
               </span>
-              <span>Gemini AI</span>
+              <span>{aiAssistantTitle(lang)}</span>
             </button>
             {aiPresets.map(({ kind, btn, prompt }) => (
               <button

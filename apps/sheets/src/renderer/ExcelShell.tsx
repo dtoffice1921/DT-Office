@@ -2,6 +2,7 @@ import type { IFunctionInfo } from '@univerjs/engine-formula'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { platformShortcuts } from '@genoffice/i18n'
 import {
+  aiAssistantTitle,
   Dropdown,
   SHAPE_GALLERY_GROUPS,
   ShapePreview,
@@ -2050,7 +2051,7 @@ function Ribbon({
   readonly onRefreshPivot: () => string | null
   readonly onIsSelectionInPivot: () => boolean
 }): React.JSX.Element {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const [fontColor, setFontColor] = useState('#C00000')
   const [fillColor, setFillColor] = useState('#FFF2CC')
   const [borderColor, setBorderColor] = useState('#000000')
@@ -3555,7 +3556,7 @@ function Ribbon({
             <GensparkMark size={26} />
           </span>
           <span>
-            <strong>Gemini AI</strong>
+            <strong>{aiAssistantTitle(lang)}</strong>
           </span>
         </button>
         <button

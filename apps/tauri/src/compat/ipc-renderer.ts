@@ -1,0 +1,192 @@
+/**
+ * Electron `ipcRenderer` / `contextBridge` / `webUtils` on top of Tauri.
+ *
+ * The apps' preloads are bundled unchanged with `electron` aliased to
+ * ./electron-shim.ts, so `ipcRenderer.invoke('markdown:save', req)` lands here
+ * and becomes `invoke('ipc_invoke', { channel, args })` on the Rust side
+ * (apps/tauri/src-tauri/src/ipc.rs). Main → renderer messages arrive as Tauri
+ * events named `eipc/<channel>` whose payload is the listener argument list.
+ *
+ * A few channels are answered in JS (./js-handlers.ts) because the logic they
+ * need is already pure TypeScript in the repo.
+ */
+
+/** What the shim needs from Tauri; injectable so tests run without a webview. */
+export interface Transport {
+  invoke(command: string, args: Record<string, unknown>): Promise<unknown>
+  /** Subscribe to an event targeted at this window; resolves to an unsubscribe. */
+  listen(event: string, handler: (payload: unknown) => void): Promise<() => void>
+}
+
+/** Minimal stand-in for Electron.IpcRendererEvent: preload listeners ignore it. */
+export interface ShimEvent {
+  sender: null
+  senderId: 0
+}
+
+export type Listener = (event: ShimEvent, ...args: unknown[]) => void
+
+/** A JS-side handler: return a value, or `undefined` to fall through to Rust. */
+export type JsHandler = (
+  context: HandlerContext,
+  args: unknown[],
+) => Promise<unknown> | unknown | typeof FALL_THROUGH
+
+export interface HandlerContext {
+  /** forward a channel (possibly with rewritten args) to the Rust side */
+  forwardInvoke(channel: string, args: unknown[]): Promise<unknown>
+  forwardSend(channel: string, args: unknown[]): void
+  /** deliver a main → renderer message to this window's own listeners */
+  emitLocal(channel: string, args: unknown[]): void
+  /** path of the document this window holds, as last reported by Rust */
+  docPath(): string | null
+}
+
+export const FALL_THROUGH = Symbol('fall-through')
+
+/** Same mapping as `event_name` in ipc.rs; keep the two in step. */
+export function eventName(channel: string): string {
+  return `eipc/${channel.replace(/[^A-Za-z0-9\-/:_]/g, '_')}`
+}
+
+const SHIM_EVENT: ShimEvent = { sender: null, senderId: 0 }
+
+export class IpcRendererShim {
+  private readonly listeners = new Map<string, Set<Listener>>()
+  private readonly subscriptions = new Map<string, Promise<() => void>>()
+  private currentDocPath: string | null = null
+
+  constructor(
+    private readonly transport: Transport,
+    private readonly handlers: Record<string, JsHandler> = {},
+  ) {}
+
+  private readonly context: HandlerContext = {
+    forwardInvoke: (channel, args) => this.rustInvoke(channel, args),
+    forwardSend: (channel, args) => this.rustSend(channel, args),
+    emitLocal: (channel, args) => this.dispatch(channel, args),
+    docPath: () => this.currentDocPath,
+  }
+
+  async invoke(channel: string, ...args: unknown[]): Promise<unknown> {
+    const handler = this.handlers[channel]
+    if (handler) {
+      const answer = await handler(this.context, args)
+      if (answer !== FALL_THROUGH) return answer
+    }
+    return this.rustInvoke(channel, args)
+  }
+
+  send(channel: string, ...args: unknown[]): void {
+    const handler = this.handlers[channel]
+    if (handler) {
+      Promise.resolve(handler(this.context, args))
+        .then((answer) => {
+          if (answer === FALL_THROUGH) this.rustSend(channel, args)
+        })
+        .catch((error: unknown) => console.warn(`[tauri-compat] send ${channel}:`, error))
+      return
+    }
+    this.rustSend(channel, args)
+  }
+
+  on(channel: string, listener: Listener): this {
+    let set = this.listeners.get(channel)
+    if (!set) {
+      set = new Set()
+      this.listeners.set(channel, set)
+    }
+    set.add(listener)
+    this.subscribe(channel)
+    return this
+  }
+
+  once(channel: string, listener: Listener): this {
+    const wrapped: Listener = (event, ...args) => {
+      this.removeListener(channel, wrapped)
+      listener(event, ...args)
+    }
+    return this.on(channel, wrapped)
+  }
+
+  removeListener(channel: string, listener: Listener): this {
+    this.listeners.get(channel)?.delete(listener)
+    return this
+  }
+
+  off(channel: string, listener: Listener): this {
+    return this.removeListener(channel, listener)
+  }
+
+  removeAllListeners(channel?: string): this {
+    if (channel) this.listeners.delete(channel)
+    else this.listeners.clear()
+    return this
+  }
+
+  /** Document path tracking for JS handlers that need the document folder. */
+  get docPath(): string | null {
+    return this.currentDocPath
+  }
+
+  private subscribe(channel: string): void {
+    if (this.subscriptions.has(channel)) return
+    const name = eventName(channel)
+    this.subscriptions.set(
+      channel,
+      this.transport.listen(name, (payload) => {
+        this.dispatch(channel, Array.isArray(payload) ? payload : [payload])
+      }),
+    )
+  }
+
+  private dispatch(channel: string, args: unknown[]): void {
+    for (const listener of [...(this.listeners.get(channel) ?? [])]) {
+      try {
+        listener(SHIM_EVENT, ...args)
+      } catch (error) {
+        console.error(`[tauri-compat] listener for ${channel} threw:`, error)
+      }
+    }
+  }
+
+  private async rustInvoke(channel: string, args: unknown[]): Promise<unknown> {
+    let result: unknown
+    try {
+      result = await this.transport.invoke('ipc_invoke', { channel, args })
+    } catch (error) {
+      throw error instanceof Error ? error : new Error(String(error))
+    }
+    this.trackDocPath(channel, result)
+    return result
+  }
+
+  private rustSend(channel: string, args: unknown[]): void {
+    this.transport
+      .invoke('ipc_send', { channel, args })
+      .catch((error: unknown) => console.warn(`[tauri-compat] send ${channel}:`, error))
+  }
+
+  private trackDocPath(channel: string, result: unknown): void {
+    if (channel.endsWith(':consume-pending') && typeof result === 'string') {
+      this.currentDocPath = result
+    } else if (channel.endsWith(':save') && result && typeof result === 'object') {
+      const path = (result as { path?: unknown }).path
+      if (typeof path === 'string') this.currentDocPath = path
+    }
+  }
+}
+
+/** `contextBridge.exposeInMainWorld`: without context isolation it is a global. */
+export const contextBridge = {
+  exposeInMainWorld(key: string, api: unknown): void {
+    ;(globalThis as Record<string, unknown>)[key] = api
+  },
+}
+
+/** No OS path for a web File in a WKWebView; drop-to-open is not ported yet. */
+export const webUtils = {
+  getPathForFile(_file: File): string {
+    return ''
+  },
+}

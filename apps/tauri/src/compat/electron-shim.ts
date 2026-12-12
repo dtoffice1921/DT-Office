@@ -1,0 +1,13 @@
+/**
+ * Stand-in for the `electron` module inside the rebuilt preloads (aliased in
+ * scripts/build-web.mjs). Exposes the three names the preloads import.
+ */
+import { contextBridge, IpcRendererShim, webUtils } from './ipc-renderer'
+import { createJsHandlers } from './js-handlers'
+import { tauriTransport } from './tauri-transport'
+
+export const ipcRenderer = new IpcRendererShim(tauriTransport, createJsHandlers())
+
+export { contextBridge, webUtils }
+
+export default { ipcRenderer, contextBridge, webUtils }

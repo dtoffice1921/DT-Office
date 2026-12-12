@@ -1,0 +1,27 @@
+{
+  "name": "@genoffice/tauri",
+  "productName": "DT Office Lite",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "description": "Tauri shell trial (macOS arm64): hosts the Markdown and HTML renderers through an Electron IPC compatibility layer",
+  "type": "module",
+  "scripts": {
+    "build:web": "node scripts/build-web.mjs",
+    "tauri": "tauri",
+    "build:mac": "tauri build --target aarch64-apple-darwin",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@genoffice/html": "*",
+    "@genoffice/markdown": "*",
+    "@genoffice/ui": "*",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/cli": "^2.13.0",
+    "jsdom": "^28.0.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.7",
+    "vitest": "^4.1.12"
+  }
+}

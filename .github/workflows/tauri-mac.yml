@@ -1,7 +1,7 @@
 name: Tauri macOS trial
 
 # Tauri build (apps/tauri): Word, Markdown and HTML editors on a Rust shell.
-# Builds an unsigned macOS .app/.dmg (x64 for now, see runs-on), runs an unattended PDF export on
+# Builds an ad-hoc signed macOS arm64 .app/.dmg, runs an unattended PDF export on
 # the runner, and measures it against Electron: the latest release for the
 # Markdown/HTML exports, and Electron built from this checkout for the Word
 # layout (phase 2), so both engines run the very same renderer code.
@@ -33,15 +33,11 @@ permissions:
 
 jobs:
   build:
-    # Intel for now: GitHub had no hosted Apple silicon runner for eight
-    # attempts on 2026-12-11 (macos-26 and macos-15). The x64 build runs on
-    # Apple silicon through Rosetta, and the measurements still compare WebKit
-    # with Chromium on the same machine. Back to arm64: runs-on macos-26,
-    # RUST_TARGET aarch64-apple-darwin, ARCH arm64.
-    runs-on: macos-15-intel
+    # Measure Lite and the arm64 Electron release natively on the same runner.
+    runs-on: macos-26
     env:
-      RUST_TARGET: x86_64-apple-darwin
-      ARCH: x64
+      RUST_TARGET: aarch64-apple-darwin
+      ARCH: arm64
     timeout-minutes: 150
     steps:
       - name: Checkout
@@ -84,7 +80,7 @@ jobs:
           codesign --force -s - src-tauri/node-resources/native/xlsx-sidecar
           du -sh src-tauri/node-resources/*
 
-      - name: Build app (unsigned)
+      - name: Build app (ad-hoc signed)
         working-directory: apps/tauri
         run: npx tauri build --target "$RUST_TARGET" --config src-tauri/tauri.node.conf.json
 
@@ -283,7 +279,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "## DT Office Lite (Tauri, phase 2)"
+            echo "## DT Office Lite (Tauri, ${{ env.ARCH }})"
             echo
             echo "Download dmg size: $(stat -f %z "${{ steps.bundle.outputs.dmg }}" 2>/dev/null || echo '?') bytes"
             if [ -n "${{ steps.electron.outputs.dmg_name }}" ]; then

@@ -46,3 +46,20 @@ tên hiển thị trong Claude Desktop (việc 3).
 | Danh sách nhà cung cấp                       | Không có Genspark                 |
 | Cài đặt cũ chọn Genspark                     | Chuyển sang Claude (đã có khóa)   |
 | Rust, TypeScript, bài thử                    | Biên dịch sạch, các bài thử qua   |
+
+## Thầy đã thử
+
+Ngày 12/12/2026, thầy đánh giá chung bản Lite giai đoạn 5 trên Mac Apple
+silicon là tốt. Thầy đã chọn Codex CLI trong cấu hình AI. Chưa có kết quả
+riêng cho từng thao tác MCP hay từng loại tài liệu.
+
+- **T1a · Nhãn AI.** Dù chọn Codex CLI, giao diện vẫn ghi “Gemini AI”.
+  Đổi tên chung thành “Trợ lý AI”, giữ tên thật của từng nhà cung cấp trong
+  cấu hình.
+- **T1b · Mở tệp nặng chậm.** Đo từ lúc mở đến khi sửa được trên cùng một
+  tệp và cùng máy, đối chiếu bản x64 qua Rosetta với bản arm64 của T2.
+- **T1c · Đơ khi sửa và lưu.** Đo riêng độ trễ lúc sửa và thời gian từ khi
+  bấm lưu đến khi thao tác lại được. Mở lại bản đã lưu để kiểm tra nội dung
+  và bố cục. Chưa xác định nguyên nhân.
+
+T1b và T1c cần được kiểm tra trước khi cân nhắc thay Electron.

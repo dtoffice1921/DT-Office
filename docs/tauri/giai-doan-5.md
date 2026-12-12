@@ -1,0 +1,48 @@
+# Tauri cho Mac: giai đoạn 5 (MCP sửa tài liệu đang mở, nút AI, tên DT Office)
+
+Giai đoạn 5 làm ba việc thầy đồng ý ngày 12/12. Bản Electron giữ nguyên, trừ
+tên hiển thị trong Claude Desktop (việc 3).
+
+## Đã làm
+
+- **MCP sửa tài liệu đang mở.** Khi bản Lite đang chạy, Claude dùng được các
+  công cụ làm việc trực tiếp trên cửa sổ đang mở, như bản Electron: liệt kê
+  tài liệu đang mở, đọc, chèn và sửa nội dung Word, đặt ô Excel, đọc và sửa
+  PowerPoint, lưu, đóng, và tạo tài liệu mới hiện ngay trong ứng dụng. Phần
+  Node đi kèm mở một cổng riêng (`live-mcp.sock` trong thư mục dữ liệu của ứng
+  dụng, chỉ tài khoản của thầy đọc được), và lệnh `genoffice mcp` của bản Lite
+  tự nối vào đó.
+- **Nút AI.** Khung AI và các nút AI trong Word, Excel, PowerPoint, PDF,
+  Markdown, HTML chạy bằng đúng mã AI của bản Electron. **Quản lý mô hình…**
+  mở cửa sổ Cài đặt AI riêng. Giữ mọi lựa chọn: Gemini (khóa Google), Claude,
+  OpenAI, DeepSeek, Kimi, GLM, Qwen…, Codex CLI và máy chủ tự đặt.
+- **Bỏ "Gemini" qua Genspark trong bản Lite.** Bản Lite không có đăng nhập
+  Genspark nên lựa chọn này không hiện. Nếu cài đặt đã lưu đang chọn nó, bản
+  Lite dùng nhà cung cấp đầu tiên đã có khóa (không thì Gemini, và hỏi khóa).
+- **Dùng lại khóa của bản Electron.** Lần đầu chạy, nếu máy đã có cài đặt AI
+  của DT Office bản Electron, bản Lite chép sang để thầy không phải nhập lại.
+- **Tên "DT Office" trong Claude Desktop.** Máy chủ MCP báo tên "DT Office"
+  thay cho "genoffice" ở cả hai bản. Bấm lại **Kết nối MCP với Claude…** sẽ đổi
+  mục cũ "genoffice" thành "DT Office" (mục "genoffice" của chương trình khác
+  được giữ nguyên). Sau đó khởi động lại Claude Desktop một lần.
+
+## Chưa làm
+
+- Cài đặt Kỹ năng (Skills) và Kho kiến thức nằm ở màn hình chính của bản
+  Electron, bản Lite chưa có.
+- Ứng dụng chưa ký, nên lần đầu phải mở bằng chuột phải → Mở.
+
+## Kiểm tra tự động (Linux, Xvfb)
+
+| Hạng mục                                     | Kết quả                           |
+| -------------------------------------------- | --------------------------------- |
+| MCP: liệt kê, đọc, chèn, lưu Word đang mở    | Đúng, trạng thái chưa lưu đúng    |
+| MCP: tạo Excel mới, đặt ô, lưu               | Tệp trên đĩa có giá trị mới       |
+| MCP: tạo, đọc, lưu PowerPoint                | Đúng                              |
+| MCP khi ứng dụng chưa mở                     | Báo "DT Office is not running"    |
+| Tên máy chủ MCP                              | "DT Office"                       |
+| Khung AI trong Word, đổi mô hình, Cài đặt AI | Hiện và lưu đúng                  |
+| Gửi câu hỏi tới Claude bằng khóa thử         | Tới được Anthropic (báo khóa sai) |
+| Danh sách nhà cung cấp                       | Không có Genspark                 |
+| Cài đặt cũ chọn Genspark                     | Chuyển sang Claude (đã có khóa)   |
+| Rust, TypeScript, bài thử                    | Biên dịch sạch, các bài thử qua   |

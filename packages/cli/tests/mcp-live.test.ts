@@ -62,7 +62,10 @@ describe('DT Office Lite live tools', () => {
       expect(names).toContain('open_documents')
       expect(names.filter((n) => n === 'docs_read')).toHaveLength(1)
       expect(tools.find((t) => t.name === 'docs_read')?.description).not.toBe('shadowed')
-      const result = await client.callTool({ name: 'open_documents', arguments: { action: 'list' } })
+      const result = await client.callTool({
+        name: 'open_documents',
+        arguments: { action: 'list' },
+      })
       expect(result.content).toEqual([{ type: 'text', text: 'listed list' }])
       await client.close()
       await server.close()

@@ -175,11 +175,10 @@ export function attachLiveTools(server: McpServer, socketPath: string, version: 
     const app = await reach()
     if (!app) return { isError: true, content: [{ type: 'text', text: NOT_RUNNING }] }
     try {
-      return (await app.callTool(
-        { name, arguments: request.params.arguments ?? {} },
-        undefined,
-        { timeout: CALL_TIMEOUT_MS, signal: extra.signal },
-      )) as CallToolResult
+      return (await app.callTool({ name, arguments: request.params.arguments ?? {} }, undefined, {
+        timeout: CALL_TIMEOUT_MS,
+        signal: extra.signal,
+      })) as CallToolResult
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       return { isError: true, content: [{ type: 'text', text: `DT Office: ${message}` }] }

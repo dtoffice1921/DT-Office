@@ -174,10 +174,7 @@ function buildTools(version: string): McpToolDefinition[] {
   })
   const host = createSessionHost()
   return [
-    ...createSessionTools(
-      [documentDriver(docs), slidesDriver(slides), sheetsDriver(sheets)],
-      host,
-    ),
+    ...createSessionTools([documentDriver(docs), slidesDriver(slides), sheetsDriver(sheets)], host),
     ...createDocumentTools(
       {
         version,

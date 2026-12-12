@@ -14,7 +14,12 @@ import { dirname, join } from 'node:path'
 
 import { configuredDefaultSaveDir } from '@genoffice/electron-utils'
 import { getUiLang } from '@genoffice/i18n'
-import { AI_PROVIDERS, isProviderUsable, type AiProviderId, type AiSettings } from '@genoffice/ai-provider'
+import {
+  AI_PROVIDERS,
+  isProviderUsable,
+  type AiProviderId,
+  type AiSettings,
+} from '@genoffice/ai-provider'
 
 import { createCliRunner, type CliRunner } from '../../shell/src/main/mcp/cli-runner'
 
@@ -99,8 +104,11 @@ function liteOverrides(): void {
     }
     return { ...settings, provider: liteProvider({ ...settings, provider: GENSPARK }) }
   })
-  wrap('ai:set-settings', (original) => (event, settings, ...rest) =>
-    original(event, withoutGenspark(settings), ...rest),
+  wrap(
+    'ai:set-settings',
+    (original) =>
+      (event, settings, ...rest) =>
+        original(event, withoutGenspark(settings), ...rest),
   )
   for (const channel of ['ai:stream', 'ai:chat']) {
     wrap(channel, (original) => (event, request, ...rest) => {
@@ -141,7 +149,11 @@ export async function startAi(deps: AiDeps): Promise<void> {
     cliRunner: () =>
       (runner ??= createCliRunner({
         executable: process.execPath,
-        entry: join((process as { resourcesPath?: string }).resourcesPath ?? '', 'cli', 'genoffice.cjs'),
+        entry: join(
+          (process as { resourcesPath?: string }).resourcesPath ?? '',
+          'cli',
+          'genoffice.cjs',
+        ),
       })),
     folderRoots: () => [configuredDefaultSaveDir(app as never)],
     senderFile: deps.senderFile,

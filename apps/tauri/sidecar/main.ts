@@ -248,7 +248,8 @@ async function closeRequest(id: number, win: string): Promise<void> {
 
 function send(win: string, channel: string, args: unknown[]): void {
   const sender = webContentsForLabel(win)
-  if (process.env.DTO_DEBUG) console.error(`[sidecar] send ${win} ${channel}${sender ? "" : " (no window)"}`)
+  if (process.env.DTO_DEBUG)
+    console.error(`[sidecar] send ${win} ${channel}${sender ? '' : ' (no window)'}`)
   if (!sender) return
   const event = makeEvent(sender)
   try {

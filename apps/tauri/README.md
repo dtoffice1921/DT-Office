@@ -1,11 +1,15 @@
-# DT Office Lite (Tauri trial, phase 2)
+# DT Office Lite (Tauri trial, phase 4)
 
 A macOS arm64 build of DT Office on [Tauri 2](https://tauri.app) instead of
-Electron. It hosts the **Word** (phase 2), **Markdown** and **HTML** editors;
-the Electron build stays the daily driver and is not touched by anything here.
+Electron. It hosts the **Word** (phase 2), **Markdown**, **HTML**, **Sheets**,
+**Slides** and **PDF** (phase 4) editors, and bundles Node for the genoffice
+CLI and its MCP server; the Electron build stays the daily driver and is not
+touched by anything here.
 
 Status and measurements: [docs/tauri/giai-doan-1.md](../../docs/tauri/giai-doan-1.md),
-[docs/tauri/giai-doan-2.md](../../docs/tauri/giai-doan-2.md).
+[docs/tauri/giai-doan-2.md](../../docs/tauri/giai-doan-2.md),
+[docs/tauri/giai-doan-3.md](../../docs/tauri/giai-doan-3.md),
+[docs/tauri/giai-doan-4.md](../../docs/tauri/giai-doan-4.md).
 
 ## How it fits together
 
@@ -63,6 +67,20 @@ src-tauri/src/windows.rs        one window per document, close-with-save prompt
   editor's own right-click menu replaces WebKit's. Insert Picture, Save Image
   As and Copy Image work (`src/compat/image-handlers.ts`).
 
+- **Phase 4 (Node, MCP, Sheets, Slides, PDF).** `scripts/stage-node.mjs`
+  stages `src-tauri/node-resources` (official Node 22, SHA-256 checked; the
+  genoffice CLI; PDFium/HarfBuzz/rhwp wasm; the xlsx-sidecar engine) and
+  `tauri.node.conf.json` bundles it into `Contents/Resources`, laid out like
+  the Electron build. DT Office → Connect MCP to Claude… (`mcp.rs`) writes
+  Claude Desktop's config and runs `genoffice mcp install claude-code`.
+  Sheets, Slides and PDF keep their Electron main-process code: it runs in
+  that Node as a sidecar (`sidecar/`, bundled by `scripts/build-sidecar.mjs`
+  with `electron` aliased to `sidecar/electron.ts`). Each document window is
+  one fake `WebContents`; `src-tauri/src/sidecar.rs` forwards the windows'
+  IPC, menu commands and close requests as newline-delimited JSON on stdio
+  and answers the sidecar's calls (dialogs, open path, print, print to PDF,
+  window title). AI channels (`ai:*`, `project:resolveChat`) are not ported.
+
 Not ported in the Word editor: the printer list (print goes through the
 system dialog), AI, spelling (WebKit's spelling suggestions are not in the
 editor's menu), mail merge, Markdown/HTML export. Quitting from the Dock
@@ -79,6 +97,10 @@ HTML export, drag-to-open.
 npm ci
 npm run build:web -w @genoffice/tauri       # renderers + launcher into apps/tauri/dist
 npm run build:mac -w @genoffice/tauri       # on a Mac: unsigned .app + .dmg
+# with Node, the CLI/MCP server and Sheets, Slides, PDF (what CI ships):
+npm run build -w @genoffice/cli
+node apps/tauri/scripts/stage-node.mjs --arch arm64 --platform darwin
+npm run build:mac:node -w @genoffice/tauri
 ```
 
 CI builds the Mac app in `.github/workflows/tauri-mac.yml` (artifact

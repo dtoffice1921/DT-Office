@@ -176,7 +176,7 @@ describe('Settings → Integrations', () => {
     )
     expect(JSON.parse(mcp[1]!)).toEqual({
       mcpServers: {
-        genoffice: {
+        'DT Office': {
           command: '/Applications/GenOffice.app/Contents/Resources/cli/genoffice',
           args: ['mcp'],
         },

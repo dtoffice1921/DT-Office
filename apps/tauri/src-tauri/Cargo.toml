@@ -20,7 +20,7 @@ tokio = { version = "1", features = ["sync", "time"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 base64 = "0.22"
 tempfile = "3"
 # password-protected .docx (MS-OFFCRYPTO): decrypt Agile/Standard, encrypt Agile

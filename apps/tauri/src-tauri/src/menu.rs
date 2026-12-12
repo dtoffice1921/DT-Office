@@ -64,8 +64,13 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &MenuItemBuilder::with_id("close-window", t(l, S::CloseWindow))
                 .accelerator("CmdOrCtrl+W")
                 .build(app)?,
-        )
-        .build()?;
+        );
+    // macOS keeps it in the DT Office menu; elsewhere there is no app menu
+    #[cfg(not(target_os = "macos"))]
+    let file = file
+        .separator()
+        .item(&MenuItemBuilder::with_id("mcp-connect", t(l, S::McpConnect)).build(app)?);
+    let file = file.build()?;
 
     let edit = SubmenuBuilder::new(app, t(l, S::Edit))
         .undo()
@@ -137,6 +142,8 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         let app_menu = SubmenuBuilder::new(app, "DT Office")
             .about(None)
             .separator()
+            .item(&MenuItemBuilder::with_id("mcp-connect", t(l, S::McpConnect)).build(app)?)
+            .separator()
             .services()
             .separator()
             .hide()
@@ -168,6 +175,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 pub fn handle(app: &AppHandle, event: MenuEvent) {
     let id = event.id().as_ref();
     match id {
+        "mcp-connect" => crate::mcp::connect_claude(app.clone()),
         "new-docs" => crate::windows::open_or_report(app, DocKind::Docs, None),
         "new-sheets" => crate::windows::open_or_report(app, DocKind::Sheets, None),
         "new-slides" => crate::windows::open_or_report(app, DocKind::Slides, None),

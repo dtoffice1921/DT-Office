@@ -17,6 +17,12 @@ if [ -n "$GENOFFICE_NODE" ]; then
   exec "$GENOFFICE_NODE" "$here/genoffice.cjs" "$@"
 fi
 
+# DT Office Lite (Tauri) ships its own Node runtime beside the CLI
+# (Contents/Resources/node/node), since its app binary cannot run as Node.
+if [ -x "$here/../node/node" ]; then
+  exec "$here/../node/node" "$here/genoffice.cjs" "$@"
+fi
+
 case "$here" in
   */Contents/Resources/cli)
     if [ -x "$here/../../MacOS/DT Office" ]; then

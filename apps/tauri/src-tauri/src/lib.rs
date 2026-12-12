@@ -9,6 +9,7 @@ mod docx_password;
 mod files;
 mod fonts;
 mod ipc;
+mod mcp;
 mod menu;
 mod pdf;
 #[cfg(target_os = "linux")]

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "node-resources/node/": "node/",
+      "node-resources/cli/": "cli/",
+      "node-resources/wasm/": "wasm/",
+      "node-resources/native/": "native/"
+    }
+  }
+}

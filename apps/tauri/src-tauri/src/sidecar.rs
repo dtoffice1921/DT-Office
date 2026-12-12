@@ -434,7 +434,10 @@ async fn handle_call(app: &AppHandle, method: &str, params: &Value) -> Reply {
             }
             Ok(Value::Null)
         }
-        "docs.list" => Ok(open_documents(app)),
+        "docs.list" => {
+            refresh_docs_dirty(app);
+            Ok(open_documents(app))
+        }
         "docs.openBlank" => {
             let kind = match params["kind"].as_str() {
                 Some("docs") => DocKind::Docs,
@@ -442,7 +445,9 @@ async fn handle_call(app: &AppHandle, method: &str, params: &Value) -> Reply {
                 Some("slides") => DocKind::Slides,
                 _ => return Err("unknown document kind".into()),
             };
-            let label = windows::open_document(app, kind, None)
+            // a fresh file the sidecar wrote (MCP's blank workbook), else untitled
+            let path = str_param(params, "path").map(PathBuf::from).filter(|p| p.is_absolute());
+            let label = windows::open_document(app, kind, path)
                 .map(|w| w.label().to_string())
                 .map_err(|e| e.to_string())?;
             if let Some(win) = app.get_webview_window(&label) {
@@ -517,6 +522,39 @@ async fn handle_call(app: &AppHandle, method: &str, params: &Value) -> Reply {
 }
 
 /// The document windows, as the MCP `open_documents` tool lists them.
+/// Word windows keep their unsaved state in the renderer: ask each one (the
+/// same quiet query a close makes) so the list shows edits made over MCP.
+fn refresh_docs_dirty(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let labels: Vec<String> = state
+        .docs
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(label, doc)| {
+            doc.kind == DocKind::Docs
+                && !doc.close_approved
+                && app.get_webview_window(label).is_some()
+                && !state.check_waiters.lock().unwrap().contains_key(label.as_str())
+        })
+        .map(|(label, _)| label.clone())
+        .collect();
+    let waits: Vec<_> = labels
+        .into_iter()
+        .map(|label| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            state.check_waiters.lock().unwrap().insert(label.clone(), tx);
+            windows::emit_channel(app, &label, "docs:close-check", vec![]);
+            (label, rx)
+        })
+        .collect();
+    for (label, rx) in waits {
+        if rx.recv_timeout(std::time::Duration::from_secs(2)).is_err() {
+            state.check_waiters.lock().unwrap().remove(&label);
+        }
+    }
+}
+
 fn open_documents(app: &AppHandle) -> Value {
     let state = app.state::<AppState>();
     let active = state.last_focused_doc.lock().unwrap().clone();

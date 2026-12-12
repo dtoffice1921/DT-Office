@@ -96,6 +96,8 @@ const loaders: Record<Kind, () => Promise<AppHooks>> = {
   },
   async sheets() {
     const sheets = await import('../../sheets/src/main/sheets-main')
+    // open / Save As / first save: the window (title, MCP document list) follows the file
+    sheets.setSheetsWorkbookOpenedHook((contents, path) => followPath(contents, path))
     sheets.configureSheetsRuntime({
       preloadPath: '',
       rendererFile: '',
@@ -133,6 +135,7 @@ const loaders: Record<Kind, () => Promise<AppHooks>> = {
         return true
       },
     })
+    slides.setSlidesOpenedHook((contents, path) => followPath(contents, path))
     return {
       open(path) {
         const view = slides.createSlidesView(path)
@@ -148,6 +151,12 @@ const loaders: Record<Kind, () => Promise<AppHooks>> = {
         ),
     }
   },
+}
+
+/** Tell the shell a window's document now lives at `path`. */
+function followPath(contents: unknown, path: string): void {
+  const win = (contents as { label?: string } | null | undefined)?.label
+  if (win && path) void call('window.setPath', { win, path })
 }
 
 const apps = new Map<Kind, Promise<AppHooks>>()
@@ -228,6 +237,7 @@ async function closeRequest(id: number, win: string): Promise<void> {
 
 function send(win: string, channel: string, args: unknown[]): void {
   const sender = webContentsForLabel(win)
+  if (process.env.DTO_DEBUG) console.error(`[sidecar] send ${win} ${channel}${sender ? "" : " (no window)"}`)
   if (!sender) return
   const event = makeEvent(sender)
   try {

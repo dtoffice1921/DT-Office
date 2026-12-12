@@ -6,6 +6,7 @@
 //   cli/genoffice[.cjs]          the genoffice CLI and MCP server (+ node_modules, skills)
 //   wasm/*.wasm                  PDFium, HarfBuzz subset, rhwp
 //   native/xlsx-sidecar          the Sheets Rust engine (built here with cargo)
+//   sidecar/office-sidecar.cjs   Sheets, Slides and PDF main-process code (build-sidecar.mjs)
 //   ocr/vision-ocr               macOS Vision OCR helper, when it has been compiled
 //   gsk/node_modules/...         Genspark CLI (web search, image generation)
 //
@@ -149,6 +150,7 @@ async function main() {
     copy('packages/pdf2docx/ocr-helper/vision-ocr', 'ocr/vision-ocr', { optional: true })
   }
   stageSidecar()
+  execFileSync(process.execPath, [join(here, 'build-sidecar.mjs')], { stdio: 'inherit' })
 
   const manifest = JSON.parse(readFileSync(join(repo, 'packages/cli/package.json'), 'utf8'))
   console.log(`[stage-node] staged genoffice ${manifest.version} for ${platform}-${arch} in ${out}`)

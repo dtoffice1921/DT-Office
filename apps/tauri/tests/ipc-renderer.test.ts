@@ -146,3 +146,34 @@ describe('binary arguments and the Word editor channels', () => {
     expect(ipc.docPath).toBe('/Users/me/b.docx')
   })
 })
+
+describe('binary values coming back', () => {
+  it('turns tagged base64 into Uint8Array in results and events', async () => {
+    const tagged = { __dtoBytes: btoa('\x01\x02\x03') }
+    const { transport, fire } = fakeTransport({
+      'pdf:read-file': { bytes: tagged, name: 'a.pdf' },
+    })
+    const shim = new IpcRendererShim(transport)
+    const result = (await shim.invoke('pdf:read-file', '/a.pdf')) as {
+      bytes: Uint8Array
+      name: string
+    }
+    expect(result.name).toBe('a.pdf')
+    expect(result.bytes).toBeInstanceOf(Uint8Array)
+    expect([...result.bytes]).toEqual([1, 2, 3])
+
+    const got: unknown[] = []
+    shim.on('pdf:chunk', (_e, ...args) => got.push(...args))
+    await Promise.resolve()
+    fire('eipc/pdf:chunk', [tagged, 'tail'])
+    expect(got[0]).toBeInstanceOf(Uint8Array)
+    expect(got[1]).toBe('tail')
+  })
+
+  it('leaves ordinary objects alone', async () => {
+    const answer = { a: [1, { b: 'x' }], __dtoBytes: 'not alone' }
+    const { transport } = fakeTransport({ 'x:y': answer })
+    const shim = new IpcRendererShim(transport)
+    expect(await shim.invoke('x:y')).toBe(answer)
+  })
+})

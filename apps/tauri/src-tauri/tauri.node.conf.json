@@ -5,7 +5,8 @@
       "node-resources/node/": "node/",
       "node-resources/cli/": "cli/",
       "node-resources/wasm/": "wasm/",
-      "node-resources/native/": "native/"
+      "node-resources/native/": "native/",
+      "node-resources/sidecar/": "sidecar/"
     }
   }
 }

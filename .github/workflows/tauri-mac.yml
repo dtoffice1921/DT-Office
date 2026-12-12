@@ -111,7 +111,7 @@ jobs:
           cp "$dmg" dist-mac/
           ls -la dist-mac
 
-      - name: MCP server smoke test (bundled Node)
+      - name: MCP server and office sidecar smoke test (bundled Node)
         run: |
           app="${{ steps.bundle.outputs.app }}"
           cli="$app/Contents/Resources/cli/genoffice"
@@ -131,6 +131,11 @@ jobs:
           printf '# Thu MCP\n\nXin chao.\n' > "$tmp/a.md"
           "$cli" create --type docx --from "$tmp/a.md" --out "$tmp/a.docx" --json | head -c 400; echo
           test -s "$tmp/a.docx"
+          res="$app/Contents/Resources"
+          printf '{"t":"init","paths":{"userData":"%s","resources":"%s"},"version":"0.0.0","locale":"vi"}\n' "$tmp" "$res" \
+            | NODE_PATH="$res/cli/node_modules" perl -e 'alarm shift; exec @ARGV' 60 "$res/node/node" "$res/sidecar/office-sidecar.cjs" > sidecar.out || true
+          cat sidecar.out
+          grep -q '"t":"ready"' sidecar.out
 
       - name: Upload app
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

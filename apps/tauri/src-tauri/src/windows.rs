@@ -83,6 +83,7 @@ pub fn open_document(
             if let Some(host) = host {
                 join_tabs(app, host, window.clone());
             }
+            crate::sidecar::open(app, &label, kind, path.as_deref());
         }
         Err(_) => {
             state.docs.lock().unwrap().remove(&label);
@@ -347,6 +348,16 @@ pub fn send_to_focused_doc(app: &AppHandle, name: &str, args: Vec<Value>) {
             };
             emit_channel(app, &label, "menu:command", vec![command.into()]);
         }
+        Some(kind) if crate::sidecar::hosts(kind) => {
+            let command = match (name, args.first().and_then(Value::as_str)) {
+                ("save-request", Some("saveAs")) => "save-as",
+                ("save-request", _) => "save",
+                ("export-request", Some("pdf")) => "export-pdf",
+                ("print-request", _) => "print",
+                _ => return,
+            };
+            crate::sidecar::menu(app, &label, command);
+        }
         Some(kind) => emit_channel(app, &label, &format!("{}:{name}", kind.prefix()), args),
         None => {}
     }
@@ -413,8 +424,10 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
             // the Word editor keeps its dirty state to itself: ask it first
             let must_ask = {
                 let docs = state.docs.lock().unwrap();
-                docs.get(&label)
-                    .is_some_and(|d| !d.close_approved && (d.kind == DocKind::Docs || d.dirty))
+                docs.get(&label).is_some_and(|d| {
+                    !d.close_approved
+                        && (d.kind == DocKind::Docs || crate::sidecar::hosts(d.kind) || d.dirty)
+                })
             };
             if must_ask {
                 api.prevent_close();
@@ -429,13 +442,20 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         }
         WindowEvent::Focused(true) => {
             let state = app.state::<AppState>();
-            if state.docs.lock().unwrap().contains_key(&label) {
+            let kind = state.docs.lock().unwrap().get(&label).map(|d| d.kind);
+            if let Some(kind) = kind {
+                if crate::sidecar::hosts(kind) {
+                    crate::sidecar::focused(&label);
+                }
                 *state.last_focused_doc.lock().unwrap() = Some(label);
             }
         }
         WindowEvent::Destroyed => {
             let state = app.state::<AppState>();
-            state.docs.lock().unwrap().remove(&label);
+            let removed = state.docs.lock().unwrap().remove(&label);
+            if removed.is_some_and(|d| crate::sidecar::hosts(d.kind)) {
+                crate::sidecar::closed(&label);
+            }
             state.close_waiters.lock().unwrap().remove(&label);
             state.check_waiters.lock().unwrap().remove(&label);
             let mut last = state.last_focused_doc.lock().unwrap();
@@ -467,6 +487,15 @@ pub fn approve_close(app: &AppHandle, label: &str) -> bool {
     };
     if approved {
         return true;
+    }
+    if crate::sidecar::hosts(kind) {
+        let ok = crate::sidecar::approve_close(label);
+        if ok {
+            if let Some(doc) = state.docs.lock().unwrap().get_mut(label) {
+                doc.close_approved = true;
+            }
+        }
+        return ok;
     }
     let dirty = if kind == DocKind::Docs {
         let (tx, rx) = std::sync::mpsc::channel();

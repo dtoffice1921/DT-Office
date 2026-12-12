@@ -63,6 +63,10 @@ pub async fn ipc_invoke(
 /// Fire-and-forget channels (`ipcRenderer.send`).
 #[tauri::command]
 pub async fn ipc_send(app: AppHandle, window: WebviewWindow, channel: String, args: Vec<Value>) {
+    let hosted = doc_kind(&app, window.label()).is_some_and(crate::sidecar::hosts);
+    if hosted && crate::sidecar::send(&app, window.label(), &channel, &args) {
+        return;
+    }
     if let Err(err) = dispatch(&app, &window, &channel, &args).await {
         eprintln!("[dt-office] send {channel}: {err}");
     }
@@ -192,6 +196,14 @@ async fn dispatch(
     let Some(kind) = doc_kind(app, &label) else {
         return not_ported(channel);
     };
+    // Sheets, Slides and PDF: their Electron main-process code answers, in
+    // the Node sidecar
+    if crate::sidecar::hosts(kind) {
+        return match crate::sidecar::invoke(app, &label, channel, args).await {
+            Some(result) => result,
+            None => not_ported(channel),
+        };
+    }
     if kind == DocKind::Docs {
         match channel {
             "win:new" => {

@@ -20,6 +20,7 @@ mod protocols;
 mod recovery;
 #[cfg(target_os = "macos")]
 mod sheets_macos;
+mod sidecar;
 mod state;
 mod strings;
 mod windows;

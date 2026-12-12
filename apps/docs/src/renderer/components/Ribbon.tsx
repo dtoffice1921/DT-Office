@@ -45,6 +45,7 @@ import type {
   WatermarkSpec,
 } from '@genoffice/docx-engine'
 import {
+  aiAssistantTitle,
   Dropdown,
   isSymbolFontFamily,
   useDismissablePopover,
@@ -3530,7 +3531,7 @@ function RibbonInner({
                   <span className="rb-big-icon">
                     <GensparkMark size={26} />
                   </span>
-                  <span>Gemini AI</span>
+                  <span>{aiAssistantTitle(lang)}</span>
                 </button>
                 <button
                   className="rb-big ai-entry"
@@ -3655,7 +3656,7 @@ function RibbonInner({
                   <span>{t('aiMindMapBtn')}</span>
                 </button>
               </div>
-              <div className="ribbon-group-label">Gemini AI</div>
+              <div className="ribbon-group-label">{aiAssistantTitle(lang)}</div>
             </div>
 
             <div className="ribbon-sep" />

@@ -1,3 +1,4 @@
+export { aiAssistantTitle } from './ai-assistant-title'
 export { AiPanelSideButton } from './AiPanelSideButton'
 export { AiComposer } from './AiComposer'
 export { AiQueueStrip } from './AiQueueStrip'

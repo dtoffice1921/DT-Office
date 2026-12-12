@@ -104,6 +104,7 @@ import { SlideSizeDialog } from './components/SlideSizeDialog'
 import { defaultNewSlideSize } from './slide-size'
 import { CutoutDialog } from './components/CutoutDialog'
 import {
+  aiAssistantTitle,
   createWheelPager,
   createZoomWheelClassifier,
   useAutoSavePref,
@@ -4046,7 +4047,7 @@ export function App() {
                               onClick={toggleAi}
                             >
                               <GensparkMark size={14} />
-                              <span>Gemini AI</span>
+                              <span>{aiAssistantTitle(lang)}</span>
                             </button>
                             {/* Same one-click presets as the Home tab; hidden instead of
                         disabled while the deck has no real content */}

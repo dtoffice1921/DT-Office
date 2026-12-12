@@ -2,11 +2,13 @@
 import { useState } from 'react'
 import { platformShortcuts } from '@genoffice/i18n'
 import {
+  aiAssistantTitle,
   ColorPicker,
   isSymbolFontFamily,
   partitionFontFamilies,
   useScrollWindow,
 } from '@genoffice/ui'
+import { useI18n } from '../i18n/locale'
 import { saveEditSelection } from '../TextEditOverlay'
 import { armColorInput } from '../color-input'
 import { displayFontFamily } from '../konva-adapter'
@@ -83,6 +85,7 @@ const fontPreviewFamily = (f: string): string | undefined =>
   isSymbolFontFamily(f) ? undefined : displayFontFamily(f)
 
 export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
+  const { lang } = useI18n()
   const {
     aiOpen,
     brushMode,
@@ -243,7 +246,7 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
   }
   return (
     <>
-      <Group label="Gemini AI">
+      <Group label={aiAssistantTitle(lang)}>
         <button
           className={`rb-big ai-entry${aiOpen ? ' active' : ''}`}
           data-tip={t('aiOpenAssistant')}
@@ -252,7 +255,7 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
           <span className="rb-big-icon">
             <GensparkMark size={26} />
           </span>
-          <span>Gemini AI</span>
+          <span>{aiAssistantTitle(lang)}</span>
         </button>
         <button
           className="rb-big ai-entry"

@@ -48,7 +48,7 @@ export function mcpClaudeCommand(launch: McpLaunch): string {
 }
 
 export function mcpConfigJson(launch: McpLaunch): string {
-  const json = JSON.stringify({ mcpServers: { genoffice: launch } }, null, 2)
+  const json = JSON.stringify({ mcpServers: { 'DT Office': launch } }, null, 2)
   return json.replace(/"args": \[[^\]]*\]/, `"args": ${JSON.stringify(launch.args)}`)
 }
 

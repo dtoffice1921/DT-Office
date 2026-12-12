@@ -47,6 +47,7 @@ pub enum S {
     FilterImages,
     SaveImage,
     McpConnect,
+    AiSettings,
     McpTitle,
     McpOccupied,
     McpReplace,
@@ -135,6 +136,7 @@ pub fn t(lang: &str, key: S) -> &'static str {
         S::FilterImages => pick(vi, "Hình ảnh", "Images"),
         S::SaveImage => pick(vi, "Lưu hình ảnh", "Save Image"),
         S::McpConnect => pick(vi, "Kết nối MCP với Claude…", "Connect MCP to Claude…"),
+        S::AiSettings => pick(vi, "Cài đặt AI", "AI settings"),
         S::McpTitle => pick(vi, "MCP cho Claude", "MCP for Claude"),
         S::McpOccupied => pick(
             vi,

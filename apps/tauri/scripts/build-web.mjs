@@ -3,6 +3,7 @@
 //   dist/html/      apps/html renderer + its preload, rebuilt on the shim
 //   dist/docs/      apps/docs (Word) renderer + its preload, rebuilt on the shim
 //   dist/launcher/  the start window (new / open)
+//   dist/ai-settings/ the AI model settings window (shell's settings pane)
 //   dist/probe/     layout-probe.js, the layout probe as an IIFE for the
 //                   Electron comparison run (tools/tauri/probe-electron.mjs)
 //
@@ -119,6 +120,34 @@ async function buildLauncher() {
   })
 }
 
+/** The AI model settings window (phase 5): the shell's settings pane, standalone. */
+async function buildAiSettings() {
+  const shellDir = join(appsRoot, 'shell')
+  const loaded = await loadConfigFromFile(
+    { command: 'build', mode: 'production' },
+    join(shellDir, 'electron.vite.config.ts'),
+    shellDir,
+  )
+  const react = (loaded?.config?.renderer?.plugins ?? []).flat()
+  await build({
+    configFile: false,
+    root: join(tauriRoot, 'src/ai-settings'),
+    base: './',
+    logLevel: 'warn',
+    plugins: react,
+    resolve: {
+      alias: [{ find: /^electron$/, replacement: join(compat, 'electron-shim.ts') }],
+    },
+    build: {
+      outDir: join(outRoot, 'ai-settings'),
+      emptyOutDir: true,
+      target: ['safari14', 'es2021'],
+      chunkSizeWarningLimit: 8000,
+      reportCompressedSize: false,
+    },
+  })
+}
+
 async function buildProbe() {
   await build({
     configFile: false,
@@ -145,11 +174,12 @@ if (isMain) {
   const only = process.argv.slice(2)
   const targets = only.length
     ? only
-    : ['launcher', 'markdown', 'html', 'docs', 'sheets', 'slides', 'pdf', 'probe']
+    : ['launcher', 'markdown', 'html', 'docs', 'sheets', 'slides', 'pdf', 'ai-settings', 'probe']
   for (const target of targets) {
     const started = Date.now()
     if (target === 'launcher') await buildLauncher()
     else if (target === 'probe') await buildProbe()
+    else if (target === 'ai-settings') await buildAiSettings()
     else await buildEditor(target)
     console.log(`[build-web] ${target} built in ${((Date.now() - started) / 1000).toFixed(1)}s`)
   }

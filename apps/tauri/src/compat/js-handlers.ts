@@ -11,17 +11,19 @@ import type { AiPanelPrefs } from '@genoffice/ui/ai-panel-prefs'
 import { assetBaseHref, buildPreviewDocument } from '../../../html/src/main/preview-document'
 import { FALL_THROUGH, type HandlerContext, type JsHandler } from './ipc-renderer'
 
-const AI_PREFS_KEY = 'dto-tauri:ai-panel-prefs'
-
-/** The AI back end is not ported in phase 1: hide the panel unless the user turns it on. */
-const PHASE1_AI_PREFS: AiPanelPrefs = { ...DEFAULT_AI_PANEL_PREFS, showAiSidebar: false }
+/**
+ * Phase 5 brings the AI back end to the Lite build. Before that the panel was
+ * hidden by default, and preferences saved then carry that choice, so they are
+ * kept under a new key and the panel starts visible again.
+ */
+const AI_PREFS_KEY = 'dto-tauri:ai-panel-prefs-v2'
 
 function readAiPrefs(storage: Storage | undefined): AiPanelPrefs {
   try {
     const raw = storage?.getItem(AI_PREFS_KEY)
-    return raw ? normalizeAiPanelPrefs(JSON.parse(raw)) : PHASE1_AI_PREFS
+    return raw ? normalizeAiPanelPrefs(JSON.parse(raw)) : DEFAULT_AI_PANEL_PREFS
   } catch {
-    return PHASE1_AI_PREFS
+    return DEFAULT_AI_PANEL_PREFS
   }
 }
 

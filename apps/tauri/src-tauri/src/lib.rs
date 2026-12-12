@@ -4,6 +4,7 @@
 //! Electron preloads are rebuilt against a JS `electron` shim (apps/tauri/src)
 //! that forwards every channel to `ipc::ipc_invoke`.
 
+mod ai_settings;
 mod docs;
 mod docx_password;
 mod files;

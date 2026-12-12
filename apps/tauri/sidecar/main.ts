@@ -18,13 +18,17 @@ import {
   ipcMain,
   makeEvent,
   setFocusedLabel,
+  webContents,
   webContentsForLabel,
   type ShellPaths,
 } from './electron'
 
 type Kind = 'pdf' | 'sheets' | 'slides'
 /** the Word editor: no main-process module here, only its MCP bridge */
-type Observed = 'docs'
+/** windows the sidecar only addresses (live MCP, AI replies): nothing to load */
+type Observed = 'docs' | 'markdown' | 'html' | 'window'
+const OBSERVED = new Set<string>(['docs', 'markdown', 'html', 'window'])
+const isObserved = (kind: Kind | Observed): kind is Observed => OBSERVED.has(kind)
 
 const debug = !!process.env.DTO_DEBUG
 
@@ -173,7 +177,7 @@ function observe(win: string, path: string | null): void {
 }
 
 async function open(win: string, kind: Kind | Observed, path: string | null): Promise<void> {
-  if (kind === 'docs') {
+  if (isObserved(kind)) {
     observe(win, path)
     return
   }
@@ -200,10 +204,17 @@ async function open(win: string, kind: Kind | Observed, path: string | null): Pr
   for (const message of queued) handle(message)
 }
 
+/** the AI handlers (sidecar/ai.ts), registered once the modules have loaded */
+let aiReady: Promise<void> = Promise.resolve()
+const AI_PREFIXES = ['ai:', 'project:', 'kb:']
+
 async function invoke(id: number, win: string, channel: string, args: unknown[]): Promise<void> {
   try {
     const sender = webContentsForLabel(win)
     if (!sender) throw new Error(`no document window '${win}' in the sidecar`)
+    // the AI handlers register in steps and Lite's overrides come last: wait
+    // for all of them, or an early call could reach a desktop-only handler
+    if (AI_PREFIXES.some((p) => channel.startsWith(p))) await aiReady
     const handler = ipcMain.handlers.get(channel)
     if (!handler) {
       throw new Error(`tauri-compat: channel '${channel}' is not ported to the Tauri build yet`)
@@ -267,6 +278,16 @@ function handle(message: Record<string, unknown>): void {
       // the apps set this in app.whenReady(), which the sidecar never runs;
       // without it their dialogs fall back to the package default (Chinese)
       setUiLang(normalizeLang(process.env.GENOFFICE_LANG ?? app.getLocale()))
+      aiReady = import('./ai')
+        .then((ai) =>
+          ai.startAi({
+            senderFile: (id) => {
+              const label = webContents.fromId(id)?.label
+              return label ? pathOf.get(label) : undefined
+            },
+          }),
+        )
+        .catch((error) => console.error('[sidecar] AI failed to start:', error))
       post({ t: 'ready', channels: announcedChannels() })
       const socket = (message.paths as { liveSocket?: string } | undefined)?.liveSocket
       if (socket && !process.env.DTO_NO_LIVE_MCP) {

@@ -46,10 +46,23 @@ pub fn hosts(kind: DocKind) -> bool {
     matches!(kind, DocKind::Sheets | DocKind::Slides | DocKind::Pdf)
 }
 
-/// Windows the sidecar keeps a WebContents for: the hosted editors, and the
-/// Word editor, which the live MCP server drives (`docs:mcp-*`).
-pub fn knows(kind: DocKind) -> bool {
-    hosts(kind) || kind == DocKind::Docs
+/// Windows the sidecar keeps a WebContents for: every editor. The hosted ones
+/// run there; the Word editor is driven by the live MCP server
+/// (`docs:mcp-*`), and all of them use the AI code there (`ai:*`).
+pub fn knows(_kind: DocKind) -> bool {
+    true
+}
+
+/// Channels the sidecar answers for any window: the Electron AI code.
+pub fn serves_ai(channel: &str) -> bool {
+    ["ai:", "project:", "kb:"].iter().any(|p| channel.starts_with(p))
+}
+
+/// A window that is not a document (the AI settings window).
+pub fn observe(app: &AppHandle, label: &str) {
+    if let Some(sidecar) = get(app) {
+        sidecar.write(&json!({ "t": "open", "win": label, "kind": "window", "path": null }));
+    }
 }
 
 /// The socket the live MCP server listens on (the `genoffice mcp` launcher

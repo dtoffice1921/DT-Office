@@ -66,7 +66,8 @@ pub async fn ipc_send(app: AppHandle, window: WebviewWindow, channel: String, ar
     let kind = doc_kind(&app, window.label());
     let hosted = kind.is_some_and(crate::sidecar::hosts)
         // the Word editor's MCP bridge answers the live MCP server in the sidecar
-        || (kind == Some(DocKind::Docs) && channel.starts_with("docs:mcp-"));
+        || (kind == Some(DocKind::Docs) && channel.starts_with("docs:mcp-"))
+        || crate::sidecar::serves_ai(&channel);
     if hosted && crate::sidecar::send(&app, window.label(), &channel, &args) {
         return;
     }
@@ -192,6 +193,19 @@ async fn dispatch(
                 }
             }
             return Ok(Value::Null);
+        }
+        "ai:open-model-settings" => {
+            crate::ai_settings::open(app)?;
+            return Ok(Value::Null);
+        }
+        // skills live in the home window of the Electron build, which the
+        // Lite build does not have
+        "ai:open-skills-settings" => return Ok(Value::Null),
+        _ if crate::sidecar::serves_ai(channel) => {
+            return match crate::sidecar::invoke(app, &label, channel, args).await {
+                Some(result) => result,
+                None => not_ported(channel),
+            };
         }
         _ => {}
     }

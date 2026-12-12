@@ -1,8 +1,8 @@
 /**
  * Stand-in for the `electron` module inside the rebuilt preloads (aliased in
- * scripts/build-web.mjs). Exposes the three names the preloads import.
+ * scripts/build-web.mjs). Exposes the names the preloads import.
  */
-import { contextBridge, IpcRendererShim, webUtils } from './ipc-renderer'
+import { contextBridge, IpcRendererShim, webFrame, webUtils } from './ipc-renderer'
 import { createDocsHandlers } from './docs-handlers'
 import { createImageHandlers } from './image-handlers'
 import { createJsHandlers } from './js-handlers'
@@ -14,6 +14,6 @@ export const ipcRenderer = new IpcRendererShim(tauriTransport, {
   ...createImageHandlers(),
 })
 
-export { contextBridge, webUtils }
+export { contextBridge, webFrame, webUtils }
 
-export default { ipcRenderer, contextBridge, webUtils }
+export default { ipcRenderer, contextBridge, webFrame, webUtils }

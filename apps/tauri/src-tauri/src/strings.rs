@@ -4,6 +4,8 @@
 pub enum S {
     File,
     NewWord,
+    NewExcel,
+    NewPowerPoint,
     NewMarkdown,
     NewHtml,
     Open,
@@ -31,6 +33,9 @@ pub enum S {
     FilterMarkdown,
     FilterHtml,
     FilterWord,
+    FilterExcel,
+    FilterPowerPoint,
+    FilterPdf,
     UnsupportedFile,
     ExportFailed,
     RecoveryTitle,
@@ -52,6 +57,8 @@ pub fn t(lang: &str, key: S) -> &'static str {
     match key {
         S::File => pick(vi, "Tệp", "File"),
         S::NewWord => pick(vi, "Văn bản Word mới", "New Word Document"),
+        S::NewExcel => pick(vi, "Bảng tính Excel mới", "New Excel Workbook"),
+        S::NewPowerPoint => pick(vi, "Bản trình chiếu mới", "New Presentation"),
         S::NewMarkdown => pick(vi, "Markdown mới", "New Markdown"),
         S::NewHtml => pick(vi, "HTML mới", "New HTML"),
         S::Open => pick(vi, "Mở…", "Open…"),
@@ -87,6 +94,9 @@ pub fn t(lang: &str, key: S) -> &'static str {
         S::FilterMarkdown => "Markdown",
         S::FilterHtml => "HTML",
         S::FilterWord => pick(vi, "Tài liệu Word", "Word documents"),
+        S::FilterExcel => pick(vi, "Bảng tính Excel", "Excel workbooks"),
+        S::FilterPowerPoint => pick(vi, "Bản trình chiếu PowerPoint", "PowerPoint presentations"),
+        S::FilterPdf => pick(vi, "Tài liệu PDF", "PDF documents"),
         S::UnsupportedFile => pick(
             vi,
             "Bản Tauri giai đoạn 2 chỉ mở được tệp Word (.docx), Markdown và HTML.",

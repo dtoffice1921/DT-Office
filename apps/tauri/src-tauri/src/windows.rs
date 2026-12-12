@@ -251,12 +251,14 @@ pub fn open_path(app: &AppHandle, path: PathBuf) {
     }
 }
 
-/// Open dialog for Markdown/HTML; must run off the main thread (blocking dialog).
+/// Open dialog for every kind this build hosts; must run off the main thread (blocking dialog).
 pub fn pick_and_open(app: &AppHandle) {
     let l = lang(app);
     let mut dialog = app.dialog().file().add_filter(
         t(&l, S::FilterDocuments),
-        &["docx", "md", "markdown", "html", "htm"],
+        &[
+            "docx", "xlsx", "xlsm", "xls", "csv", "pptx", "pdf", "md", "markdown", "html", "htm",
+        ],
     );
     if let Some(dir) = last_dir(app) {
         dialog = dialog.set_directory(dir);

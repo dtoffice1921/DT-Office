@@ -233,3 +233,17 @@ export const webUtils = {
     return ''
   },
 }
+
+/**
+ * `webFrame` spelling hooks (Sheets' F7 dialog). WKWebView does not expose the
+ * system spell checker to page script, so every word reads as correct and no
+ * suggestions come back: the dialog opens and reports nothing to fix.
+ */
+export const webFrame = {
+  isWordMisspelled(_word: string): boolean {
+    return false
+  },
+  getWordSuggestions(_word: string): string[] {
+    return []
+  },
+}

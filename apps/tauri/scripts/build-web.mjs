@@ -143,7 +143,9 @@ async function buildProbe() {
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 if (isMain) {
   const only = process.argv.slice(2)
-  const targets = only.length ? only : ['launcher', 'markdown', 'html', 'docs', 'probe']
+  const targets = only.length
+    ? only
+    : ['launcher', 'markdown', 'html', 'docs', 'sheets', 'slides', 'pdf', 'probe']
   for (const target of targets) {
     const started = Date.now()
     if (target === 'launcher') await buildLauncher()

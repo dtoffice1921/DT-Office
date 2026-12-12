@@ -17,6 +17,10 @@ on:
       - 'apps/html/src/**'
       - 'apps/docs/src/**'
       - 'packages/docx-engine/**'
+      - 'packages/cli/**'
+      - 'apps/sheets/src/**'
+      - 'apps/slides/src/**'
+      - 'apps/pdf/src/**'
       - '.github/workflows/tauri-mac.yml'
   workflow_dispatch:
 
@@ -67,9 +71,22 @@ jobs:
       - name: Compat layer tests
         run: npm run test -w @genoffice/tauri
 
+      # Phase 4: Lite ships its own Node with the genoffice CLI and MCP server
+      # (Contents/Resources/node, cli, wasm, native), staged here.
+      - name: Build genoffice CLI
+        run: npm run build -w @genoffice/cli
+
+      - name: Stage Node runtime, CLI and engines
+        working-directory: apps/tauri
+        run: |
+          node scripts/stage-node.mjs --arch "$ARCH" --platform darwin
+          # the Sheets engine is built here, unsigned: sign it ad hoc like the app
+          codesign --force -s - src-tauri/node-resources/native/xlsx-sidecar
+          du -sh src-tauri/node-resources/*
+
       - name: Build app (unsigned)
         working-directory: apps/tauri
-        run: npx tauri build --target "$RUST_TARGET"
+        run: npx tauri build --target "$RUST_TARGET" --config src-tauri/tauri.node.conf.json
 
       # after the app build: generate_context! needs the web bundle in apps/tauri/dist
       - name: Rust unit tests
@@ -93,6 +110,32 @@ jobs:
           ditto -c -k --keepParent "$app" "dist-mac/DT-Office-Lite-macos-$ARCH.app.zip"
           cp "$dmg" dist-mac/
           ls -la dist-mac
+
+      - name: MCP server and office sidecar smoke test (bundled Node)
+        run: |
+          app="${{ steps.bundle.outputs.app }}"
+          cli="$app/Contents/Resources/cli/genoffice"
+          "$cli" --version
+          printf '%s\n' \
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' \
+            '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+            | perl -e 'alarm shift; exec @ARGV' 60 "$cli" mcp > mcp.out || true
+          node -e '
+            const lines = require("fs").readFileSync("mcp.out", "utf8").trim().split("\n").map(l => JSON.parse(l));
+            const tools = lines.find(l => l.id === 2)?.result?.tools ?? [];
+            console.log(`MCP tools: ${tools.length}`);
+            if (tools.length < 10) process.exit(1);
+          '
+          tmp="$(mktemp -d)"
+          printf '# Thu MCP\n\nXin chao.\n' > "$tmp/a.md"
+          "$cli" create --type docx --from "$tmp/a.md" --out "$tmp/a.docx" --json | head -c 400; echo
+          test -s "$tmp/a.docx"
+          res="$app/Contents/Resources"
+          printf '{"t":"init","paths":{"userData":"%s","resources":"%s"},"version":"0.0.0","locale":"vi"}\n' "$tmp" "$res" \
+            | NODE_PATH="$res/cli/node_modules" perl -e 'alarm shift; exec @ARGV' 60 "$res/node/node" "$res/sidecar/office-sidecar.cjs" > sidecar.out || true
+          cat sidecar.out
+          grep -q '"t":"ready"' sidecar.out
 
       - name: Upload app
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

@@ -77,6 +77,46 @@ export function encodeArg(value: unknown): unknown {
   return value
 }
 
+export function base64ToUint8(base64: string): Uint8Array {
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
+
+function isTaggedBytes(value: object): value is TaggedBytes {
+  const keys = Object.keys(value)
+  return (
+    keys.length === 1 &&
+    keys[0] === '__dtoBytes' &&
+    typeof (value as TaggedBytes).__dtoBytes === 'string'
+  )
+}
+
+/**
+ * Binary values coming back (the Node sidecar's Buffers, see
+ * sidecar/host.ts) arrive base64-tagged too: turn them into Uint8Array, as
+ * Electron's structured clone would have delivered them.
+ */
+export function decodeValue(value: unknown): unknown {
+  if (value === null || typeof value !== 'object') return value
+  if (Array.isArray(value)) {
+    let out: unknown[] | null = null
+    for (let i = 0; i < value.length; i++) {
+      const item = decodeValue(value[i])
+      if (item !== value[i]) (out ??= value.slice())[i] = item
+    }
+    return out ?? value
+  }
+  if (isTaggedBytes(value)) return base64ToUint8(value.__dtoBytes)
+  let out: Record<string, unknown> | null = null
+  for (const [key, item] of Object.entries(value)) {
+    const decoded = decodeValue(item)
+    if (decoded !== item) (out ??= { ...(value as Record<string, unknown>) })[key] = decoded
+  }
+  return out ?? value
+}
+
 /** Channels whose answer carries the path of the document the window now holds. */
 const DOC_PATH_CHANNEL = /:(save|save-as|save-new|consume-pending-open|open|open-path)$/
 
@@ -173,7 +213,8 @@ export class IpcRendererShim {
     this.subscriptions.set(
       channel,
       this.transport.listen(name, (payload) => {
-        this.dispatch(channel, Array.isArray(payload) ? payload : [payload])
+        const args = decodeValue(Array.isArray(payload) ? payload : [payload]) as unknown[]
+        this.dispatch(channel, args)
       }),
     )
   }
@@ -191,7 +232,9 @@ export class IpcRendererShim {
   private async rustInvoke(channel: string, args: unknown[]): Promise<unknown> {
     let result: unknown
     try {
-      result = await this.transport.invoke('ipc_invoke', { channel, args: args.map(encodeArg) })
+      result = decodeValue(
+        await this.transport.invoke('ipc_invoke', { channel, args: args.map(encodeArg) }),
+      )
     } catch (error) {
       throw error instanceof Error ? error : new Error(String(error))
     }
@@ -231,5 +274,19 @@ export const contextBridge = {
 export const webUtils = {
   getPathForFile(_file: File): string {
     return ''
+  },
+}
+
+/**
+ * `webFrame` spelling hooks (Sheets' F7 dialog). WKWebView does not expose the
+ * system spell checker to page script, so every word reads as correct and no
+ * suggestions come back: the dialog opens and reports nothing to fix.
+ */
+export const webFrame = {
+  isWordMisspelled(_word: string): boolean {
+    return false
+  },
+  getWordSuggestions(_word: string): string[] {
+    return []
   },
 }

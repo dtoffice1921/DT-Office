@@ -5,24 +5,29 @@ import './launcher.css'
 import '../compat/report-ready'
 
 type LauncherLang = 'vi' | 'en'
-type LauncherKey = 'subtitle' | 'newDocs' | 'newMarkdown' | 'newHtml' | 'open' | 'note'
+type LauncherKey =
+  'subtitle' | 'newDocs' | 'newSheets' | 'newSlides' | 'newMarkdown' | 'newHtml' | 'open' | 'note'
 
 const STRINGS: Record<LauncherLang, Record<LauncherKey, string>> = {
   vi: {
     subtitle: 'Bản thử nghiệm Tauri cho Mac',
     newDocs: 'Văn bản Word mới',
+    newSheets: 'Bảng tính Excel mới',
+    newSlides: 'Bản trình chiếu mới',
     newMarkdown: 'Markdown mới',
     newHtml: 'Trang HTML mới',
     open: 'Mở tệp…',
-    note: 'Giai đoạn 2: Word (Docs), Markdown và HTML. Sheets, Slides, PDF vẫn dùng bản Electron.',
+    note: 'Giai đoạn 4 (đang làm): Word, Excel, PowerPoint, PDF, Markdown và HTML.',
   },
   en: {
     subtitle: 'Tauri trial build for Mac',
     newDocs: 'New Word document',
+    newSheets: 'New Excel workbook',
+    newSlides: 'New presentation',
     newMarkdown: 'New Markdown',
     newHtml: 'New HTML page',
     open: 'Open file…',
-    note: 'Phase 2: Word (Docs), Markdown and HTML. Sheets, Slides and PDF stay on the Electron build.',
+    note: 'Phase 4 (in progress): Word, Excel, PowerPoint, PDF, Markdown and HTML.',
   },
 }
 
@@ -59,11 +64,15 @@ document.querySelector('.launcher-actions')?.addEventListener('click', (event) =
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-action]')
   if (!button) return
   const action = button.dataset.action
+  const kinds: Record<string, string> = {
+    'new-docs': 'docs',
+    'new-sheets': 'sheets',
+    'new-slides': 'slides',
+    'new-html': 'html',
+  }
   const run =
     action === 'open'
       ? invoke('open_document_dialog')
-      : invoke('new_document', {
-          kind: action === 'new-html' ? 'html' : action === 'new-docs' ? 'docs' : 'markdown',
-        })
+      : invoke('new_document', { kind: kinds[action ?? ''] ?? 'markdown' })
   run.catch((error: unknown) => console.error('[launcher]', error))
 })

@@ -9,6 +9,7 @@ mod docx_password;
 mod files;
 mod fonts;
 mod ipc;
+mod mcp;
 mod menu;
 mod pdf;
 #[cfg(target_os = "linux")]
@@ -19,6 +20,7 @@ mod protocols;
 mod recovery;
 #[cfg(target_os = "macos")]
 mod sheets_macos;
+mod sidecar;
 mod state;
 mod strings;
 mod windows;

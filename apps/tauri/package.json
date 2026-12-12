@@ -4,12 +4,14 @@
   "version": "0.1.0",
   "license": "Apache-2.0",
   "private": true,
-  "description": "Tauri shell trial (macOS arm64): hosts the Word, Markdown and HTML renderers through an Electron IPC compatibility layer",
+  "description": "Tauri shell trial (macOS): hosts the Word, Excel, PowerPoint, PDF, Markdown and HTML renderers through an Electron IPC compatibility layer",
   "type": "module",
   "scripts": {
     "build:web": "node scripts/build-web.mjs",
     "tauri": "tauri",
     "build:mac": "tauri build --target aarch64-apple-darwin",
+    "stage:node": "node scripts/stage-node.mjs",
+    "build:mac:node": "tauri build --target aarch64-apple-darwin --config src-tauri/tauri.node.conf.json",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

@@ -42,6 +42,9 @@ fn arg(args: &[Value], index: usize) -> &Value {
 }
 
 fn not_ported(channel: &str) -> IpcResult {
+    if std::env::var_os("DTO_DEBUG").is_some() {
+        eprintln!("[dt-office] not ported: {channel}");
+    }
     Err(format!(
         "tauri-compat: channel '{channel}' is not ported to the Tauri build yet"
     ))
@@ -60,6 +63,10 @@ pub async fn ipc_invoke(
 /// Fire-and-forget channels (`ipcRenderer.send`).
 #[tauri::command]
 pub async fn ipc_send(app: AppHandle, window: WebviewWindow, channel: String, args: Vec<Value>) {
+    let hosted = doc_kind(&app, window.label()).is_some_and(crate::sidecar::hosts);
+    if hosted && crate::sidecar::send(&app, window.label(), &channel, &args) {
+        return;
+    }
     if let Err(err) = dispatch(&app, &window, &channel, &args).await {
         eprintln!("[dt-office] send {channel}: {err}");
     }
@@ -78,6 +85,8 @@ pub fn new_document(app: AppHandle, kind: String) -> Result<(), String> {
         "markdown" => DocKind::Markdown,
         "html" => DocKind::Html,
         "docs" => DocKind::Docs,
+        "sheets" => DocKind::Sheets,
+        "slides" => DocKind::Slides,
         _ => return Err(format!("unknown document kind '{kind}'")),
     };
     windows::open_document(&app, kind, None)
@@ -187,6 +196,14 @@ async fn dispatch(
     let Some(kind) = doc_kind(app, &label) else {
         return not_ported(channel);
     };
+    // Sheets, Slides and PDF: their Electron main-process code answers, in
+    // the Node sidecar
+    if crate::sidecar::hosts(kind) {
+        return match crate::sidecar::invoke(app, &label, channel, args).await {
+            Some(result) => result,
+            None => not_ported(channel),
+        };
+    }
     if kind == DocKind::Docs {
         match channel {
             "win:new" => {
@@ -395,6 +412,9 @@ async fn save(
                 DocKind::Markdown => (t(&lang, S::FilterMarkdown), &["md", "markdown"]),
                 DocKind::Html => (t(&lang, S::FilterHtml), &["html", "htm"]),
                 DocKind::Docs => (t(&lang, S::FilterWord), &["docx"]),
+                DocKind::Sheets => (t(&lang, S::FilterExcel), &["xlsx"]),
+                DocKind::Slides => (t(&lang, S::FilterPowerPoint), &["pptx"]),
+                DocKind::Pdf => (t(&lang, S::FilterPdf), &["pdf"]),
             };
             match save_dialog(app, window, &name, filter, exts, current.as_deref()) {
                 Some(path) => path,

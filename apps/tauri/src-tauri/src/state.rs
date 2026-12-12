@@ -16,6 +16,12 @@ pub enum DocKind {
     Html,
     /// Word (.docx): the apps/docs editor.
     Docs,
+    /// Excel (.xlsx, .xls, .csv): the apps/sheets editor (phase 4).
+    Sheets,
+    /// PowerPoint (.pptx): the apps/slides editor (phase 4).
+    Slides,
+    /// PDF: the apps/pdf viewer and editor (phase 4).
+    Pdf,
 }
 
 impl DocKind {
@@ -25,6 +31,9 @@ impl DocKind {
             DocKind::Markdown => "markdown",
             DocKind::Html => "html",
             DocKind::Docs => "docs",
+            DocKind::Sheets => "sheets",
+            DocKind::Slides => "slides",
+            DocKind::Pdf => "pdf",
         }
     }
 
@@ -34,6 +43,9 @@ impl DocKind {
             DocKind::Markdown => "markdown/index.html",
             DocKind::Html => "html/index.html",
             DocKind::Docs => "docs/index.html",
+            DocKind::Sheets => "sheets/index.html",
+            DocKind::Slides => "slides/index.html",
+            DocKind::Pdf => "pdf/index.html",
         }
     }
 
@@ -43,6 +55,9 @@ impl DocKind {
             "md" | "markdown" | "txt" => Some(DocKind::Markdown),
             "html" | "htm" => Some(DocKind::Html),
             "docx" => Some(DocKind::Docs),
+            "xlsx" | "xlsm" | "xls" | "csv" => Some(DocKind::Sheets),
+            "pptx" => Some(DocKind::Slides),
+            "pdf" => Some(DocKind::Pdf),
             _ => None,
         }
     }
@@ -52,6 +67,9 @@ impl DocKind {
             DocKind::Markdown => "md",
             DocKind::Html => "html",
             DocKind::Docs => "docx",
+            DocKind::Sheets => "xlsx",
+            DocKind::Slides => "pptx",
+            DocKind::Pdf => "pdf",
         }
     }
 }

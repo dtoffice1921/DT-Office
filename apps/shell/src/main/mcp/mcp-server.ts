@@ -50,6 +50,43 @@ export const DEFAULT_MCP_PORT = 3093
 const LISTEN_RETRY_DELAY_MS = 1500
 const MAX_BODY_BYTES = 32 * 1024 * 1024
 
+/** Name clients show for the app's own MCP server. */
+export const MCP_SERVER_DISPLAY_NAME = 'DT Office'
+
+/**
+ * One client session's MCP server over a tool set. Shared with DT Office Lite,
+ * whose document engine serves the same tools over a local socket.
+ */
+export function buildMcpServer(
+  tools: McpToolDefinition[],
+  options: { version: string; logger?: (message: string) => void },
+): McpServer {
+  const logger = options.logger ?? (() => undefined)
+  const server = new McpServer({ name: MCP_SERVER_DISPLAY_NAME, version: options.version })
+  for (const tool of tools) {
+    server.registerTool(
+      tool.name,
+      {
+        description: tool.description,
+        ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
+      },
+      (async (args: Record<string, unknown>) => {
+        const started = Date.now()
+        try {
+          const result = await tool.handler(args ?? {})
+          logger(`[mcp] tool ${tool.name} ok (${Date.now() - started}ms)`)
+          return { content: [{ type: 'text' as const, text: stringifyResult(result) }] }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          logger(`[mcp] tool ${tool.name} error (${Date.now() - started}ms): ${message}`)
+          return { content: [{ type: 'text' as const, text: message }], isError: true }
+        }
+      }) as never,
+    )
+  }
+  return server
+}
+
 export class McpServerService {
   private readonly tools: McpToolDefinition[]
   private readonly toolsFactory?: () => McpToolDefinition[]
@@ -96,32 +133,10 @@ export class McpServerService {
   // ── tool registration ─────────────────────────────────────────────────────
 
   private createSessionServer(): McpServer {
-    const server = new McpServer({ name: 'GenOffice', version: this.version })
     // a factory gives each connected client its own tool instances (session
     // state lives in their closures); otherwise the fixed set is shared
     const tools = this.toolsFactory ? this.toolsFactory() : this.tools
-    for (const tool of tools) {
-      server.registerTool(
-        tool.name,
-        {
-          description: tool.description,
-          ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
-        },
-        (async (args: Record<string, unknown>) => {
-          const started = Date.now()
-          try {
-            const result = await tool.handler(args ?? {})
-            this.logger(`[mcp] tool ${tool.name} ok (${Date.now() - started}ms)`)
-            return { content: [{ type: 'text' as const, text: stringifyResult(result) }] }
-          } catch (error) {
-            const message = error instanceof Error ? error.message : String(error)
-            this.logger(`[mcp] tool ${tool.name} error (${Date.now() - started}ms): ${message}`)
-            return { content: [{ type: 'text' as const, text: message }], isError: true }
-          }
-        }) as never,
-      )
-    }
-    return server
+    return buildMcpServer(tools, { version: this.version, logger: this.logger })
   }
 
   // ── request handling ──────────────────────────────────────────────────────

@@ -126,7 +126,7 @@ function readDeckModel(session: Session): Record<string, unknown> {
 
 export interface SlidesBridgeDeps {
   /** open a fresh blank slides tab; returns its webContents id */
-  openBlankTab: () => number
+  openBlankTab: () => number | Promise<number>
   /** close a blank tab whose session never became ready, so a failed create_session leaves no orphan */
   abandonBlankTab?: (wcId: number) => void
 }

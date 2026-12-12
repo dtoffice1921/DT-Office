@@ -18,11 +18,17 @@ import {
   ipcMain,
   makeEvent,
   setFocusedLabel,
+  webContents,
   webContentsForLabel,
   type ShellPaths,
 } from './electron'
 
 type Kind = 'pdf' | 'sheets' | 'slides'
+/** the Word editor: no main-process module here, only its MCP bridge */
+/** windows the sidecar only addresses (live MCP, AI replies): nothing to load */
+type Observed = 'docs' | 'markdown' | 'html' | 'window'
+const OBSERVED = new Set<string>(['docs', 'markdown', 'html', 'window'])
+const isObserved = (kind: Kind | Observed): kind is Observed => OBSERVED.has(kind)
 
 const debug = !!process.env.DTO_DEBUG
 
@@ -94,6 +100,8 @@ const loaders: Record<Kind, () => Promise<AppHooks>> = {
   },
   async sheets() {
     const sheets = await import('../../sheets/src/main/sheets-main')
+    // open / Save As / first save: the window (title, MCP document list) follows the file
+    sheets.setSheetsWorkbookOpenedHook((contents, path) => followPath(contents, path))
     sheets.configureSheetsRuntime({
       preloadPath: '',
       rendererFile: '',
@@ -131,6 +139,7 @@ const loaders: Record<Kind, () => Promise<AppHooks>> = {
         return true
       },
     })
+    slides.setSlidesOpenedHook((contents, path) => followPath(contents, path))
     return {
       open(path) {
         const view = slides.createSlidesView(path)
@@ -148,12 +157,30 @@ const loaders: Record<Kind, () => Promise<AppHooks>> = {
   },
 }
 
+/** Tell the shell a window's document now lives at `path`. */
+function followPath(contents: unknown, path: string): void {
+  const win = (contents as { label?: string } | null | undefined)?.label
+  if (win && path) void call('window.setPath', { win, path })
+}
+
 const apps = new Map<Kind, Promise<AppHooks>>()
 const kindOf = new Map<string, Kind>()
 /** messages for a window that arrive while its app module is still loading */
 const waiting = new Map<string, Array<Record<string, unknown>>>()
 
-async function open(win: string, kind: Kind, path: string | null): Promise<void> {
+/** A Word window: a WebContents for the live MCP server to address, nothing to load. */
+function observe(win: string, path: string | null): void {
+  if (webContentsForLabel(win)) return
+  bindNextWebContents(win)
+  new BrowserWindow()
+  if (path) pathOf.set(win, path)
+}
+
+async function open(win: string, kind: Kind | Observed, path: string | null): Promise<void> {
+  if (isObserved(kind)) {
+    observe(win, path)
+    return
+  }
   kindOf.set(win, kind)
   waiting.set(win, waiting.get(win) ?? [])
   try {
@@ -177,10 +204,17 @@ async function open(win: string, kind: Kind, path: string | null): Promise<void>
   for (const message of queued) handle(message)
 }
 
+/** the AI handlers (sidecar/ai.ts), registered once the modules have loaded */
+let aiReady: Promise<void> = Promise.resolve()
+const AI_PREFIXES = ['ai:', 'project:', 'kb:']
+
 async function invoke(id: number, win: string, channel: string, args: unknown[]): Promise<void> {
   try {
     const sender = webContentsForLabel(win)
     if (!sender) throw new Error(`no document window '${win}' in the sidecar`)
+    // the AI handlers register in steps and Lite's overrides come last: wait
+    // for all of them, or an early call could reach a desktop-only handler
+    if (AI_PREFIXES.some((p) => channel.startsWith(p))) await aiReady
     const handler = ipcMain.handlers.get(channel)
     if (!handler) {
       throw new Error(`tauri-compat: channel '${channel}' is not ported to the Tauri build yet`)
@@ -214,6 +248,8 @@ async function closeRequest(id: number, win: string): Promise<void> {
 
 function send(win: string, channel: string, args: unknown[]): void {
   const sender = webContentsForLabel(win)
+  if (process.env.DTO_DEBUG)
+    console.error(`[sidecar] send ${win} ${channel}${sender ? '' : ' (no window)'}`)
   if (!sender) return
   const event = makeEvent(sender)
   try {
@@ -243,11 +279,27 @@ function handle(message: Record<string, unknown>): void {
       // the apps set this in app.whenReady(), which the sidecar never runs;
       // without it their dialogs fall back to the package default (Chinese)
       setUiLang(normalizeLang(process.env.GENOFFICE_LANG ?? app.getLocale()))
+      aiReady = import('./ai')
+        .then((ai) =>
+          ai.startAi({
+            senderFile: (id) => {
+              const label = webContents.fromId(id)?.label
+              return label ? pathOf.get(label) : undefined
+            },
+          }),
+        )
+        .catch((error) => console.error('[sidecar] AI failed to start:', error))
       post({ t: 'ready', channels: announcedChannels() })
+      const socket = (message.paths as { liveSocket?: string } | undefined)?.liveSocket
+      if (socket && !process.env.DTO_NO_LIVE_MCP) {
+        void import('./live-mcp')
+          .then((live) => live.startLiveMcp(socket, app.getVersion()))
+          .catch((error) => console.error('[sidecar] live MCP failed to start:', error))
+      }
       break
     }
     case 'open':
-      void open(win, message.kind as Kind, (message.path as string | null) ?? null)
+      void open(win, message.kind as Kind | Observed, (message.path as string | null) ?? null)
       break
     case 'invoke':
       void invoke(

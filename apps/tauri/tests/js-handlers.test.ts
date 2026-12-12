@@ -48,7 +48,7 @@ describe('html preview and print documents', () => {
 })
 
 describe('AI panel preferences', () => {
-  it('hides the AI sidebar by default and persists changes locally', () => {
+  it('shows the AI sidebar by default and persists changes locally', () => {
     const store = new Map<string, string>()
     const storage = {
       getItem: (k: string) => store.get(k) ?? null,
@@ -56,10 +56,22 @@ describe('AI panel preferences', () => {
     } as Storage
     const handlers = createJsHandlers(storage)
     const ctx = context(null)
-    expect(handlers['app:get-ai-panel-prefs'](ctx, [])).toMatchObject({ showAiSidebar: false })
+    expect(handlers['app:get-ai-panel-prefs'](ctx, [])).toMatchObject({ showAiSidebar: true })
     const next = handlers['app:set-ai-panel-prefs'](ctx, [{ side: 'left' }])
-    expect(next).toMatchObject({ side: 'left', showAiSidebar: false })
+    expect(next).toMatchObject({ side: 'left', showAiSidebar: true })
     expect(ctx.emitLocal).toHaveBeenCalledWith('app:ai-panel-prefs-changed', [next])
     expect(handlers['app:get-ai-panel-prefs'](ctx, [])).toMatchObject({ side: 'left' })
+  })
+
+  it('ignores preferences saved while the panel was hidden by default', () => {
+    const storage = {
+      getItem: (k: string) =>
+        k === 'dto-tauri:ai-panel-prefs' ? JSON.stringify({ showAiSidebar: false }) : null,
+      setItem: () => undefined,
+    } as unknown as Storage
+    const handlers = createJsHandlers(storage)
+    expect(handlers['app:get-ai-panel-prefs'](context(null), [])).toMatchObject({
+      showAiSidebar: true,
+    })
   })
 })

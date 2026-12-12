@@ -139,7 +139,7 @@ export function installDocsBridge(): void {
 
 export interface DocsBridgeDeps {
   /** open a fresh blank docs tab; returns its webContents id */
-  openBlankTab: () => number
+  openBlankTab: () => number | Promise<number>
   /** grant the tab's renderer write access to the resolved save target (docs:save-to checks it) */
   authorizeSave: (wcId: number, filePath: string) => void
   /** close a blank tab whose session never became ready, so a failed create_session leaves no orphan */
@@ -180,7 +180,7 @@ export function createDocsControl(deps: DocsBridgeDeps): DocsControl {
     // resolve only once the tab accepts commands, so the agent's first content
     // call never races the renderer boot
     openBlankTab: async () => {
-      const wcId = deps.openBlankTab()
+      const wcId = await deps.openBlankTab()
       try {
         await waitForReady(wcId)
       } catch (error) {

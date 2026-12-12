@@ -392,6 +392,7 @@ pub async fn dispatch(
         "save" => save(app, &label, arg(args, 0), arg(args, 1)),
         "save-as" => save_as(app, window, arg(args, 0), arg(args, 1), arg(args, 2)),
         "save-new" => save_new(app, &label, arg(args, 0), arg(args, 1)),
+        "save-to" => save_to(app, &label, arg(args, 0), arg(args, 1), arg(args, 2)),
         "write-recovery" => Ok(write_recovery(app, &label, arg(args, 0), arg(args, 1))),
         // ---- closing ----
         "close-check-result" => {
@@ -447,6 +448,50 @@ fn save(app: &AppHandle, label: &str, path: &Value, data: &Value) -> IpcResult {
     };
     match write_doc(app, label, Some(&path), &path, bytes) {
         Ok(pending) => Ok(json!({ "ok": true, "passwordIntentPending": pending })),
+        Err(err) => Ok(json!({ "ok": false, "error": err })),
+    }
+}
+
+/// An MCP client's `save_document`: no dialog, only to a path the live MCP
+/// server granted this window (`docs.authorizeSave`), once.
+fn save_to(app: &AppHandle, label: &str, path: &Value, data: &Value, overwrite: &Value) -> IpcResult {
+    let Some(target) = path.as_str().map(PathBuf::from) else {
+        return Ok(json!({ "ok": false, "error": "path must be absolute" }));
+    };
+    if !target.is_absolute() {
+        return Ok(json!({ "ok": false, "error": "path must be absolute" }));
+    }
+    let is_docx = target
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("docx"));
+    if !is_docx {
+        return Ok(json!({ "ok": false, "error": "path must point to a .docx file" }));
+    }
+    let granted = {
+        let state = app.state::<AppState>();
+        let mut grants = state.mcp_save_grants.lock().unwrap();
+        grants.get_mut(label).is_some_and(|set| set.remove(&target))
+    };
+    if !granted {
+        return Ok(json!({ "ok": false, "error": "save target was not authorized" }));
+    }
+    if overwrite.as_bool() != Some(true) && target.exists() {
+        return Ok(json!({
+            "ok": false,
+            "error": format!("file already exists: {} (pass overwrite:true to replace it)", target.display()),
+        }));
+    }
+    let Some(bytes) = bytes_arg(data) else {
+        return Ok(json!({ "ok": false, "error": "docs: bad save request" }));
+    };
+    let source = doc_path(app, label);
+    match write_doc(app, label, source.as_deref(), &target, bytes) {
+        Ok(pending) => Ok(json!({
+            "ok": true,
+            "path": target.to_string_lossy(),
+            "passwordIntentPending": pending,
+        })),
         Err(err) => Ok(json!({ "ok": false, "error": err })),
     }
 }

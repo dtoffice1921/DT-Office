@@ -13,7 +13,10 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
 
 use crate::strings::{t, S};
 
-pub const SERVER_NAME: &str = "genoffice";
+/// The name Claude Desktop shows for the server (phase 5; was "genoffice").
+pub const SERVER_NAME: &str = "DT Office";
+/// The key phase 4 wrote. A DT Office launcher under it is moved to SERVER_NAME.
+const LEGACY_NAME: &str = "genoffice";
 
 /// The bundled launcher script (`Resources/cli/genoffice`), when this build ships it.
 pub fn launcher(app: &AppHandle) -> Option<PathBuf> {
@@ -45,7 +48,7 @@ pub enum Merge {
     Write(String, Outcome),
     /// The entry is already exactly ours.
     Unchanged,
-    /// An entry named genoffice starts another program.
+    /// An entry named "DT Office" starts another program.
     Occupied(String),
     /// The file is not a JSON object we can edit safely.
     Manual,
@@ -64,11 +67,13 @@ fn entry(launcher: &str) -> Value {
 
 /// A command that is some DT Office build's genoffice launcher.
 fn is_genoffice_launcher(command: &str) -> bool {
-    command == SERVER_NAME || command.ends_with("/cli/genoffice")
+    command == LEGACY_NAME || command.ends_with("/cli/genoffice")
 }
 
-/// Add `mcpServers.genoffice` to Claude Desktop's config text. `force`
-/// replaces an entry that starts another program.
+/// Add `mcpServers["DT Office"]` to Claude Desktop's config text and drop the
+/// phase 4 `genoffice` entry when it starts a DT Office launcher, so Claude
+/// shows the server once, under the new name. `force` replaces an entry that
+/// starts another program.
 pub fn merge_desktop(text: Option<&str>, launcher: &str, force: bool) -> Merge {
     let mut doc = match text.map(str::trim).filter(|s| !s.is_empty()) {
         None => Map::new(),
@@ -83,14 +88,20 @@ pub fn merge_desktop(text: Option<&str>, launcher: &str, force: bool) -> Merge {
     let Some(servers) = servers.as_object_mut() else {
         return Merge::Manual;
     };
+    let legacy = servers
+        .get(LEGACY_NAME)
+        .and_then(|e| e.get("command"))
+        .and_then(Value::as_str)
+        .is_some_and(is_genoffice_launcher);
     let outcome = match servers.get(SERVER_NAME) {
+        None if legacy => Outcome::Updated,
         None => Outcome::Installed,
         Some(existing) => {
             let command = existing
                 .get("command")
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            if *existing == entry(launcher) {
+            if *existing == entry(launcher) && !legacy {
                 return Merge::Unchanged;
             }
             if !force && !is_genoffice_launcher(command) {
@@ -99,6 +110,9 @@ pub fn merge_desktop(text: Option<&str>, launcher: &str, force: bool) -> Merge {
             Outcome::Updated
         }
     };
+    if legacy {
+        servers.remove(LEGACY_NAME);
+    }
     servers.insert(SERVER_NAME.into(), entry(launcher));
     let mut out = serde_json::to_string_pretty(&Value::Object(doc)).unwrap_or_default();
     out.push('\n');
@@ -264,8 +278,8 @@ mod tests {
             panic!("expected a write")
         };
         let doc: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(doc["mcpServers"]["genoffice"]["command"], L);
-        assert_eq!(doc["mcpServers"]["genoffice"]["args"], json!(["mcp"]));
+        assert_eq!(doc["mcpServers"]["DT Office"]["command"], L);
+        assert_eq!(doc["mcpServers"]["DT Office"]["args"], json!(["mcp"]));
     }
 
     #[test]
@@ -286,7 +300,7 @@ mod tests {
             panic!()
         };
         assert_eq!(merge_desktop(Some(&text), L, false), Merge::Unchanged);
-        let electron = r#"{"mcpServers":{"genoffice":{"command":"/Applications/DT Office.app/Contents/Resources/cli/genoffice","args":["mcp"]}}}"#;
+        let electron = r#"{"mcpServers":{"DT Office":{"command":"/Applications/DT Office.app/Contents/Resources/cli/genoffice","args":["mcp"]}}}"#;
         assert!(matches!(
             merge_desktop(Some(electron), L, false),
             Merge::Write(_, Outcome::Updated)
@@ -294,8 +308,33 @@ mod tests {
     }
 
     #[test]
+    fn phase4_entry_is_renamed_and_foreign_genoffice_is_kept() {
+        let old = format!(r#"{{"mcpServers":{{"genoffice":{{"command":"{L}","args":["mcp"]}}}}}}"#);
+        let Merge::Write(out, Outcome::Updated) = merge_desktop(Some(&old), L, false) else {
+            panic!("expected a rename")
+        };
+        let doc: Value = serde_json::from_str(&out).unwrap();
+        assert!(doc["mcpServers"].get("genoffice").is_none());
+        assert_eq!(doc["mcpServers"]["DT Office"]["command"], L);
+        let both = format!(
+            r#"{{"mcpServers":{{"genoffice":{{"command":"{L}","args":["mcp"]}},"DT Office":{{"command":"{L}","args":["mcp"]}}}}}}"#
+        );
+        let Merge::Write(out, Outcome::Updated) = merge_desktop(Some(&both), L, false) else {
+            panic!("expected the old key dropped")
+        };
+        let doc: Value = serde_json::from_str(&out).unwrap();
+        assert!(doc["mcpServers"].get("genoffice").is_none());
+        let other = r#"{"mcpServers":{"genoffice":{"command":"/usr/bin/other"}}}"#;
+        let Merge::Write(out, Outcome::Installed) = merge_desktop(Some(other), L, false) else {
+            panic!()
+        };
+        let doc: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(doc["mcpServers"]["genoffice"]["command"], "/usr/bin/other");
+    }
+
+    #[test]
     fn foreign_entry_is_left_unless_forced_and_bad_json_is_manual() {
-        let foreign = r#"{"mcpServers":{"genoffice":{"command":"/usr/bin/other"}}}"#;
+        let foreign = r#"{"mcpServers":{"DT Office":{"command":"/usr/bin/other"}}}"#;
         assert_eq!(
             merge_desktop(Some(foreign), L, false),
             Merge::Occupied("/usr/bin/other".into())

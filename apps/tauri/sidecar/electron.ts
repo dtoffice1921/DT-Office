@@ -61,6 +61,8 @@ export interface ShellPaths {
   downloads?: string
   desktop?: string
   resources?: string
+  /** the live MCP server's socket (sidecar/live-mcp.ts) */
+  liveSocket?: string
 }
 
 const runtime = {

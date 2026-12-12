@@ -176,7 +176,7 @@ describe('Settings → Integrations', () => {
     )
     expect(JSON.parse(mcp[1]!)).toEqual({
       mcpServers: {
-        genoffice: {
+        'DT Office': {
           command: '/Applications/GenOffice.app/Contents/Resources/cli/genoffice',
           args: ['mcp'],
         },
@@ -230,7 +230,7 @@ describe('Settings → Integrations', () => {
     expect(mcpClaudeCommand(win)).toBe(
       `claude mcp add -e ELECTRON_RUN_AS_NODE=1 --transport stdio genoffice -- "${win.command}" "${win.args[0]}" mcp`,
     )
-    expect(JSON.parse(mcpConfigJson(win))).toEqual({ mcpServers: { genoffice: win } })
+    expect(JSON.parse(mcpConfigJson(win))).toEqual({ mcpServers: { 'DT Office': win } })
     expect(
       mcpClaudeCommand({ command: '/Applications/Gen Office.app/cli/genoffice', args: ['mcp'] }),
     ).toBe(

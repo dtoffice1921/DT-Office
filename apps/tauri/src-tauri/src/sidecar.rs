@@ -46,6 +46,43 @@ pub fn hosts(kind: DocKind) -> bool {
     matches!(kind, DocKind::Sheets | DocKind::Slides | DocKind::Pdf)
 }
 
+/// Windows the sidecar keeps a WebContents for: every editor. The hosted ones
+/// run there; the Word editor is driven by the live MCP server
+/// (`docs:mcp-*`), and all of them use the AI code there (`ai:*`).
+pub fn knows(_kind: DocKind) -> bool {
+    true
+}
+
+/// Channels the sidecar answers for any window: the Electron AI code.
+pub fn serves_ai(channel: &str) -> bool {
+    ["ai:", "project:", "kb:"].iter().any(|p| channel.starts_with(p))
+}
+
+/// A window that is not a document (the AI settings window).
+pub fn observe(app: &AppHandle, label: &str) {
+    if let Some(sidecar) = get(app) {
+        sidecar.write(&json!({ "t": "open", "win": label, "kind": "window", "path": null }));
+    }
+}
+
+/// The socket the live MCP server listens on (the `genoffice mcp` launcher
+/// of this app finds it at the same place).
+pub fn live_socket(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_data_dir()
+        .ok()
+        .map(|dir| dir.join("live-mcp.sock"))
+}
+
+/// Start the document engine with the app, so MCP clients reach the open
+/// documents before any Sheets, Slides or PDF window exists.
+pub fn start_early(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let _ = get(&app);
+    });
+}
+
 fn debug() -> bool {
     std::env::var_os("DTO_DEBUG").is_some()
 }
@@ -187,6 +224,7 @@ fn paths(app: &AppHandle, root: &Path) -> Value {
         "downloads": s(p.download_dir()),
         "desktop": s(p.desktop_dir()),
         "resources": root.to_string_lossy(),
+        "liveSocket": live_socket(app).map(|p| p.to_string_lossy().into_owned()),
     })
 }
 
@@ -218,6 +256,16 @@ fn on_message(app: &AppHandle, sidecar: &Arc<Sidecar>, message: Value) {
             let id = message["id"].clone();
             let method = message["method"].as_str().unwrap_or_default().to_string();
             let params = message["params"].clone();
+            // answered in line, before any later line from the sidecar: the
+            // MCP command that follows a grant must find it in place
+            if method == "docs.authorizeSave" {
+                let reply = match authorize_save(app, &params) {
+                    Ok(value) => json!({ "t": "reply", "id": id, "ok": true, "value": value }),
+                    Err(error) => json!({ "t": "reply", "id": id, "ok": false, "error": error }),
+                };
+                sidecar.write(&reply);
+                return;
+            }
             let app = app.clone();
             let sidecar = sidecar.clone();
             tauri::async_runtime::spawn(async move {
@@ -238,7 +286,7 @@ fn on_message(app: &AppHandle, sidecar: &Arc<Sidecar>, message: Value) {
 
 /// A document window of a hosted kind opened: give it its WebContents.
 pub fn open(app: &AppHandle, label: &str, kind: DocKind, path: Option<&Path>) {
-    if !hosts(kind) {
+    if !knows(kind) {
         return;
     }
     if let Some(sidecar) = get(app) {
@@ -373,7 +421,60 @@ async fn handle_call(app: &AppHandle, method: &str, params: &Value) -> Reply {
                 .map(|_| Value::Null)
                 .map_err(|e| e.to_string())
         }
-        "window.setTitle" | "window.setEdited" => Ok(Value::Null),
+        "window.setTitle" => Ok(Value::Null),
+        "window.setEdited" => {
+            let Some(win) = params["win"].as_str() else {
+                return Ok(Value::Null);
+            };
+            let edited = params["edited"].as_bool() == Some(true);
+            let changed = app
+                .state::<AppState>()
+                .docs
+                .lock()
+                .unwrap()
+                .get_mut(win)
+                .is_some_and(|doc| std::mem::replace(&mut doc.dirty, edited) != edited);
+            if changed {
+                windows::refresh_title(app, win);
+            }
+            Ok(Value::Null)
+        }
+        "window.reveal" => {
+            if let Some(win) = window(app, params) {
+                let _ = win.unminimize();
+                let _ = win.show();
+                let _ = win.set_focus();
+            }
+            Ok(Value::Null)
+        }
+        "docs.list" => {
+            refresh_docs_dirty(app);
+            Ok(open_documents(app))
+        }
+        "docs.openBlank" => {
+            let kind = match params["kind"].as_str() {
+                Some("docs") => DocKind::Docs,
+                Some("sheets") => DocKind::Sheets,
+                Some("slides") => DocKind::Slides,
+                _ => return Err("unknown document kind".into()),
+            };
+            // a fresh file the sidecar wrote (MCP's blank workbook), else untitled
+            let path = str_param(params, "path").map(PathBuf::from).filter(|p| p.is_absolute());
+            let label = windows::open_document(app, kind, path)
+                .map(|w| w.label().to_string())
+                .map_err(|e| e.to_string())?;
+            if let Some(win) = app.get_webview_window(&label) {
+                let _ = win.show();
+                let _ = win.set_focus();
+            }
+            Ok(json!(label))
+        }
+        "docs.close" => {
+            let Some(label) = params["win"].as_str() else {
+                return Ok(json!(false));
+            };
+            Ok(json!(close_without_prompt(app, label)))
+        }
         "window.setPath" => {
             let (Some(win), Some(path)) = (params["win"].as_str(), str_param(params, "path"))
             else {
@@ -431,6 +532,123 @@ async fn handle_call(app: &AppHandle, method: &str, params: &Value) -> Reply {
         "clipboard.writeText" => Ok(Value::Null),
         _ => Err(format!("the Tauri shell does not do '{method}' yet")),
     }
+}
+
+/// The document windows, as the MCP `open_documents` tool lists them.
+/// Word windows keep their unsaved state in the renderer: ask each one (the
+/// same quiet query a close makes) so the list shows edits made over MCP.
+fn refresh_docs_dirty(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let labels: Vec<String> = state
+        .docs
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(label, doc)| {
+            doc.kind == DocKind::Docs
+                && !doc.close_approved
+                && app.get_webview_window(label).is_some()
+                && !state.check_waiters.lock().unwrap().contains_key(label.as_str())
+        })
+        .map(|(label, _)| label.clone())
+        .collect();
+    let waits: Vec<_> = labels
+        .into_iter()
+        .map(|label| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            state.check_waiters.lock().unwrap().insert(label.clone(), tx);
+            windows::emit_channel(app, &label, "docs:close-check", vec![]);
+            (label, rx)
+        })
+        .collect();
+    for (label, rx) in waits {
+        if rx.recv_timeout(std::time::Duration::from_secs(2)).is_err() {
+            state.check_waiters.lock().unwrap().remove(&label);
+        }
+    }
+}
+
+fn open_documents(app: &AppHandle) -> Value {
+    let state = app.state::<AppState>();
+    let active = state.last_focused_doc.lock().unwrap().clone();
+    let lang = windows::lang(app);
+    let docs = state.docs.lock().unwrap();
+    let mut list: Vec<(u64, Value)> = docs
+        .iter()
+        .filter(|(label, _)| app.get_webview_window(label).is_some())
+        .map(|(label, doc)| {
+            let title = doc
+                .path
+                .as_deref()
+                .map(crate::files::file_name)
+                .unwrap_or_else(|| crate::strings::t(&lang, crate::strings::S::Untitled).to_string());
+            let order = label
+                .strip_prefix("doc-")
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(u64::MAX);
+            let entry = json!({
+                "id": label,
+                "kind": doc.kind.prefix(),
+                "title": title,
+                "filePath": doc.path.as_ref().map(|p| p.to_string_lossy().into_owned()),
+                "dirty": doc.dirty,
+                "active": active.as_deref() == Some(label.as_str()),
+            });
+            (order, entry)
+        })
+        .collect();
+    list.sort_by_key(|(order, _)| *order);
+    Value::Array(list.into_iter().map(|(_, entry)| entry).collect())
+}
+
+/// Close a document window with no Save prompt (the MCP client saved or
+/// discarded its edits first); false when it is already gone.
+fn close_without_prompt(app: &AppHandle, label: &str) -> bool {
+    let Some(win) = app.get_webview_window(label) else {
+        return false;
+    };
+    let path = {
+        let state = app.state::<AppState>();
+        let mut docs = state.docs.lock().unwrap();
+        let Some(doc) = docs.get_mut(label) else {
+            return false;
+        };
+        doc.close_approved = true;
+        doc.path.clone().filter(|_| doc.kind == DocKind::Docs)
+    };
+    if let Some(path) = path {
+        crate::recovery::clear(app, &path);
+    }
+    win.close().is_ok()
+}
+
+/// Let the Word window `win` write one MCP save to `path` (`docs:save-to`).
+fn authorize_save(app: &AppHandle, params: &Value) -> Reply {
+    let (Some(win), Some(path)) = (params["win"].as_str(), str_param(params, "path")) else {
+        return Err("no window or path".into());
+    };
+    let path = PathBuf::from(path);
+    if !path.is_absolute() {
+        return Err("path must be absolute".into());
+    }
+    let state = app.state::<AppState>();
+    let known = state
+        .docs
+        .lock()
+        .unwrap()
+        .get(win)
+        .is_some_and(|doc| doc.kind == DocKind::Docs);
+    if !known {
+        return Err("no such Word window".into());
+    }
+    state
+        .mcp_save_grants
+        .lock()
+        .unwrap()
+        .entry(win.to_string())
+        .or_default()
+        .insert(path);
+    Ok(Value::Null)
 }
 
 async fn blocking<F>(f: F) -> Reply

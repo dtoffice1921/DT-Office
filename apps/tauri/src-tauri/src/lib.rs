@@ -4,6 +4,7 @@
 //! Electron preloads are rebuilt against a JS `electron` shim (apps/tauri/src)
 //! that forwards every channel to `ipc::ipc_invoke`.
 
+mod ai_settings;
 mod docs;
 mod docx_password;
 mod files;
@@ -89,6 +90,8 @@ pub fn run() {
             std::thread::spawn(fonts::warm_up);
             app.set_menu(menu::build(app.handle())?)?;
             app.on_menu_event(menu::handle);
+            // the live MCP server (open documents) runs in the document engine
+            sidecar::start_early(app.handle());
             let docs = argv_documents();
             if docs.is_empty() {
                 open_launcher(app.handle());

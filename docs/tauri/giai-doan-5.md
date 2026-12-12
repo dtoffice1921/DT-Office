@@ -62,4 +62,19 @@ riêng cho từng thao tác MCP hay từng loại tài liệu.
   bấm lưu đến khi thao tác lại được. Mở lại bản đã lưu để kiểm tra nội dung
   và bố cục. Chưa xác định nguyên nhân.
 
-T1b và T1c cần được kiểm tra trước khi cân nhắc thay Electron.
+Thầy xác nhận tệp gặp lỗi T1b và T1c là DOCX 4,3 MB, đặc biệt chậm khi
+sửa rồi lưu. Chưa nhận được tệp gốc để tái hiện. Cần kiểm tra lại hai mục
+này trước khi cân nhắc thay Electron.
+
+### Đo thử T1c trên Linux
+
+Dùng DOCX mô phỏng 4.303.011 byte có 80 đoạn và 8 ảnh PNG. Đo bằng Node
+26, lấy trung vị của 5 lần sau 1 lần làm nóng. Bộ xử lý DOCX đọc tệp mất
+406 ms và tạo lại DOCX sau khi sửa đoạn đầu mất 421 ms. Riêng bước mã hóa
+Base64 để gửi sang Rust mất 232 ms ở f6753c2 và 3 ms ở 81abcc8. Hai cách
+cho cùng dữ liệu. Mở lại bản lưu xác nhận đoạn đầu đã sửa, 79 đoạn khác
+giữ nguyên nội dung và cả 8 ảnh khớp từng byte.
+
+Phép đo chưa bao gồm dàn trang, thao tác gõ, gửi qua WebKit và ghi đĩa trên
+Mac. Bản sửa chỉ dùng cách mã hóa mới khi WebKit hỗ trợ. Chưa kết luận nguyên
+nhân đơ hoặc thời gian lưu thực tế trên máy của thầy.

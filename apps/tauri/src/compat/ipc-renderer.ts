@@ -57,6 +57,9 @@ export interface TaggedBytes {
 }
 
 export function bytesToBase64(bytes: Uint8Array): string {
+  // Avoid expanding large files into JS arguments and an intermediate binary
+  // string on the UI thread. Older WebKit versions still need the fallback.
+  if ('toBase64' in bytes && typeof bytes.toBase64 === 'function') return bytes.toBase64()
   let binary = ''
   const CHUNK = 0x8000
   for (let i = 0; i < bytes.length; i += CHUNK) {
@@ -78,6 +81,9 @@ export function encodeArg(value: unknown): unknown {
 }
 
 export function base64ToUint8(base64: string): Uint8Array {
+  if ('fromBase64' in Uint8Array && typeof Uint8Array.fromBase64 === 'function') {
+    return Uint8Array.fromBase64(base64)
+  }
   const binary = atob(base64)
   const bytes = new Uint8Array(binary.length)
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)

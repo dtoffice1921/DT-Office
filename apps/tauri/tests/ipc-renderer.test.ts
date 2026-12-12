@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  base64ToUint8,
+  bytesToBase64,
   encodeArg,
   eventName,
   FALL_THROUGH,
@@ -175,5 +177,23 @@ describe('binary values coming back', () => {
     const { transport } = fakeTransport({ 'x:y': answer })
     const shim = new IpcRendererShim(transport)
     expect(await shim.invoke('x:y')).toBe(answer)
+  })
+})
+
+describe('binary IPC for large documents', () => {
+  it('round-trips only the selected view across chunk boundaries', () => {
+    const data = Uint8Array.from({ length: 65541 }, (_, i) => i % 256)
+    for (const size of [0, 1, 2, 3, 32767, 32768, 32769, 65537]) {
+      const view = data.subarray(2, 2 + size)
+      const encoded = bytesToBase64(view)
+      expect(encoded).toBe(Buffer.from(view).toString('base64'))
+      expect(Buffer.from(base64ToUint8(encoded)).equals(Buffer.from(view))).toBe(true)
+    }
+  })
+
+  it('uses the native encoder when available', () => {
+    const bytes = Object.assign(new Uint8Array([1, 2, 3]), { toBase64: vi.fn(() => 'AQID') })
+    expect(bytesToBase64(bytes)).toBe('AQID')
+    expect(bytes.toBase64).toHaveBeenCalledOnce()
   })
 })

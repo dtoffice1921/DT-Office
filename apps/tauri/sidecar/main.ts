@@ -5,9 +5,12 @@
 import { copyFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
+import { normalizeLang, setUiLang } from '@genoffice/i18n'
+
 import { call, decodeValue, encodeValue, onMessage, post, startReading } from './host'
 import {
   announcedChannels,
+  app,
   BrowserWindow,
   bindNextWebContents,
   configureHost,
@@ -237,6 +240,9 @@ function handle(message: Record<string, unknown>): void {
         version: message.version as string | undefined,
         locale: message.locale as string | undefined,
       })
+      // the apps set this in app.whenReady(), which the sidecar never runs;
+      // without it their dialogs fall back to the package default (Chinese)
+      setUiLang(normalizeLang(process.env.GENOFFICE_LANG ?? app.getLocale()))
       post({ t: 'ready', channels: announcedChannels() })
       break
     }

@@ -486,7 +486,10 @@ export function DesignTab({
                 <button
                   className={!section.pageBorder ? 'active' : ''}
                   onClick={() => {
-                    onSection({ ...section, pageBorder: false })
+                    // every section: the canvas draws the first section's border on
+                    // all pages, so clearing only the caret's section of a
+                    // multi-section document left the border in place
+                    onPageBorderAll(null)
                     setDropdown(() => null)
                   }}
                 >

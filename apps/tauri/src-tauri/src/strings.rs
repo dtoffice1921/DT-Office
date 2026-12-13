@@ -3,6 +3,7 @@
 #[derive(Clone, Copy)]
 pub enum S {
     File,
+    NewWord,
     NewMarkdown,
     NewHtml,
     Open,
@@ -29,6 +30,7 @@ pub enum S {
     FilterDocuments,
     FilterMarkdown,
     FilterHtml,
+    FilterWord,
     UnsupportedFile,
     ExportFailed,
 }
@@ -37,6 +39,7 @@ pub fn t(lang: &str, key: S) -> &'static str {
     let vi = lang != "en";
     match key {
         S::File => pick(vi, "Tệp", "File"),
+        S::NewWord => pick(vi, "Văn bản Word mới", "New Word Document"),
         S::NewMarkdown => pick(vi, "Markdown mới", "New Markdown"),
         S::NewHtml => pick(vi, "HTML mới", "New HTML"),
         S::Open => pick(vi, "Mở…", "Open…"),
@@ -64,13 +67,18 @@ pub fn t(lang: &str, key: S) -> &'static str {
         S::SaveButton => pick(vi, "Lưu", "Save"),
         S::DontSaveButton => pick(vi, "Không lưu", "Don't Save"),
         S::CancelButton => pick(vi, "Hủy", "Cancel"),
-        S::FilterDocuments => pick(vi, "Tài liệu Markdown/HTML", "Markdown/HTML documents"),
+        S::FilterDocuments => pick(
+            vi,
+            "Tài liệu Word/Markdown/HTML",
+            "Word/Markdown/HTML documents",
+        ),
         S::FilterMarkdown => "Markdown",
         S::FilterHtml => "HTML",
+        S::FilterWord => pick(vi, "Tài liệu Word", "Word documents"),
         S::UnsupportedFile => pick(
             vi,
-            "Bản Tauri giai đoạn 1 chỉ mở được tệp Markdown và HTML.",
-            "The phase-1 Tauri build only opens Markdown and HTML files.",
+            "Bản Tauri giai đoạn 2 chỉ mở được tệp Word (.docx), Markdown và HTML.",
+            "The phase-2 Tauri build only opens Word (.docx), Markdown and HTML files.",
         ),
         S::ExportFailed => pick(vi, "Xuất tệp không thành công", "Export failed"),
     }

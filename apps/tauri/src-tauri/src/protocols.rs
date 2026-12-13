@@ -126,3 +126,23 @@ pub fn print_job<R: Runtime>(
         None => not_found(),
     }
 }
+
+/// `genoffice-docx-media://handoff/<token>`: the bytes of a Word document the
+/// editor just opened (docs.rs), fetched once by the renderer.
+pub fn docx_media<R: Runtime>(
+    _ctx: UriSchemeContext<'_, R>,
+    request: Request<Vec<u8>>,
+) -> Response<Cow<'static, [u8]>> {
+    if request.uri().host() != Some("handoff") {
+        return not_found();
+    }
+    let token = request.uri().path().trim_start_matches('/');
+    match crate::docs::take_handoff(token) {
+        Some(bytes) => respond(
+            StatusCode::OK,
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            bytes,
+        ),
+        None => not_found(),
+    }
+}

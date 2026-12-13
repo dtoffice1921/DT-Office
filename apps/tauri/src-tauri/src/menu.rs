@@ -18,6 +18,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let l = lang.as_str();
 
     let file = SubmenuBuilder::new(app, t(l, S::File))
+        .item(&MenuItemBuilder::with_id("new-docs", t(l, S::NewWord)).build(app)?)
         .item(
             &MenuItemBuilder::with_id("new-markdown", t(l, S::NewMarkdown))
                 .accelerator("CmdOrCtrl+N")
@@ -142,6 +143,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 pub fn handle(app: &AppHandle, event: MenuEvent) {
     let id = event.id().as_ref();
     match id {
+        "new-docs" => crate::windows::open_or_report(app, DocKind::Docs, None),
         "new-markdown" => crate::windows::open_or_report(app, DocKind::Markdown, None),
         "new-html" => crate::windows::open_or_report(app, DocKind::Html, None),
         "open" => {

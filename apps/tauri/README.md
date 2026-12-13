@@ -1,16 +1,18 @@
-# DT Office Lite (Tauri trial, phase 1)
+# DT Office Lite (Tauri trial, phase 2)
 
 A macOS arm64 build of DT Office on [Tauri 2](https://tauri.app) instead of
-Electron. Phase 1 hosts only the **Markdown** and **HTML** editors; the
-Electron build stays the daily driver and is not touched by anything here.
+Electron. It hosts the **Word** (phase 2), **Markdown** and **HTML** editors;
+the Electron build stays the daily driver and is not touched by anything here.
 
-Status and measurements: [docs/tauri/giai-doan-1.md](../../docs/tauri/giai-doan-1.md).
+Status and measurements: [docs/tauri/giai-doan-1.md](../../docs/tauri/giai-doan-1.md),
+[docs/tauri/giai-doan-2.md](../../docs/tauri/giai-doan-2.md).
 
 ## How it fits together
 
 ```
 apps/markdown/src/renderer   ─┐  unchanged React renderers
 apps/html/src/renderer       ─┤
+apps/docs/src/renderer       ─┤
 apps/*/src/preload/index.ts  ─┤  unchanged preloads, rebuilt with `electron`
                               │  aliased to src/compat/electron-shim.ts
 src/compat/                   │  ipcRenderer.invoke(channel, ...args)
@@ -18,6 +20,8 @@ src/compat/                   │  ipcRenderer.invoke(channel, ...args)
 src-tauri/src/ipc.rs            answers the channels (files, dialogs, settings)
 src-tauri/src/pdf*.rs           PDF export / print through WebKit
 src-tauri/src/protocols.rs      md-asset:, html-asset:, html-preview:, dto-print:
+src-tauri/src/docs.rs           the Word editor's channels (open, save, PDF, print)
+src-tauri/src/fonts.rs          font metrics for the Word layout (port of font-metrics)
 src-tauri/src/windows.rs        one window per document, close-with-save prompt
 ```
 
@@ -37,6 +41,20 @@ src-tauri/src/windows.rs        one window per document, close-with-save prompt
   without a host, so `src/compat/md-asset-host.ts` stores
   `md-asset://local/<path>` in the DOM while the renderer keeps seeing the
   `md-asset:///<path>` it wrote.
+
+- **Word documents** reach the editor once, through a one-shot
+  `genoffice-docx-media://handoff/<token>` URL. Binary IPC arguments
+  (ArrayBuffer, typed arrays) travel as `{ __dtoBytes: base64 }`.
+- **Word PDF and print** (`src/compat/docs-handlers.ts`). The editor prints
+  its own window on paper of the document's page size with zero margins
+  (`pdf::print_webview`). WebKit prints a CSS pixel as 0.8 pt where Chromium
+  prints 0.75 pt, so a print-only `html { zoom: 0.9375 }` keeps sizes equal to
+  Electron's. Grouped exports and internal links are merged with pdf-lib in
+  the page.
+
+Not ported in the Word editor: encrypted documents, the printer list (print
+goes through the system dialog), AI, spelling, mail merge, crash recovery,
+the native context menu (WebKit's default menu shows).
 
 Not ported in phase 1 (these channels report "not ported"): AI chat and
 image generation, wiki index/backlinks/graph (empty answers), image hosting,
@@ -69,6 +87,22 @@ which is how the export pipeline is exercised outside a Mac.
 | `DTO_REPORT_READY=1`                          | prints `DTO_READY window=<label> ms=<since start>` when a page has painted               |
 | `DTO_DUMP_PRINT_DIR=<dir>`                    | keeps each print document as HTML, to compare engines                                    |
 | `DTO_DEBUG=1`                                 | logs print-window progress                                                               |
+| `DTO_LAYOUT_PROBE_OUT=<file>`                 | Word editor: measure the layout (`src/probe`), write JSON to `<file>`, then exit         |
+| `DTO_LAYOUT_PROBE_CASES=<file>`               | truth cases (JSON) for the layout probe                                                  |
+| `DTO_WINDOW_SIZE=<w>x<h>`                     | size of new document windows                                                             |
 
 `scripts/mac/measure.sh <A.app> <B.app> [doc]` compares installed size, time
 to first window and memory of two app bundles on a Mac.
+
+Word layout against Electron (CI runs all of this):
+
+```bash
+node scripts/layout/probe-tauri.mjs --exe <Lite binary> --out tauri.json
+node scripts/layout/probe-electron.mjs --out electron.json   # needs docs + shell built
+node scripts/layout/compare.mjs --tauri tauri.json --electron electron.json --out layout.md
+scripts/mac/docx-pdf-compare.sh <Lite.app> <out-dir> <python with pymupdf>
+```
+
+The probe measures page count, the first characters of every page, the
+position of every block, and the Word truth cases of
+`packages/docx-engine/tests/fixtures/truths`.

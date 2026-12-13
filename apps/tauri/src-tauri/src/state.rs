@@ -14,6 +14,8 @@ use tauri::{AppHandle, Manager};
 pub enum DocKind {
     Markdown,
     Html,
+    /// Word (.docx): the apps/docs editor.
+    Docs,
 }
 
 impl DocKind {
@@ -22,6 +24,7 @@ impl DocKind {
         match self {
             DocKind::Markdown => "markdown",
             DocKind::Html => "html",
+            DocKind::Docs => "docs",
         }
     }
 
@@ -30,6 +33,7 @@ impl DocKind {
         match self {
             DocKind::Markdown => "markdown/index.html",
             DocKind::Html => "html/index.html",
+            DocKind::Docs => "docs/index.html",
         }
     }
 
@@ -38,6 +42,7 @@ impl DocKind {
         match ext.as_str() {
             "md" | "markdown" | "txt" => Some(DocKind::Markdown),
             "html" | "htm" => Some(DocKind::Html),
+            "docx" => Some(DocKind::Docs),
             _ => None,
         }
     }
@@ -46,6 +51,7 @@ impl DocKind {
         match self {
             DocKind::Markdown => "md",
             DocKind::Html => "html",
+            DocKind::Docs => "docx",
         }
     }
 }
@@ -61,6 +67,8 @@ pub struct DocWindow {
     pub close_approved: bool,
     /// Latest HTML preview document (html editor only).
     pub preview: String,
+    /// Docs: the renderer took its document (`docs:consume-pending-open`).
+    pub consumed: bool,
 }
 
 /// UI preferences shared by every window, persisted as JSON.
@@ -94,6 +102,8 @@ pub struct AppState {
     next_id: AtomicU64,
     /// Close requests waiting for the renderer's close-save result, by window label.
     pub close_waiters: Mutex<HashMap<String, std::sync::mpsc::Sender<bool>>>,
+    /// Docs close checks waiting for `docs:close-check-result` (dirty?), by window label.
+    pub check_waiters: Mutex<HashMap<String, std::sync::mpsc::Sender<bool>>>,
     /// Start of the process, for the launch-time report.
     pub started: std::time::Instant,
 }
@@ -105,6 +115,7 @@ impl AppState {
             settings: Mutex::new(settings),
             next_id: AtomicU64::new(1),
             close_waiters: Mutex::new(HashMap::new()),
+            check_waiters: Mutex::new(HashMap::new()),
             started: std::time::Instant::now(),
         }
     }

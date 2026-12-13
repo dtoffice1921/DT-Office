@@ -18,7 +18,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSObjectProtocol, NSSize, NSString, NSURL};
 use objc2_web_kit::WKWebView;
 
-use crate::pdf::{Margins, Output, PrintOutcome};
+use crate::pdf::{Output, Page, PrintOutcome};
 
 type Done = Box<dyn FnOnce(PrintOutcome) + Send>;
 
@@ -69,16 +69,9 @@ impl PrintDelegate {
 }
 
 const POINTS_PER_INCH: f64 = 72.0;
-const A4_POINTS: (f64, f64) = (595.2756, 841.8898);
 
 /// Runs on the main thread (called from `with_webview`).
-pub fn run(
-    webview: *mut c_void,
-    ns_window: *mut c_void,
-    output: Output,
-    margins: Margins,
-    done: Done,
-) {
+pub fn run(webview: *mut c_void, ns_window: *mut c_void, output: Output, page: Page, done: Done) {
     if MainThreadMarker::new().is_none() || webview.is_null() || ns_window.is_null() {
         done(Err("print: web view unavailable".into()));
         return;
@@ -108,7 +101,8 @@ pub fn run(
     let shared = NSPrintInfo::sharedPrintInfo();
     // a copy: settings must not leak into the shared info other print paths use
     let info: Retained<NSPrintInfo> = unsafe { msg_send![&shared, copy] };
-    info.setPaperSize(NSSize::new(A4_POINTS.0, A4_POINTS.1));
+    let margins = page.margins;
+    info.setPaperSize(NSSize::new(page.width, page.height));
     info.setTopMargin(margins.top * POINTS_PER_INCH);
     info.setBottomMargin(margins.bottom * POINTS_PER_INCH);
     info.setLeftMargin(margins.left * POINTS_PER_INCH);
@@ -143,6 +137,11 @@ pub fn run(
         view.setFrame(frame);
     }
 
+    run_modal(&operation, window, to_file, done);
+}
+
+/// Run a print operation attached to `window`; `done` gets the outcome.
+pub fn run_modal(operation: &NSPrintOperation, window: &NSWindow, to_file: bool, done: Done) {
     let delegate = PrintDelegate::new(done, to_file);
     LIVE.with(|live| live.borrow_mut().push(delegate.clone()));
     unsafe {

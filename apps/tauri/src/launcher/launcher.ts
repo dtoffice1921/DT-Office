@@ -5,22 +5,24 @@ import './launcher.css'
 import '../compat/report-ready'
 
 type LauncherLang = 'vi' | 'en'
-type LauncherKey = 'subtitle' | 'newMarkdown' | 'newHtml' | 'open' | 'note'
+type LauncherKey = 'subtitle' | 'newDocs' | 'newMarkdown' | 'newHtml' | 'open' | 'note'
 
 const STRINGS: Record<LauncherLang, Record<LauncherKey, string>> = {
   vi: {
     subtitle: 'Bản thử nghiệm Tauri cho Mac',
+    newDocs: 'Văn bản Word mới',
     newMarkdown: 'Markdown mới',
     newHtml: 'Trang HTML mới',
     open: 'Mở tệp…',
-    note: 'Giai đoạn 1: chỉ có Markdown và HTML. Docs, Sheets, Slides, PDF vẫn dùng bản Electron.',
+    note: 'Giai đoạn 2: Word (Docs), Markdown và HTML. Sheets, Slides, PDF vẫn dùng bản Electron.',
   },
   en: {
     subtitle: 'Tauri trial build for Mac',
+    newDocs: 'New Word document',
     newMarkdown: 'New Markdown',
     newHtml: 'New HTML page',
     open: 'Open file…',
-    note: 'Phase 1: Markdown and HTML only. Docs, Sheets, Slides and PDF stay on the Electron build.',
+    note: 'Phase 2: Word (Docs), Markdown and HTML. Sheets, Slides and PDF stay on the Electron build.',
   },
 }
 
@@ -60,6 +62,8 @@ document.querySelector('.launcher-actions')?.addEventListener('click', (event) =
   const run =
     action === 'open'
       ? invoke('open_document_dialog')
-      : invoke('new_document', { kind: action === 'new-html' ? 'html' : 'markdown' })
+      : invoke('new_document', {
+          kind: action === 'new-html' ? 'html' : action === 'new-docs' ? 'docs' : 'markdown',
+        })
   run.catch((error: unknown) => console.error('[launcher]', error))
 })

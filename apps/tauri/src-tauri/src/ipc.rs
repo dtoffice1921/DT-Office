@@ -57,7 +57,17 @@ pub async fn ipc_invoke(
     channel: String,
     args: Vec<Value>,
 ) -> IpcResult {
-    dispatch(&app, &window, &channel, &args).await
+    if !crate::perf::enabled() {
+        return dispatch(&app, &window, &channel, &args).await;
+    }
+    let started = std::time::Instant::now();
+    let result = dispatch(&app, &window, &channel, &args).await;
+    crate::perf::log(&format!(
+        "rust channel={channel} ms={} ok={}",
+        started.elapsed().as_millis(),
+        result.is_ok()
+    ));
+    result
 }
 
 /// Fire-and-forget channels (`ipcRenderer.send`).

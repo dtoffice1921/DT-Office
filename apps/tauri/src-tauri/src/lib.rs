@@ -17,6 +17,7 @@ mod pdf;
 mod pdf_linux;
 #[cfg(target_os = "macos")]
 mod pdf_macos;
+mod perf;
 mod protocols;
 mod recovery;
 #[cfg(target_os = "macos")]
@@ -80,6 +81,7 @@ pub fn run() {
             ipc::open_document_dialog,
             ipc::new_document,
             ipc::report_ready,
+            perf::perf_log,
         ])
         .setup(move |app| {
             let settings = state::load_settings(app.handle());

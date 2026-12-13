@@ -74,6 +74,8 @@ import { TABLE_TRAILING_SKIP, setLazyMediaHashes } from './editor/extensions'
 import { setStaticAsciiResolver } from './editor/protected-render'
 import { FORMAT_MARKS, serializeMarks } from './editor/caret-marks'
 import { TRACK_IGNORE } from './editor/revisions'
+import { narrowRebase } from './editor/narrow-rebase'
+import { isLiteShell } from './lite-shell'
 import {
   cancelPhasedContent,
   isPhasedContentPending,
@@ -1389,10 +1391,25 @@ async function saveOnce(
     applyDocLayoutSettings(editor, reparsed)
     const rebasedPm = blocksToPmDoc(reparsed.blocks, readSections(reparsed), pmDocOptions(reparsed))
     let unchanged = false
+    let rebasedNode: ReturnType<typeof editor.schema.nodeFromJSON> | undefined
     try {
-      unchanged = editor.state.doc.eq(editor.schema.nodeFromJSON(rebasedPm))
+      rebasedNode = editor.schema.nodeFromJSON(rebasedPm)
+      unchanged = editor.state.doc.eq(rebasedNode)
     } catch {
       /* unrepresentable → rewrite */
+    }
+    // Lite (WebKit, no scroll anchoring): replace only the differing range so
+    // page gaps, caret and view stay put; Electron keeps the full rewrite.
+    const narrow =
+      !unchanged && rebasedNode && isLiteShell()
+        ? narrowRebase(editor.state, rebasedNode)
+        : undefined
+    if (narrow) {
+      const caretMarks = caretMarksSnapshot(editor)
+      editor.view.dispatch(narrow.setMeta(TRACK_IGNORE, true))
+      resetEditorHistory(editor)
+      restoreMarksAfterDocRewrite(editor, caretMarks)
+      unchanged = true
     }
     // Equal doc: skip the rewrite so undo history, caret and scroll survive.
     if (!unchanged) {

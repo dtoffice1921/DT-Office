@@ -11,6 +11,8 @@
  * need is already pure TypeScript in the repo.
  */
 
+import { perfSpan, perfStart } from './perf-trace'
+
 /** What the shim needs from Tauri; injectable so tests run without a webview. */
 export interface Transport {
   invoke(command: string, args: Record<string, unknown>): Promise<unknown>
@@ -232,9 +234,19 @@ export class IpcRendererShim {
   private async rustInvoke(channel: string, args: unknown[]): Promise<unknown> {
     let result: unknown
     try {
-      result = decodeValue(
-        await this.transport.invoke('ipc_invoke', { channel, args: args.map(encodeArg) }),
-      )
+      const t0 = perfStart()
+      const encoded = args.map(encodeArg)
+      const t1 = perfStart()
+      const raw = await this.transport.invoke('ipc_invoke', { channel, args: encoded })
+      const t2 = perfStart()
+      result = decodeValue(raw)
+      if (t0) {
+        perfSpan(
+          'ipc',
+          t0,
+          `channel=${channel} encode_ms=${Math.round(t1 - t0)} invoke_ms=${Math.round(t2 - t1)} decode_ms=${Math.round(performance.now() - t2)}`,
+        )
+      }
     } catch (error) {
       throw error instanceof Error ? error : new Error(String(error))
     }

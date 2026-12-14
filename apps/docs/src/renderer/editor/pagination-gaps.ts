@@ -5,6 +5,7 @@ import type { EditorView } from '@tiptap/pm/view'
 import type { LineAnchor } from '../pagination'
 import type { RowFillPatch } from '../pagination-types'
 import { rangeSlot } from '../dom-range'
+import { charBoxOf } from '../pagination-lines'
 import { additiveParagraphSpacing, autoLineMultOf } from '../line-metrics'
 import type { PlanOf } from '../pagination-plan'
 import {
@@ -889,7 +890,8 @@ function anchorTop(a: LineAnchor): number | null {
     const range = anchorRange()
     range.setStart(a.node, Math.min(a.charOffset, a.node.length - 1))
     range.setEnd(a.node, Math.min(a.charOffset + 1, a.node.length))
-    for (const r of range.getClientRects()) if (r.height > 0) return r.top
+    const r = charBoxOf(range.getClientRects())
+    if (r) return r.top
   }
   return a.node.parentElement?.getBoundingClientRect().top ?? null
 }

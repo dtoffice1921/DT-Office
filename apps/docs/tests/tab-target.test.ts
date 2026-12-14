@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { resolveTabTarget, type TabTargetInput } from '../src/renderer/editor/decoration-extensions'
+import {
+  litePinSlack,
+  resolveTabTarget,
+  type TabTargetInput,
+} from '../src/renderer/editor/decoration-extensions'
 
 // Letter page, 1" margins: 6.5" column = 624px; a TOC-style right stop at the edge
 // (pinned to paraW - 1 so the 0.5px round-up cannot re-trigger a wrap)
@@ -161,6 +165,23 @@ describe('resolveTabTarget', () => {
     })
     expect(r.target).toBe(PARA_W - 1 - 100)
     expect(r.glue).toBe(false)
+  })
+
+  // Lite (WebKit) renders text wider at a fractional view zoom: a pinned TOC
+  // page number gets more room or its line wraps on screen only
+  it('leaves the given slack right of a flush-right pin', () => {
+    expect(resolveTabTarget(base).target).toBe(PARA_W - 1 - 12)
+    expect(resolveTabTarget({ ...base, pinSlack: 4 }).target).toBe(PARA_W - 4 - 12)
+    // a stop that fits is not pinned, so the slack does not move it
+    const fits = { ...base, stops: [{ x: 500, val: 'right' as const }] }
+    expect(resolveTabTarget({ ...fits, pinSlack: 4 }).target).toBe(resolveTabTarget(fits).target)
+  })
+
+  it('sizes the Lite pin slack to the pinned text, within a cap', () => {
+    expect(litePinSlack(8)).toBe(3)
+    expect(litePinSlack(16)).toBe(5)
+    expect(litePinSlack(200)).toBe(9)
+    expect(litePinSlack(0)).toBe(1)
   })
 
   // corpus 2026-10-21/28: a default stop landing past the right edge with only

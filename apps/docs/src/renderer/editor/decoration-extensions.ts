@@ -23,6 +23,7 @@ import {
   type StyleBorderLookup,
 } from './para-border-merge'
 import { rangeSlot } from '../dom-range'
+import { isLiteShell } from '../lite-shell'
 import { PHASED_CONTENT_SETTLED_EVENT, isPhasedContentPending } from '../phased-content'
 import { DOC_CSS_COMMITTED_EVENT, WRAP_WIDTHS_COMMITTED_EVENT } from './cjk-punct-shrink'
 import { appendsAtEnd, touchedTopLevelBlocks } from './touched-blocks'
@@ -278,6 +279,10 @@ export interface TabTargetInput {
   /** the segment can wrap on its own (spaces / CJK): Word keeps the stop and
    *  wraps a segment overflowing the edge by more than a space (probe 2026-09-17) */
   segBreakable?: boolean
+  /** room left right of a flush-right pin (default 1px). WebKit lays text out
+   *  wider at a fractional view zoom than the zoom-1 measurement, so Lite
+   *  reserves more or the pinned line wraps on screen only */
+  pinSlack?: number
   /** nothing but whitespace follows this tab up to the line end */
   restBlank?: boolean
 }
@@ -305,6 +310,16 @@ export interface TabTarget {
 // exactly on it goes to the next). The slack only absorbs LayoutUnit (1/64 px)
 // measurement noise for text ending exactly on a stop.
 const STOP_SLACK = 1 / 32
+
+/**
+ * Lite (WebKit) flush-right pin slack: text at a fractional view zoom renders
+ * up to ~20% wider than at zoom 1 (TOC page numbers: 8 -> 8.8px, 16 -> 18.7px
+ * at 68%), so a 1px slack lets the pinned segment wrap on screen and the line
+ * height flips between measurements taken at either zoom
+ */
+export function litePinSlack(restWidth: number): number {
+  return 1 + Math.min(Math.ceil(restWidth * 0.25), 8)
+}
 
 /**
  * Where a tab at `x` lands: the next custom stop, else the default grid.
@@ -377,7 +392,7 @@ export function resolveTabTarget(input: TabTargetInput): TabTarget {
       target > paraW - 1 ||
       (!inHang && paraW - segWidth - 1 > x && !(input.segBreakable && overflow > minAdv)))
   )
-    target = paraW - 1 - restWidth
+    target = paraW - (input.pinSlack ?? 1) - restWidth
   let collapsed = false
   let boxed = false
   const start = Math.max(x, target)
@@ -1100,6 +1115,7 @@ class TabLayoutView {
     // signature guard then freezes mid-flight). The chain removes that
     // dependence; a real line break between tabs resets to the measured x.
     const current = tabStopPluginKey.getState(view.state)
+    const lite = isLiteShell()
     let prevLine: { top: number; bottom: number } | null = null
     let prevEnd = 0
     for (let i = 0; i < tabPositions.length; i++) {
@@ -1139,6 +1155,7 @@ class TabLayoutView {
         segBreakable: segBreakable[i],
         // a tab already at its line start has nowhere to wrap to
         restBlank: restBlank[i] && x > contentEdge + STOP_SLACK,
+        pinSlack: lite ? litePinSlack(restWidths[i]) : undefined,
       }
       let resolved = resolveTabTarget(tabInput)
       const wrap = resolved.wrap

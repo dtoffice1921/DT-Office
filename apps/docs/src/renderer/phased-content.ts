@@ -1,4 +1,5 @@
 import type { PmNode } from './editor/convert'
+import { isLiteShell } from './lite-shell'
 
 /**
  * Word-style progressive open for large documents.
@@ -42,6 +43,17 @@ export const PHASE1_BLOCKS = 64
 export const PHASE_CHUNK_BLOCKS = 128
 /** documents at or below this many top-level blocks mount in one pass as before */
 export const PHASED_MIN_BLOCKS = 192
+
+/**
+ * Blocks per tail chunk. Chromium: ~12 chunks for huge documents so plugin
+ * runs don't thrash the main thread. WebKit (Lite) pays a larger fixed cost
+ * per appended chunk (each append re-runs the plugins over the whole
+ * document), so the tail lands in about 4 bigger chunks instead.
+ */
+export function phaseChunkSize(remainingBlocks: number, lite = isLiteShell()): number {
+  if (lite) return Math.min(2048, Math.max(4 * PHASE_CHUNK_BLOCKS, Math.ceil(remainingBlocks / 4)))
+  return Math.min(2048, Math.max(PHASE_CHUNK_BLOCKS, Math.ceil(remainingBlocks / 12)))
+}
 
 /** bumping the token cancels the pending tail (its chunks become no-ops) */
 let token = 0
@@ -111,9 +123,7 @@ export function setContentPhased(
     settle()
   }
   let index = PHASE1_BLOCKS
-  const remainingBlocks = content.length - PHASE1_BLOCKS
-  // Adaptive chunk size: target ~12 chunks total for huge docs so plugin runs don't thrash the main thread
-  const chunkSize = Math.min(2048, Math.max(PHASE_CHUNK_BLOCKS, Math.ceil(remainingBlocks / 12)))
+  const chunkSize = phaseChunkSize(content.length - PHASE1_BLOCKS)
   // a refused chunk remounted the whole document: whatever the user typed
   // before is gone with it, and an undo must not bring the truncated
   // pre-remount document back

@@ -1357,6 +1357,24 @@ export function anchorElement(a: LineAnchor): Element | null {
  * in-table cut markers before the table's first row where they inflate the canvas
  * table by an anonymous-row line-height and skew all pagination measurement below.
  */
+/**
+ * The box of one character from its Range rects. WebKit reports the first
+ * character of a wrapped line twice: a zero-width box at the end of the
+ * previous line, then its real box on the new line. Taking the first box put
+ * that character on the previous line, so a page cut landed after it, inside
+ * the word, and the layout flipped between two answers on every fresh pass.
+ * A box with width wins; a character with only empty boxes keeps the first.
+ */
+export function charBoxOf(rects: Iterable<DOMRect>): DOMRect | null {
+  let fallback: DOMRect | null = null
+  for (const r of rects) {
+    if (!(r.height > 0)) continue
+    if (r.width > 0) return r
+    fallback ??= r
+  }
+  return fallback
+}
+
 function lineStartCharOffset(node: Text, lineTop: number, zoomFactor: number): number {
   const len = node.length
   if (len === 0) return 0
@@ -1364,8 +1382,8 @@ function lineStartCharOffset(node: Text, lineTop: number, zoomFactor: number): n
   const topAt = (i: number): number => {
     range.setStart(node, i)
     range.setEnd(node, i + 1)
-    for (const r of range.getClientRects())
-      if (r.height > 0) return unshiftRunRect(r, node, zoomFactor).top
+    const r = charBoxOf(range.getClientRects())
+    if (r) return unshiftRunRect(r, node, zoomFactor).top
     // collapsed characters (e.g. wrap-point whitespace) have no rect: treat as belonging to an earlier line
     return -Infinity
   }
@@ -1428,8 +1446,8 @@ function anchorLineTop(a: LineAnchor, zoomFactor: number): number | null {
     range.setStart(a.node, Math.min(a.charOffset, a.node.length - 1))
     range.setEnd(a.node, Math.min(a.charOffset + 1, a.node.length))
     // jsdom has no Range.getClientRects: fall through to the parent box
-    for (const r of range.getClientRects?.() ?? [])
-      if (r.height > 0) return unshiftRunRect(r, a.node, zoomFactor).top
+    const r = charBoxOf(range.getClientRects?.() ?? [])
+    if (r) return unshiftRunRect(r, a.node, zoomFactor).top
   }
   return a.node.parentElement?.getBoundingClientRect().top ?? null
 }

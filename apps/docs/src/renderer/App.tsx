@@ -335,6 +335,9 @@ import { saveUntilPersisted } from './save-until-persisted'
 import { SPELLCHECK_KEY, spellcheckEnabled } from './spellcheck-pref'
 import { cachedByDoc } from './doc-cache'
 import { useShallowStable, useStableCallbacks } from './use-stable'
+import { keepNodeViewsOnMount } from './editor/keep-node-views'
+import { skipManualScrollAnchor } from './editor/pm-scroll-anchor'
+import { isLiteShell } from './lite-shell'
 import { FindPanel } from './components/FindPanel'
 import { ZoomDialog } from './components/ZoomDialog'
 import { TrackChangesOptionsDialog } from './components/TrackChangesOptionsDialog'
@@ -1677,6 +1680,14 @@ export function App() {
       scheduleForceRender()
     },
   })
+  // Lite: the first document's EditorContent mount must not redraw the
+  // document setContent just built (see keepNodeViewsOnMount), and the view
+  // keeps its place the way Chromium does (see skipManualScrollAnchor)
+  useLayoutEffect(() => {
+    if (!editor || !isLiteShell()) return
+    keepNodeViewsOnMount(editor)
+    skipManualScrollAnchor(editor.view.dom)
+  }, [editor])
   useEffect(() => {
     saveTrackChangesOptions(tcOptions)
     trackChangesOptionsState.current = tcOptions
@@ -6015,7 +6026,15 @@ export function App() {
           const firstFrame = pbSec
             ? { left: pageLeftOf(pbSec), width: twipsToPx(pbSec.pageWidth) }
             : undefined
-          syncPageBorders(wrapEl, borderStyle, factor, firstFrame, cuts)
+          // several sections: each page shows its own section's border
+          const borderOfSection =
+            secList && secList.length > 1
+              ? (i: number) => {
+                  const sec = secList[i]?.settings
+                  return sec ? pageBorderStyleOf(sec) : null
+                }
+              : undefined
+          syncPageBorders(wrapEl, borderStyle, factor, firstFrame, cuts, borderOfSection)
           stage('pageBorders')
           syncLineNumbers(wrapEl, pm, blocks, secList ?? [], factor, blockMetaOf, firstFrame, cuts)
           stage('lineNumbers')

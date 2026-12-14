@@ -74,6 +74,8 @@ import { TABLE_TRAILING_SKIP, setLazyMediaHashes } from './editor/extensions'
 import { setStaticAsciiResolver } from './editor/protected-render'
 import { FORMAT_MARKS, serializeMarks } from './editor/caret-marks'
 import { TRACK_IGNORE } from './editor/revisions'
+import { narrowRebase } from './editor/narrow-rebase'
+import { isLiteShell } from './lite-shell'
 import {
   cancelPhasedContent,
   isPhasedContentPending,
@@ -1170,6 +1172,16 @@ export interface ExplicitSaveTarget {
   onError?: (message: string) => void
 }
 
+// one "Saved" toast per burst: a raced pass and the pass that converges
+// after it would otherwise show it twice in a row
+let lastSavedToastAt = 0
+function showSavedToastOnce(): void {
+  const now = Date.now()
+  if (now - lastSavedToastAt < 2000) return
+  lastSavedToastAt = now
+  showToast(t('appSaved'))
+}
+
 /** the parsed fragment flags every node aiChanged (yellow highlight); a boot-time fill is not a reviewable AI edit */
 function stripAiChanged(node: PmNode): PmNode {
   const next: PmNode = { ...node }
@@ -1373,6 +1385,10 @@ async function saveOnce(
       // No success toast: the doc is still dirty (state raced the save), and the
       // close-guard's saveUntilPersisted retries would repeat it on every pass —
       // the converging complete save below toasts once.
+      // Lite: a save the user asked for did land on disk, and WebKit layout
+      // passes can touch the doc during the write, so this branch is common
+      // there; without a toast the user cannot tell the save happened.
+      if (!auto && isLiteShell()) showSavedToastOnce()
       return true
     }
     // Reload from saved bytes so docxIndex anchors point at the new file.
@@ -1389,10 +1405,25 @@ async function saveOnce(
     applyDocLayoutSettings(editor, reparsed)
     const rebasedPm = blocksToPmDoc(reparsed.blocks, readSections(reparsed), pmDocOptions(reparsed))
     let unchanged = false
+    let rebasedNode: ReturnType<typeof editor.schema.nodeFromJSON> | undefined
     try {
-      unchanged = editor.state.doc.eq(editor.schema.nodeFromJSON(rebasedPm))
+      rebasedNode = editor.schema.nodeFromJSON(rebasedPm)
+      unchanged = editor.state.doc.eq(rebasedNode)
     } catch {
       /* unrepresentable → rewrite */
+    }
+    // Lite (WebKit, no scroll anchoring): replace only the differing range so
+    // page gaps, caret and view stay put; Electron keeps the full rewrite.
+    const narrow =
+      !unchanged && rebasedNode && isLiteShell()
+        ? narrowRebase(editor.state, rebasedNode)
+        : undefined
+    if (narrow) {
+      const caretMarks = caretMarksSnapshot(editor)
+      editor.view.dispatch(narrow.setMeta(TRACK_IGNORE, true))
+      resetEditorHistory(editor)
+      restoreMarksAfterDocRewrite(editor, caretMarks)
+      unchanged = true
     }
     // Equal doc: skip the rewrite so undo history, caret and scroll survive.
     if (!unchanged) {
@@ -1494,7 +1525,10 @@ async function saveOnce(
     ctx.setStatus(
       auto ? t('appAutoSavedAt', { time: new Date().toLocaleTimeString() }) : t('appSaved'),
     )
-    if (!auto) showToast(t('appSaved'))
+    if (!auto) {
+      if (isLiteShell()) showSavedToastOnce()
+      else showToast(t('appSaved'))
+    }
     return true
   } catch (err) {
     ctx.setStatus(t('appSaveFailed', { error: String(err) }))

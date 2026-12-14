@@ -1172,6 +1172,16 @@ export interface ExplicitSaveTarget {
   onError?: (message: string) => void
 }
 
+// one "Saved" toast per burst: a raced pass and the pass that converges
+// after it would otherwise show it twice in a row
+let lastSavedToastAt = 0
+function showSavedToastOnce(): void {
+  const now = Date.now()
+  if (now - lastSavedToastAt < 2000) return
+  lastSavedToastAt = now
+  showToast(t('appSaved'))
+}
+
 /** the parsed fragment flags every node aiChanged (yellow highlight); a boot-time fill is not a reviewable AI edit */
 function stripAiChanged(node: PmNode): PmNode {
   const next: PmNode = { ...node }
@@ -1375,6 +1385,10 @@ async function saveOnce(
       // No success toast: the doc is still dirty (state raced the save), and the
       // close-guard's saveUntilPersisted retries would repeat it on every pass —
       // the converging complete save below toasts once.
+      // Lite: a save the user asked for did land on disk, and WebKit layout
+      // passes can touch the doc during the write, so this branch is common
+      // there; without a toast the user cannot tell the save happened.
+      if (!auto && isLiteShell()) showSavedToastOnce()
       return true
     }
     // Reload from saved bytes so docxIndex anchors point at the new file.
@@ -1511,7 +1525,10 @@ async function saveOnce(
     ctx.setStatus(
       auto ? t('appAutoSavedAt', { time: new Date().toLocaleTimeString() }) : t('appSaved'),
     )
-    if (!auto) showToast(t('appSaved'))
+    if (!auto) {
+      if (isLiteShell()) showSavedToastOnce()
+      else showToast(t('appSaved'))
+    }
     return true
   } catch (err) {
     ctx.setStatus(t('appSaveFailed', { error: String(err) }))

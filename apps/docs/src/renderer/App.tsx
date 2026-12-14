@@ -6015,7 +6015,15 @@ export function App() {
           const firstFrame = pbSec
             ? { left: pageLeftOf(pbSec), width: twipsToPx(pbSec.pageWidth) }
             : undefined
-          syncPageBorders(wrapEl, borderStyle, factor, firstFrame, cuts)
+          // several sections: each page shows its own section's border
+          const borderOfSection =
+            secList && secList.length > 1
+              ? (i: number) => {
+                  const sec = secList[i]?.settings
+                  return sec ? pageBorderStyleOf(sec) : null
+                }
+              : undefined
+          syncPageBorders(wrapEl, borderStyle, factor, firstFrame, cuts, borderOfSection)
           stage('pageBorders')
           syncLineNumbers(wrapEl, pm, blocks, secList ?? [], factor, blockMetaOf, firstFrame, cuts)
           stage('lineNumbers')

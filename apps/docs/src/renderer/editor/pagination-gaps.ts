@@ -1369,9 +1369,18 @@ export function syncPageBorders(
   zoomFactor: number,
   first?: { left: number; width: number },
   cuts?: readonly PageCut[],
+  styleOfSection?: (section: number) => PageBorderStyle | null,
 ): void {
   let layer = wrap.querySelector(':scope > .page-border-overlays') as HTMLElement | null
-  if (!style) {
+  const frames = pageFramesFromGaps(wrap, zoomFactor, first, cuts)
+  // Word keeps a border per section, and w:display counts from the first page
+  // of that section: with cuts aligned to the frames, each page takes its own
+  // section's border; otherwise the one style applies to every page
+  const perSection = !!styleOfSection && !!cuts && cuts.length === frames.length
+  const sectionOf = (i: number) => (perSection ? cuts![i].section : 0)
+  const styleOf = (i: number) => (perSection ? styleOfSection!(sectionOf(i)) : style)
+  const anyStyle = perSection ? (frames.map((_, i) => styleOf(i)).find(Boolean) ?? null) : style
+  if (!anyStyle) {
     layer?.remove()
     return
   }
@@ -1382,15 +1391,22 @@ export function syncPageBorders(
   }
   // zOrder=back: the paper (.doc-page) is the editor root and owns its DOM, so
   // the layer stays a sibling and blends under the text instead (CSS)
-  layer.classList.toggle('page-border-overlays-back', style.zOrder === 'back')
+  layer.classList.toggle('page-border-overlays-back', anyStyle.zOrder === 'back')
   layer.textContent = ''
-  const { sides } = style
   let page = 0
-  for (const f of pageFramesFromGaps(wrap, zoomFactor, first, cuts)) {
+  let section = -1
+  for (const [i, f] of frames.entries()) {
     if (f.bottom - f.top <= 10) continue
+    if (sectionOf(i) !== section) {
+      section = sectionOf(i)
+      page = 0
+    }
     const pageIdx = page++
+    const style = styleOf(i)
+    if (!style) continue
     if (style.display === 'firstPage' && pageIdx > 0) continue
     if (style.display === 'notFirstPage' && pageIdx === 0) continue
+    const { sides } = style
     const el = document.createElement('div')
     el.className = 'page-border-overlay'
     const insetTop = sides.top?.insetPx ?? 0

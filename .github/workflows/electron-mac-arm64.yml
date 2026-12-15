@@ -24,7 +24,11 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    # Intel runner: GitHub's macOS arm64 runners did not pick this job up on
+    # 2026-12-15 (cancelled after 15 minutes, queued again for more). The arm64
+    # app is packed here all the same: electron-builder fetches arm64 Electron,
+    # and the sidecar and vision-ocr helper are built universal, then thinned.
+    runs-on: macos-15-intel
     timeout-minutes: 120
     steps:
       - name: Checkout
@@ -67,6 +71,9 @@ jobs:
           du -sh "$app"/Contents/Frameworks/* "$app"/Contents/Resources/* | sort -h | tail -15
           ls "$app/Contents/Frameworks/Electron Framework.framework/Resources" | grep lproj
           echo "symlinked module assets: $(find "$app/Contents/Resources/modules" -type l | wc -l)"
+          file "$app/Contents/MacOS/"*
+          lipo -archs "$app/Contents/Resources/native/xlsx-sidecar"
+          lipo -archs "$(find "$app/Contents/Resources" -name vision-ocr -type f | head -1)"
           ls -l apps/shell/release/*.dmg apps/shell/release/*.zip
 
       - name: Upload dmg and zip

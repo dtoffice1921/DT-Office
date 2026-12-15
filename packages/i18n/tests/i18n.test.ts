@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  langFromPreferred,
   createI18n,
   format,
   htmlDir,
@@ -76,6 +77,23 @@ describe('normalizeLang', () => {
     expect(normalizeLang('de-DE')).toBe('de')
     expect(normalizeLang('de_DE')).toBe('de')
     expect(normalizeLang('es-419')).toBe('es')
+  })
+})
+
+describe('langFromPreferred', () => {
+  it('picks the first supported preferred language', () => {
+    expect(langFromPreferred(['ja-JP', 'en-US'], 'en-US')).toBe('ja')
+    expect(langFromPreferred(['xx-YY', 'vi-VN'], 'en-US')).toBe('vi')
+    expect(langFromPreferred(['zh-Hant-TW'], 'en-US')).toBe('zh-TW')
+  })
+
+  it('keeps English when English comes first', () => {
+    expect(langFromPreferred(['en-GB', 'fr-FR'], 'fr')).toBe('en')
+  })
+
+  it('falls back when nothing preferred is supported', () => {
+    expect(langFromPreferred([], 'vi')).toBe('vi')
+    expect(langFromPreferred(['xx'], null)).toBe('en')
   })
 })
 

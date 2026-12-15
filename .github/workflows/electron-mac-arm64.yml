@@ -1,0 +1,87 @@
+name: Electron macOS arm64 build
+
+# Builds the Electron app as an ad-hoc signed, unnotarized macOS arm64 .dmg and
+# .zip for hands-on testing of a pull request, and reports the installed size
+# per part. Nothing is published: the release scripts stay the only way a
+# signed build ships.
+
+on:
+  pull_request:
+    paths:
+      - 'apps/shell/**'
+      - 'tools/ascii-bundles.mjs'
+      - 'packages/hwp2docx/**'
+      - 'packages/i18n/**'
+      - '.github/workflows/electron-mac-arm64.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: electron-mac-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Intel runner: GitHub's macOS arm64 runners did not pick this job up on
+    # 2026-12-15 (cancelled after 15 minutes, queued again for more). The arm64
+    # app is packed here all the same: electron-builder fetches arm64 Electron,
+    # and the sidecar and vision-ocr helper are built universal, then thinned.
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable branch, 2026-07
+        with:
+          toolchain: stable
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache cargo (xlsx-sidecar)
+        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        with:
+          workspaces: apps/sheets/native/xlsx-engine
+
+      - name: Install dependencies
+        run: npm ci
+
+      # dist:mac builds every editor, the universal sidecar (thinned to arm64
+      # after packing) and the vision-ocr helper, then packs dmg + zip. With no
+      # signing identity or notary credentials the app is ad-hoc signed.
+      - name: Build and pack
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run dist:mac
+
+      - name: Installed size by part
+        run: |
+          app=$(find apps/shell/release -maxdepth 3 -name '*.app' -type d | head -1)
+          echo "app: $app"
+          du -sh "$app"
+          du -sh "$app"/Contents/Frameworks/* "$app"/Contents/Resources/* | sort -h | tail -15
+          ls "$app/Contents/Frameworks/Electron Framework.framework/Resources" | grep lproj
+          echo "symlinked module assets: $(find "$app/Contents/Resources/modules" -type l | wc -l)"
+          file "$app/Contents/MacOS/"*
+          lipo -archs "$app/Contents/Resources/native/xlsx-sidecar"
+          lipo -archs "$(find "$app/Contents/Resources" -name vision-ocr -type f | head -1)"
+          ls -l apps/shell/release/*.dmg apps/shell/release/*.zip
+
+      - name: Upload dmg and zip
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DTOffice-macos-arm64
+          path: |
+            apps/shell/release/*.dmg
+            apps/shell/release/*.zip
+          if-no-files-found: error
+          retention-days: 14

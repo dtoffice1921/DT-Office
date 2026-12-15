@@ -6,7 +6,7 @@
   "homepage": "https://github.com/dtoffice1921/DT-Office",
   "private": true,
   "description": "Unified DTOffice shell: one app hosting the docs and sheets modules behind a home/launcher window",
-  "main": "out/main/index.js",
+  "main": "out/main/boot.js",
   "desktopName": "genoffice.desktop",
   "scripts": {
     "dev": "electron-vite dev --watch",

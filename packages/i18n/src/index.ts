@@ -51,6 +51,23 @@ export function isLang(value: unknown): value is Lang {
   return typeof value === 'string' && (LANGS as readonly string[]).includes(value)
 }
 
+/**
+ * the first supported UI language among the system's preferred languages (most preferred
+ * first), else `fallback` normalized. Use this rather than Electron's app.getLocale(): that
+ * only returns locales whose Chromium language pack ships with the app, and the packaged app
+ * keeps just English and Vietnamese packs.
+ */
+export function langFromPreferred(preferred: readonly string[], fallback?: string | null): Lang {
+  for (const raw of preferred) {
+    const value = raw?.trim().toLowerCase()
+    if (!value) continue
+    if (value === 'en' || /^en[-_]/.test(value)) return 'en'
+    const lang = normalizeLang(value)
+    if (lang !== 'en') return lang
+  }
+  return normalizeLang(fallback)
+}
+
 /** map a raw locale string ('zh-CN', 'zh-Hans', 'ja-JP', 'ko-KR', …) to a supported Lang */
 export function normalizeLang(raw: string | null | undefined): Lang {
   const value = raw?.trim().toLowerCase()

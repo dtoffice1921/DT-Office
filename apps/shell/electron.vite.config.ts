@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'electron-vite'
@@ -9,6 +10,22 @@ export default defineConfig({
   main: {
     // node:sqlite is a Node 22+ builtin the bundler's builtin list may predate
     build: { rollupOptions: { external: ['node:sqlite'] } },
+    plugins: [
+      {
+        // out/main/boot.js is package.json "main": it turns on Node's compile
+        // cache, then loads index.js. Emitted verbatim (not bundled) so the
+        // main bundle's chunk layout stays exactly as before.
+        name: 'emit-boot-entry',
+        apply: 'build',
+        generateBundle() {
+          this.emitFile({
+            type: 'asset',
+            fileName: 'boot.js',
+            source: readFileSync(resolve(__dirname, 'src/main/boot.cjs'), 'utf8'),
+          })
+        },
+      },
+    ],
   },
   preload: {
     build: {

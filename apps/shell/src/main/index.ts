@@ -91,7 +91,14 @@ import menuHtmlIcon1x from './assets/menu-html.png?asset'
 import menuHtmlIcon2x from './assets/menu-html@2x.png?asset'
 import menuHomeIcon1x from './assets/menu-home.png?asset'
 import menuHomeIcon2x from './assets/menu-home@2x.png?asset'
-import { createI18n, isLang, normalizeLang, setUiLang, type Lang } from '@dtoffice/i18n'
+import {
+  createI18n,
+  isLang,
+  langFromPreferred,
+  normalizeLang,
+  setUiLang,
+  type Lang,
+} from '@dtoffice/i18n'
 import {
   DEFAULT_SAVE_DIR_KEY,
   DROP_OPEN_CHANNEL,
@@ -621,7 +628,7 @@ function currentLang(): Lang {
   }
   const saved = readAppSettings(APP_SETTINGS_PATH()).language
   if (isLang(saved)) uiLang = saved
-  uiLang ??= normalizeLang(app.getLocale())
+  uiLang ??= langFromPreferred(app.getPreferredSystemLanguages(), app.getLocale())
   setUiLang(uiLang)
   return uiLang
 }

@@ -30,16 +30,20 @@
 // inside a vm sandbox (the packaging tests) that has no Buffer global.
 const { Buffer } = require('node:buffer')
 const { execFileSync } = require('node:child_process')
+const { createHash } = require('node:crypto')
 const {
   closeSync,
   existsSync,
+  lstatSync,
   openSync,
+  readdirSync,
   readFileSync,
   readSync,
   renameSync,
   rmSync,
+  symlinkSync,
 } = require('node:fs')
-const { join } = require('node:path')
+const { dirname, join, relative } = require('node:path')
 
 function normalizeHttpsBaseUrl(name, value) {
   if (!value || !value.trim()) return null
@@ -81,13 +85,13 @@ const hasMacDeveloperIdSigning =
   process.env.CSC_IDENTITY_AUTO_DISCOVERY !== 'false' &&
   Boolean(
     process.env.CSC_LINK ||
-      process.env.CSC_NAME ||
-      process.env.APPLE_KEYCHAIN_PROFILE ||
-      (process.env.APPLE_ID &&
-        process.env.APPLE_APP_SPECIFIC_PASSWORD &&
-        process.env.APPLE_TEAM_ID) ||
-      (process.env.DTOFFICE_REQUIRE_APP_CODESIGN ?? process.env.GENOFFICE_REQUIRE_APP_CODESIGN) ===
-        '1',
+    process.env.CSC_NAME ||
+    process.env.APPLE_KEYCHAIN_PROFILE ||
+    (process.env.APPLE_ID &&
+      process.env.APPLE_APP_SPECIFIC_PASSWORD &&
+      process.env.APPLE_TEAM_ID) ||
+    (process.env.DTOFFICE_REQUIRE_APP_CODESIGN ?? process.env.GENOFFICE_REQUIRE_APP_CODESIGN) ===
+      '1',
   )
 
 // DTOFFICE_WIN_ARM64=1 — package the Windows ARM64 installer instead of x64.
@@ -156,7 +160,6 @@ function assertExtraResourceSources() {
     '../../node_modules/electron/dist/LICENSES.chromium.html',
     '../../node_modules/@embedpdf/pdfium/dist/pdfium.wasm',
     '../../node_modules/harfbuzzjs/dist/harfbuzz-subset.wasm',
-    '../../node_modules/@rhwp/core/rhwp_bg.wasm',
   ]) {
     if (!existsSync(join(__dirname, rel))) {
       throw new Error(
@@ -600,41 +603,13 @@ const FILE_ASSOCIATIONS = [
   },
 ]
 
-// Chromium .pak (hyphenated) and macOS .lproj (underscore regional) locales covering all
-// 22 UI languages in packages/i18n (`LANGS`) while always retaining `en-US` (`en.lproj`).
-const ELECTRON_LANGUAGES = [
-  'en-US',
-  'en-GB',
-  'en_GB',
-  'zh-CN',
-  'zh_CN',
-  'zh-TW',
-  'zh_TW',
-  'pt-BR',
-  'pt_BR',
-  'pt-PT',
-  'pt_PT',
-  'es',
-  'es-419',
-  'es_419',
-  'ja',
-  'ko',
-  'fr',
-  'de',
-  'th',
-  'id',
-  'ru',
-  'ar',
-  'it',
-  'pl',
-  'cs',
-  'nl',
-  'ms',
-  'he',
-  'hi',
-  'vi',
-  'tr',
-]
+// Chromium .pak (hyphenated) and macOS .lproj locales shipped with the app. Only English and
+// Vietnamese are kept: these packs hold Chromium's own built-in strings (spellcheck menu items,
+// native dialogs), not DT Office's UI, which keeps all its languages through packages/i18n and
+// picks one from app.getPreferredSystemLanguages() (app.getLocale() only reports shipped packs).
+// Dropping the other packs saves ~17 MB installed; with another UI language those few
+// Chromium strings fall back to English. `en-US` (`en.lproj`) is always retained.
+const ELECTRON_LANGUAGES = ['en-US', 'vi']
 
 const VALID_BUILD_COMPRESSIONS = ['store', 'normal', 'maximum']
 const VALID_DMG_FORMATS = ['UDRW', 'UDRO', 'UDCO', 'UDZO', 'UDBZ', 'ULFO']
@@ -706,11 +681,8 @@ const config = {
       from: '../../node_modules/harfbuzzjs/dist/harfbuzz-subset.wasm',
       to: 'wasm/hb-subset.wasm',
     },
-    // .hwp import (packages/hwp2docx/src/hwp.ts): rhwp reads HWP binaries into HWPX
-    {
-      from: '../../node_modules/@rhwp/core/rhwp_bg.wasm',
-      to: 'wasm/rhwp_bg.wasm',
-    },
+    // .hwp import (packages/hwp2docx/src/hwp.ts) reads rhwp's wasm from the CLI's
+    // own copy (Resources/cli/node_modules/@rhwp/core), so it is not shipped twice.
     // dtoffice command line: runs on the app binary with ELECTRON_RUN_AS_NODE,
     // so the RunAsNode fuse must stay enabled.
     // Layout (Resources/cli next to wasm/, native/, ocr/) is what
@@ -968,6 +940,7 @@ const config = {
     ensureThirdPartyNotices()
     assertModuleTreesPresent()
     ensureCliBundleCarriesAppVersion()
+    asciiEscapeBundles()
     if (context.electronPlatformName === 'darwin') {
       if (includeMacX64) {
         assertUniversalSidecar()
@@ -1021,8 +994,85 @@ const config = {
   // slices (~10.5 MiB) never ship in mac-arm64 installers, then ad-hoc sign and verify.
   afterPack: async (context) => {
     thinMacSidecarIfArm64Only(context)
+    dedupeModuleAssets(context)
   },
   afterAllArtifactBuild: 'build/notarize-dmg.js',
+}
+
+/** Packed Resources directory of the app electron-builder just laid out. */
+function packedResourcesDir(context) {
+  if (context.electronPlatformName === 'darwin') {
+    const appName = context?.packager?.appInfo?.productFilename ?? config.productName
+    return join(context.appOutDir, `${appName}.app`, 'Contents', 'Resources')
+  }
+  return join(context.appOutDir, 'resources')
+}
+
+/**
+ * Each editor module is a separate renderer build, so shared assets (the Carlito
+ * fonts, the pdf.js worker, the pdf chunk) land byte-identical in several
+ * Resources/modules/<module>/renderer trees, ~9 MB in all. Keep the first copy
+ * and turn the others into relative symlinks to it. The renderer protocol
+ * serves files through net.fetch(file://), which follows the link, and both the
+ * mac bundle signature and the zip/dmg keep symlinks. Windows (NSIS) gets
+ * no symlinks and keeps the plain copies. Runs before signing.
+ */
+const DEDUPE_MIN_BYTES = 64 * 1024
+
+function dedupeModuleAssets(context) {
+  if (context.electronPlatformName === 'win32') return
+  const modulesDir = join(packedResourcesDir(context), 'modules')
+  try {
+    if (!lstatSync(modulesDir).isDirectory()) return
+  } catch {
+    return
+  }
+  const bySize = new Map()
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    )) {
+      const path = join(dir, entry.name)
+      if (entry.isDirectory()) walk(path)
+      else if (entry.isFile()) {
+        const size = lstatSync(path).size
+        if (size < DEDUPE_MIN_BYTES) continue
+        if (!bySize.has(size)) bySize.set(size, [])
+        bySize.get(size).push(path)
+      }
+    }
+  }
+  walk(modulesDir)
+  let saved = 0
+  for (const [size, paths] of bySize) {
+    if (paths.length < 2) continue
+    const firstByHash = new Map()
+    for (const path of paths) {
+      const hash = createHash('sha256').update(readFileSync(path)).digest('hex')
+      const keep = firstByHash.get(hash)
+      if (!keep) {
+        firstByHash.set(hash, path)
+        continue
+      }
+      rmSync(path)
+      symlinkSync(relative(dirname(path), keep), path)
+      saved += size
+    }
+  }
+  if (saved > 0) {
+    console.log(`  • deduplicated module assets  saved=${(saved / 1e6).toFixed(1)} MB`)
+  }
+}
+
+// Rewrites every built bundle (apps/*/out) so its source is pure ASCII, with each other
+// character as a \u escape of the same value. V8 and Blink keep a script's source at two
+// bytes per character once any character is above U+00FF; the shell main bundle alone is
+// 13 MB, so this saves ~25 MB of RAM with a document open. Runs at beforePack so every
+// packaging path (dist:*, release:*) packs the rewritten files, whichever build ran last.
+function asciiEscapeBundles() {
+  execFileSync(process.execPath, [join(__dirname, '../../tools/ascii-bundles.mjs')], {
+    stdio: 'inherit',
+  })
 }
 
 function thinMacSidecarIfArm64Only(context) {

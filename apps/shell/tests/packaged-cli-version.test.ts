@@ -1,6 +1,15 @@
-import { readFileSync } from 'node:fs'
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { createRequire } from 'node:module'
-import { resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
 
@@ -281,6 +290,36 @@ describe('linux sidecar architecture guard', () => {
     )
   })
 
+  it('replaces byte-identical module assets with relative symlinks after packing', async () => {
+    const { config } = loadConfig({ baked: shellPackage.version })
+    const appOutDir = mkdtempSync(join(tmpdir(), 'dedupe-'))
+    try {
+      const modules = join(appOutDir, 'resources', 'modules')
+      const big = Buffer.alloc(70 * 1024, 7)
+      const other = Buffer.alloc(70 * 1024, 8)
+      for (const [rel, data] of [
+        ['docs/renderer/assets/font.ttf', big],
+        ['sheets/renderer/assets/font.ttf', big],
+        ['slides/renderer/assets/same-size.ttf', other],
+        ['pdf/renderer/assets/small.js', Buffer.from('x')],
+      ] as const) {
+        mkdirSync(dirname(join(modules, rel)), { recursive: true })
+        writeFileSync(join(modules, rel), data)
+      }
+      await config.afterPack({ electronPlatformName: 'linux', appOutDir })
+      const dup = join(modules, 'sheets/renderer/assets/font.ttf')
+      expect(lstatSync(dup).isSymbolicLink()).toBe(true)
+      expect(readlinkSync(dup)).toBe(
+        join('..', '..', '..', 'docs', 'renderer', 'assets', 'font.ttf'),
+      )
+      expect(readFileSync(dup)).toEqual(big)
+      expect(lstatSync(join(modules, 'docs/renderer/assets/font.ttf')).isFile()).toBe(true)
+      expect(lstatSync(join(modules, 'slides/renderer/assets/same-size.ttf')).isFile()).toBe(true)
+    } finally {
+      rmSync(appOutDir, { recursive: true, force: true })
+    }
+  })
+
   it('thins fat xlsx-sidecar to arm64 and re-signs ad-hoc on arm64-only darwin builds (leaving universal builds untouched)', async () => {
     const { config, execCalls } = loadConfig({
       baked: shellPackage.version,
@@ -357,32 +396,12 @@ describe('linux sidecar architecture guard', () => {
     }
   })
 
-  it('trims Electron locales to supported i18n languages (with regional variants and en-US fallback)', async () => {
-    const { LANGS } = await import('@dtoffice/i18n')
+  it('trims Electron locales to English and Vietnamese only', () => {
     const { config } = loadConfig({ baked: shellPackage.version })
-    const langs = config.electronLanguages ?? []
-    expect(langs).toContain('en-US')
-    const lower = new Set(langs.map((l) => l.toLowerCase()))
-
-    // Every i18n language must resolve to at least one matching Chromium locale token
-    for (const appLang of LANGS) {
-      if (appLang === 'zh') {
-        expect(lower.has('zh-cn') && lower.has('zh_cn')).toBe(true)
-      } else if (appLang === 'zh-TW') {
-        expect(lower.has('zh-tw') && lower.has('zh_tw')).toBe(true)
-      } else if (appLang === 'pt') {
-        expect(lower.has('pt-br') && lower.has('pt_br')).toBe(true)
-        expect(lower.has('pt-pt') && lower.has('pt_pt')).toBe(true)
-      } else if (appLang === 'en') {
-        expect(lower.has('en-us') && lower.has('en-gb') && lower.has('en_gb')).toBe(true)
-      } else if (appLang === 'es') {
-        expect(lower.has('es') && lower.has('es-419') && lower.has('es_419')).toBe(true)
-      } else {
-        expect(lower.has(appLang.toLowerCase())).toBe(true)
-      }
-    }
-    expect(lower.has('af')).toBe(false)
-    expect(lower.has('uk')).toBe(false)
+    const langs = (config.electronLanguages ?? []).map((l) => l.toLowerCase())
+    expect(langs).toContain('en-us')
+    expect(langs).toContain('vi')
+    expect(langs.length).toBe(2)
   })
 
   it('narrows app.asar exclusions to electron-updater/builder-util-runtime maps & non-license docs while preserving LICENSE/NOTICE', () => {

@@ -130,3 +130,14 @@ export function firstChangedTopLevelIndex(tr: Transaction): number | null {
   if (unknown || min === Infinity) return null
   return tr.doc.resolve(Math.max(0, Math.min(min, tr.doc.content.size))).index(0)
 }
+
+/** a block was added or removed, or took / lost a page break before it */
+export function movesPages(tr: Transaction): boolean {
+  if (tr.before.childCount !== tr.doc.childCount) return true
+  const i = firstChangedTopLevelIndex(tr)
+  if (i === null) return false
+  return (
+    (tr.before.maybeChild(i)?.attrs.pageBreakBefore === true) !==
+    (tr.doc.maybeChild(i)?.attrs.pageBreakBefore === true)
+  )
+}

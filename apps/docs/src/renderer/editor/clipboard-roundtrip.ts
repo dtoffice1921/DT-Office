@@ -17,7 +17,9 @@ import {
 } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/core'
 import type { EditorState } from '@tiptap/pm/state'
+import type { EditorView } from '@tiptap/pm/view'
 import { parseLazyMediaUrl } from '@dtoffice/docx-engine'
+import { writePageLayout } from './clipboard-layout'
 import { PERSISTABLE_IMAGE_URL } from './persistable-image'
 
 const DEFAULT_MAX_PASTE_IMAGE_WIDTH_PX = 580
@@ -708,7 +710,30 @@ export function createClipboardSerializer(
   wrapSimple('docCellBoxes', DOC_CELL_BOXES_RESTORE_KEYS, true)
   wrapSimple('docNestedTable', DOC_NESTED_TABLE_RESTORE_KEYS, true)
 
-  return new DOMSerializer(nodes, base.marks)
+  const serializer = new DOMSerializer(nodes, base.marks)
+  const serialize = serializer.serializeFragment.bind(serializer)
+  serializer.serializeFragment = (fragment, options, target) => {
+    const dom = serialize(fragment, options, target)
+    writePageLayout(fragment, dom)
+    return dom
+  }
+  return serializer
+}
+
+/**
+ * Pull a selection the browser already shows, but ProseMirror has not read
+ * yet, into the editor state. `selectionchange` arrives asynchronously, so a
+ * copy or cut pressed right after a keyboard selection still saw an empty
+ * state selection; ProseMirror then left the event to the browser, whose HTML
+ * carries no picture payload, and the pasted picture was lost on save.
+ */
+export function syncPendingDomSelection(view: EditorView): void {
+  const observer = (
+    view as unknown as { domObserver?: { forceFlush(): void; flush(): void } } | undefined
+  )?.domObserver
+  // forceFlush runs a delayed flush, which would otherwise make flush() a no-op
+  observer?.forceFlush()
+  observer?.flush()
 }
 
 function isSelectionInsideTableCell(state: EditorState): boolean {

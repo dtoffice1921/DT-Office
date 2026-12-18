@@ -4,7 +4,8 @@
  * per-renderer sessions, snapshot undo/redo history, runtime paths, window
  * references, and RenderSlide rebuild helpers.
  */
-import { BrowserWindow, webContents } from 'electron'
+import { app, BrowserWindow, webContents } from 'electron'
+import { devRendererUrl } from '@dtoffice/electron-utils'
 import type { WebContents } from 'electron'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -35,13 +36,13 @@ export interface RuntimePaths {
 
 export const runtime: RuntimePaths = {
   preloadPath: join(__dirname, '../preload/index.js'),
-  rendererDevUrl: process.env.ELECTRON_RENDERER_URL,
+  rendererDevUrl: devRendererUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL),
   rendererFilePath: join(__dirname, '../renderer/index.html'),
 }
 
 export function configureSlidesRuntime(paths: RuntimePaths): void {
   runtime.preloadPath = paths.preloadPath
-  runtime.rendererDevUrl = paths.rendererDevUrl
+  runtime.rendererDevUrl = devRendererUrl(app.isPackaged, paths.rendererDevUrl)
   runtime.rendererFilePath = paths.rendererFilePath
   runtime.openGeneratedPath = paths.openGeneratedPath
 }

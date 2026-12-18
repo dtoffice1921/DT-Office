@@ -1,3 +1,4 @@
+import { trustedIpcEvent } from '../../../fixtures/trusted-ipc-event'
 import { tmpdir } from 'node:os'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -48,7 +49,7 @@ import type { ActionCtx } from '../src/renderer/action-context'
 import type { RenderSlide } from '@dtoffice/pptx-render'
 
 const WC = 1
-const event = { sender: { id: WC } } as never
+const event = trustedIpcEvent({ id: WC }, 'genoffice-app://slides/index.html') as never
 
 /** Forward a renderer call straight into the real main-process handler. */
 function ipc(channel: string, ...args: unknown[]): unknown {

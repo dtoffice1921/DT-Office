@@ -1,3 +1,4 @@
+import { trustedIpcEvent } from '../../../fixtures/trusted-ipc-event'
 import { existsSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -91,7 +92,7 @@ function writeSparsePdf(path: string, bytes: number): void {
 
 const invokeMerge = (request: MergePdfRequest): Promise<MergePdfResult> =>
   handlers.get(PDF_CHANNELS.mergePdf)!(
-    { sender: { id: lastWebContents.id } },
+    trustedIpcEvent({ id: lastWebContents.id }, 'genoffice-app://pdf/index.html'),
     request,
   ) as Promise<MergePdfResult>
 

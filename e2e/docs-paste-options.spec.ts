@@ -1,6 +1,9 @@
 import { test, expect } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
+// macOS has no Ctrl+End: Cmd+Down moves the caret to the end of the document
+const DOC_END = process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End'
+
 /**
  * Post-paste "Paste options" chip (Word parity): after pasting foreign web
  * HTML the chip appears at the paste point and re-applies the same payload
@@ -91,7 +94,7 @@ test.describe('docs paste options chip', () => {
           },
           { html: WEB_TWO_PARAS, text: WEB_TEXT },
         )
-        await editorPage.keyboard.press('Control+v')
+        await editorPage.keyboard.press('ControlOrMeta+v')
         await editorPage.waitForTimeout(400)
       }
 
@@ -138,7 +141,7 @@ test.describe('docs paste options chip', () => {
       await expect(chip).toBeHidden()
       // focus back in the document before driving the caret
       await editorPage.locator('.doc-page').click()
-      await editorPage.keyboard.press('Control+End')
+      await editorPage.keyboard.press(DOC_END)
       await editorPage.keyboard.press('Enter')
       await paste()
       state = await runs()

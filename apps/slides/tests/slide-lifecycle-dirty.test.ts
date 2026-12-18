@@ -1,3 +1,4 @@
+import { trustedIpcEvent } from '../../../fixtures/trusted-ipc-event'
 import { tmpdir } from 'node:os'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -46,7 +47,7 @@ import { sessions, type Session } from '../src/main/session-state'
 
 const WC = 1
 const FIT = 1280
-const event = { sender: { id: WC } } as never
+const event = trustedIpcEvent({ id: WC }, 'genoffice-app://slides/index.html') as never
 
 function call(channel: string, ...args: unknown[]): unknown {
   const fn = handlers.get(channel)

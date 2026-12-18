@@ -32,6 +32,7 @@ const errors = {
   missing: 'missing',
   exists: 'exists',
   failed: 'failed',
+  trashFailed: 'trash failed',
 }
 
 let root: string
@@ -211,14 +212,22 @@ describe('rebasePath', () => {
 })
 
 describe('movePathsInto', () => {
-  it('moves files and folders, reporting old → new paths', () => {
+  it('moves files and folders, reporting old → new paths', async () => {
     const file = touch('report.docx')
     mkdirSync(join(root, 'src'))
     const nested = touch('src/deep.md')
     mkdirSync(join(root, 'dest'))
-    const result = movePathsInto([file, join(root, 'src')], join(root, 'dest'), 'ask', errors, {
-      replaceExisting: () => ({ commit: () => {}, rollback: () => {} }),
-    })
+    const result = await movePathsInto(
+      [file, join(root, 'src')],
+      join(root, 'dest'),
+      'ask',
+      errors,
+      {
+        trashItem: async () => {
+          throw new Error('unexpected replacement')
+        },
+      },
+    )
     expect(result.conflicts).toEqual([])
     expect(result.failed).toEqual([])
     expect(result.moved).toEqual([
@@ -231,32 +240,40 @@ describe('movePathsInto', () => {
     )
   })
 
-  it("with policy 'ask' leaves collisions alone and reports them", () => {
+  it("with policy 'ask' leaves collisions alone and reports them", async () => {
     const file = touch('report.docx', 'new')
     touch('dest/report.docx', 'old')
-    const result = movePathsInto([file], join(root, 'dest'), 'ask', errors, {
-      replaceExisting: () => ({ commit: () => {}, rollback: () => {} }),
+    const result = await movePathsInto([file], join(root, 'dest'), 'ask', errors, {
+      trashItem: async () => {
+        throw new Error('unexpected replacement')
+      },
     })
     expect(result.moved).toEqual([])
     expect(result.conflicts).toEqual([file])
   })
 
-  it("'keepBoth' renames the incoming item; 'replace' hands the old one to the caller first", () => {
+  it("'keepBoth' renames the incoming item; 'replace' hands the old one to the caller first", async () => {
     const a = touch('report.docx', 'new')
     touch('dest/report.docx', 'old')
-    const kept = movePathsInto([a], join(root, 'dest'), 'keepBoth', errors, {
-      replaceExisting: () => ({ commit: () => {}, rollback: () => {} }),
+    const kept = await movePathsInto([a], join(root, 'dest'), 'keepBoth', errors, {
+      trashItem: async () => {
+        throw new Error('unexpected replacement')
+      },
     })
     expect(kept.moved).toEqual([{ from: a, to: join(root, 'dest', 'report (2).docx') }])
 
     const b = touch('report.docx', 'newer')
     const replaced: string[] = []
     const committed: string[] = []
-    const result = movePathsInto([b], join(root, 'dest'), 'replace', errors, {
-      replaceExisting: (path) => {
+    const result = await movePathsInto([b], join(root, 'dest'), 'replace', errors, {
+      prepareReplacement: (path) => {
         replaced.push(path)
-        rmSync(path)
-        return { commit: () => committed.push(path), rollback: () => {} }
+        return () => committed.push(path)
+      },
+      trashItem: async (parked) => {
+        expect(readFileSync(parked, 'utf8')).toBe('old')
+        expect(committed).toEqual([])
+        renameSync(parked, join(root, 'trash'))
       },
     })
     expect(replaced).toEqual([join(root, 'dest', 'report.docx')])
@@ -264,49 +281,51 @@ describe('movePathsInto', () => {
     expect(result.moved).toEqual([{ from: b, to: join(root, 'dest', 'report.docx') }])
   })
 
-  it("'replace' puts the displaced target back when the move itself fails", () => {
+  it("'replace' puts the displaced target back when the move itself fails", async () => {
     const src = touch('report.docx', 'new')
     const target = touch('dest/report.docx', 'old')
-    const parked = join(root, 'dest', '.parked')
-    let rolledBack = false
-    const result = movePathsInto([src], join(root, 'dest'), 'replace', errors, {
-      replaceExisting: (path) => {
-        renameSync(path, parked)
-        // the source vanishes under us → moveOnDisk fails after the target was parked
-        rmSync(src)
-        return {
-          commit: () => {
-            throw new Error('must not commit a failed move')
-          },
-          rollback: () => {
-            rolledBack = true
-            renameSync(parked, path)
-          },
+    const result = await movePathsInto([src], join(root, 'dest'), 'replace', errors, {
+      prepareReplacement: () => {
+        renameSync(src, join(root, 'elsewhere'))
+        return () => {
+          throw new Error('must not commit a failed move')
         }
       },
+      trashItem: async () => {
+        throw new Error('must not trash a failed move')
+      },
     })
-    expect(rolledBack).toBe(true)
     expect(result.moved).toEqual([])
     expect(result.failed).toHaveLength(1)
     expect(existsSync(target)).toBe(true)
     expect(readFileSync(target, 'utf8')).toBe('old')
   })
 
-  it('refuses to move a folder into itself or a descendant and skips no-op moves', () => {
+  it('refuses to move a folder into itself or a descendant and skips no-op moves', async () => {
     mkdirSync(join(root, 'a', 'b'), { recursive: true })
     const file = touch('a/x.md')
-    const result = movePathsInto([join(root, 'a'), file], join(root, 'a', 'b'), 'ask', errors, {
-      replaceExisting: () => ({ commit: () => {}, rollback: () => {} }),
-    })
+    const result = await movePathsInto(
+      [join(root, 'a'), file],
+      join(root, 'a', 'b'),
+      'ask',
+      errors,
+      {
+        trashItem: async () => {
+          throw new Error('unexpected replacement')
+        },
+      },
+    )
     expect(result.failed).toEqual([{ path: join(root, 'a'), error: 'badArgs' }])
     expect(result.moved).toEqual([{ from: file, to: join(root, 'a', 'b', 'x.md') }])
-    const noop = movePathsInto(
+    const noop = await movePathsInto(
       [join(root, 'a', 'b', 'x.md')],
       join(root, 'a', 'b'),
       'ask',
       errors,
       {
-        replaceExisting: () => ({ commit: () => {}, rollback: () => {} }),
+        trashItem: async () => {
+          throw new Error('unexpected replacement')
+        },
       },
     )
     expect(noop).toEqual({ moved: [], conflicts: [], failed: [] })
@@ -314,17 +333,23 @@ describe('movePathsInto', () => {
     expect(isSelfOrDescendant(join(root, 'a'), join(root, 'ab'))).toBe(false)
   })
 
-  it('reports a missing source and a missing target', () => {
+  it('reports a missing source and a missing target', async () => {
     mkdirSync(join(root, 'dest'))
     const ghost = join(root, 'ghost.docx')
     expect(
-      movePathsInto([ghost], join(root, 'dest'), 'ask', errors, { replaceExisting: () => {} })
-        .failed,
+      (
+        await movePathsInto([ghost], join(root, 'dest'), 'ask', errors, {
+          trashItem: async () => {},
+        })
+      ).failed,
     ).toEqual([{ path: ghost, error: 'missing' }])
     const file = touch('real.docx')
     expect(
-      movePathsInto([file], join(root, 'nowhere'), 'ask', errors, { replaceExisting: () => {} })
-        .failed,
+      (
+        await movePathsInto([file], join(root, 'nowhere'), 'ask', errors, {
+          trashItem: async () => {},
+        })
+      ).failed,
     ).toEqual([{ path: file, error: 'missing' }])
   })
 })
@@ -348,16 +373,18 @@ describe('helpers', () => {
     expect(uniqueNameIn(root, 'report.docx')).toBe('report (2).docx')
   })
 
-  it("'keepBoth' appends the counter to a dotted folder name whole", () => {
+  it("'keepBoth' appends the counter to a dotted folder name whole", async () => {
     mkdirSync(join(root, 'src', 'v1.0'), { recursive: true })
     mkdirSync(join(root, 'dest', 'v1.0'), { recursive: true })
-    const moved = movePathsInto(
+    const moved = await movePathsInto(
       [join(root, 'src', 'v1.0')],
       join(root, 'dest'),
       'keepBoth',
       errors,
       {
-        replaceExisting: () => ({ commit: () => {}, rollback: () => {} }),
+        trashItem: async () => {
+          throw new Error('unexpected replacement')
+        },
       },
     )
     expect(moved.moved).toEqual([

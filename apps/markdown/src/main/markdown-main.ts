@@ -7,7 +7,7 @@ import {
   WebContentsView,
   app,
   dialog,
-  ipcMain,
+  ipcMain as electronIpcMain,
   net,
   protocol,
   safeStorage,
@@ -23,6 +23,8 @@ import {
   saveSanitizedAiSettingsToFile,
 } from '@dtoffice/ai-provider'
 import {
+  devRendererUrl,
+  guardedIpcMain,
   MAX_REMOTE_IMAGE_BYTES,
   configuredDefaultSaveDir,
   fetchRemoteImage,
@@ -110,6 +112,10 @@ import type {
   SaveMarkdownResult,
   SaveMode,
 } from '../shared/ipc'
+
+const ipcMain = guardedIpcMain(electronIpcMain, {
+  isPackaged: () => app.isPackaged,
+})
 
 const tDlg = createI18n({
   zh: {
@@ -424,7 +430,7 @@ interface RuntimePaths {
 let runtime: RuntimePaths = { preloadPath: '' }
 
 export function configureMarkdownRuntime(paths: RuntimePaths): void {
-  runtime = paths
+  runtime = { ...paths, rendererUrl: devRendererUrl(app.isPackaged, paths.rendererUrl) }
 }
 
 /** After a successful Markdown → PDF export: open the file in a PDF tab (shell)
@@ -1474,7 +1480,7 @@ export function startMarkdownStandalone(): void {
   installContextMenu(app, () => contextMenuLabels(getUiLang()))
   configureMarkdownRuntime({
     preloadPath: join(__dirname, '../preload/index.js'),
-    rendererUrl: process.env.ELECTRON_RENDERER_URL,
+    rendererUrl: devRendererUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL),
     rendererFile: join(__dirname, '../renderer/index.html'),
   })
   void app.whenReady().then(() => {

@@ -133,6 +133,21 @@ export function layoutParaOf(node: {
       return false
     }
     const name = child.type.name
+    // a header/footer page field is a run of digits, as hf-dom draws it outside
+    // editing; unlike bare text it has its own element to restore a size on
+    if (name === 'hfField') {
+      const mark = child.marks.find((m) => m.type.name === 'docTextStyle')
+      runs.push({
+        kind: 'text',
+        text: '0',
+        attrs: mark ? slotLaidAttrs(mark.attrs as LayoutRunAttrs) : null,
+        bare: false,
+        bold: child.marks.some((m) => m.type.name === 'bold'),
+        italic: child.marks.some((m) => m.type.name === 'italic'),
+        pageOrColBreak: false,
+      })
+      return false
+    }
     runs.push({
       kind: name === 'hardBreak' ? 'break' : name === 'docInlineImage' ? 'image' : 'other',
       text: '',

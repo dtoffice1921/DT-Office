@@ -1451,7 +1451,8 @@ interface PPrChild {
 /** w:spacing element for a ParaFormat ('' when nothing is set) — shared by body and table-cell paragraphs */
 function paraSpacingXml(format: ParaFormat): string {
   const attrs: string[] = []
-  if (format.spaceBefore && format.spaceBefore > 0) {
+  // explicit 0 overrides the style's space-before, same as w:after below
+  if (format.spaceBefore !== undefined && format.spaceBefore >= 0) {
     attrs.push(`w:before="${Math.round(format.spaceBefore)}"`)
   }
   // explicit "0" must be written back: a bare literal would not override a
@@ -1472,6 +1473,23 @@ function paraSpacingXml(format: ParaFormat): string {
     attrs.push(`w:line="${Math.round(format.lineSpacing * 240)}"`, 'w:lineRule="auto"')
   }
   return attrs.length > 0 ? `<w:spacing ${attrs.join(' ')}/>` : ''
+}
+
+/**
+ * pPr children an edit touched: the tags whose written form differs between the
+ * format as parsed and as edited. Passed to mergePPrFormat as `onlyTags`, so a
+ * paragraph whose format holds resolved (style-inherited) values rewrites only
+ * what the user changed and keeps the rest of its source pPr.
+ */
+export function changedPPrTags(format: ParaFormat, original: ParaFormat): Set<string> {
+  const byName = (f: ParaFormat) => new Map(formatPPrChildren(f).map((c) => [c.name, c.xml]))
+  const now = byName(format)
+  const before = byName(original)
+  const out = new Set<string>()
+  for (const name of new Set([...now.keys(), ...before.keys()])) {
+    if (now.get(name) !== before.get(name)) out.add(name)
+  }
+  return out
 }
 
 /** pPr children the ParaFormat model owns (rebuilt on format edits) */
@@ -1659,12 +1677,14 @@ const JC_TO_ALIGN: Record<string, ParaFormat['align']> = {
 function rawSpacingUnchanged(raw: string | undefined, f: ParaFormat): boolean {
   const rule = rawAttr(raw, 'w:lineRule') ?? 'auto'
   const line = parseInt(rawAttr(raw, 'w:line') ?? '', 10)
-  const before = parseInt(rawAttr(raw, 'w:before') ?? '', 10)
+  const beforeStr = rawAttr(raw, 'w:before')
+  const before = parseInt(beforeStr ?? '', 10)
   const afterStr = rawAttr(raw, 'w:after')
   const after = parseInt(afterStr ?? '', 10)
-  const rawBefore = before > 0 ? before : undefined
+  const rawBefore = beforeStr !== undefined && before >= 0 ? before : undefined
   const rawAfter = afterStr !== undefined && after >= 0 ? after : undefined
-  const fBefore = f.spaceBefore && f.spaceBefore > 0 ? Math.round(f.spaceBefore) : undefined
+  const fBefore =
+    f.spaceBefore !== undefined && f.spaceBefore >= 0 ? Math.round(f.spaceBefore) : undefined
   const fAfter =
     f.spaceAfter !== undefined && f.spaceAfter >= 0 ? Math.round(f.spaceAfter) : undefined
   if (rawBefore !== fBefore || rawAfter !== fAfter) return false
@@ -4376,7 +4396,7 @@ export function buildWordArtParagraphXml(opts: {
   return `<w:p><w:r>${alternateContent}</w:r></w:p>`
 }
 
-function runRPrXml(run: Run, insideLink: boolean): string {
+export function runRPrXml(run: Run, insideLink: boolean): string {
   // OOXML requires rPr children in schema order:
   // rStyle < rFonts < b < i < strike < color < sz < highlight < u < vertAlign
   if (run.rawRPr !== undefined) return mergeRPrModel(run.rawRPr, run, insideLink)

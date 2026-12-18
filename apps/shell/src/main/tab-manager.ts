@@ -46,7 +46,7 @@ import {
   setActiveSlidesWebContents,
   slidesIsDirty,
 } from '../../../slides/src/main/slides-main'
-import { rendererUrl, safeExternalUrl } from '@dtoffice/electron-utils'
+import { devRendererUrl, rendererUrl, safeExternalUrl } from '@dtoffice/electron-utils'
 import type { DocumentTabKind, OpenDocumentTab, TabKind, TabSummary } from '../shared/tabs-api'
 import { isSettledRect, tabStripHeight } from '../shared/tab-drag-geometry'
 import {
@@ -1140,7 +1140,7 @@ function createHelpView(): WebContentsView {
     return { action: 'deny' }
   })
   void view.webContents.loadURL(
-    rendererUrl(process.env.ELECTRON_RENDERER_URL, 'help', { mode: 'help' }),
+    rendererUrl(devRendererUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL), 'help', { mode: 'help' }),
   )
   return view
 }

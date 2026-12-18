@@ -5,6 +5,7 @@
  * atom nodes showing the live number; layout-table rows and floating boxes
  * stay display-only and are spliced back around the edited paragraphs.
  */
+import { runHfHistory } from './hf-history'
 import { Editor, Extension, Node } from '@tiptap/core'
 import { Plugin, PluginKey, TextSelection, type EditorState } from '@tiptap/pm/state'
 import { Fragment, Slice, type Node as PmModelNode, type ResolvedPos } from '@tiptap/pm/model'
@@ -616,14 +617,18 @@ export function insertHfPicture(
 }
 
 export function insertHfField(editor: Editor, kind: HfFieldKind): void {
-  editor.chain().focus().insertContent({ type: 'hfField', attrs: { kind } }).run()
+  editor
+    .chain()
+    .focus(undefined, { scrollIntoView: false })
+    .insertContent({ type: 'hfField', attrs: { kind } })
+    .run()
 }
 
 /** DATE / TIME / FILENAME: cached result text under the instrField mark, like the body */
 export function insertHfInstrField(editor: Editor, instr: string, value: string): void {
   editor
     .chain()
-    .focus()
+    .focus(undefined, { scrollIntoView: false })
     .insertContent({
       type: 'text',
       text: value || ' ',
@@ -636,7 +641,8 @@ export function insertHfInstrField(editor: Editor, instr: string, value: string)
 export const HF_COMMIT_EVENT = 'ai-docs-commit-tables'
 
 /** focus moving here keeps the header editor open (ribbon formatting acts on it, Word-style) */
-const KEEP_OPEN_SELECTOR = '.ribbon, [data-rb-panel], .modal, .modal-backdrop, .ctx-menu'
+const KEEP_OPEN_SELECTOR =
+  '.ribbon, [data-rb-panel], .mini-toolbar, .modal, .modal-backdrop, .ctx-menu'
 
 export interface HfEditorHandle {
   editor: Editor
@@ -703,7 +709,26 @@ export function mountHfEditor(
         })
         return nextSlice
       },
+      handleDOMEvents: {
+        beforeinput: (_view, event) => {
+          if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') return false
+          event.preventDefault()
+          runHfHistory(editor, event.inputType === 'historyRedo')
+          return true
+        },
+      },
       handleKeyDown: (view, event) => {
+        // Do not let an empty strip history fall through to the body or Blink.
+        if (
+          !event.isComposing &&
+          !event.altKey &&
+          (event.metaKey || event.ctrlKey) &&
+          (event.key.toLowerCase() === 'z' || event.key.toLowerCase() === 'y')
+        ) {
+          event.preventDefault()
+          runHfHistory(editor, event.shiftKey || event.key.toLowerCase() === 'y')
+          return true
+        }
         if (
           (event.key === 'End' || event.key === 'Home') &&
           !event.shiftKey &&
@@ -746,29 +771,28 @@ export function mountHfEditor(
     return JSON.stringify(doc) === initialSig ? null : hfValueFromDoc(doc, opts.value, initialDoc)
   }
   let exited = false
-  const onCommitEvent = () => {
-    const next = changed()
-    if (next) opts.onCommit(next)
-    exit()
-  }
+  const onCommitEvent = () => exit()
+  // The strip host is replaced by pagination. The editor DOM travels with
+  // its selection, so its listeners must travel with it too.
+  const surface = editor.view.dom
   const onFocusOut = (e: FocusEvent) => {
     const next = e.relatedTarget as HTMLElement | null
-    if (next && (host.contains(next) || next.closest(KEEP_OPEN_SELECTOR))) return
+    if (next && (surface.contains(next) || next.closest(KEEP_OPEN_SELECTOR))) return
     if (next) return exit()
     // no relatedTarget: either a real blur or Blink blurring the strip a
     // re-pagination is about to detach (dispatched synchronously, host still
     // connected). Decide once the removal has run: a detached host is re-hosted
     // or exited by its owner
     queueMicrotask(() => {
-      if (exited || !host.isConnected) return
-      if (document.activeElement && host.contains(document.activeElement)) return
+      if (exited || !surface.isConnected) return
+      if (document.activeElement && surface.contains(document.activeElement)) return
       exit()
     })
   }
   const close = (commit: boolean) => {
     if (exited) return
     exited = true
-    host.removeEventListener('focusout', onFocusOut)
+    surface.removeEventListener('focusout', onFocusOut)
     window.removeEventListener(HF_COMMIT_EVENT, onCommitEvent)
     const next = commit ? changed() : null
     dropActiveSubEditor(editor)
@@ -777,8 +801,8 @@ export function mountHfEditor(
     opts.onExit()
   }
   const exit = () => close(true)
-  host.addEventListener('focusout', onFocusOut)
+  surface.addEventListener('focusout', onFocusOut)
   window.addEventListener(HF_COMMIT_EVENT, onCommitEvent)
-  editor.commands.focus('end')
+  editor.commands.focus('end', { scrollIntoView: false })
   return { editor, changed, exit, discard: () => close(false) }
 }

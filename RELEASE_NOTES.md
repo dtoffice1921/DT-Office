@@ -1,5 +1,31 @@
 # Ghi chú phát hành DTOffice
 
+## 1.1.1
+
+### Sửa lỗi Docs (Word)
+
+- **Hoàn tác qua lần lưu:** sau khi lưu (Cmd+S hoặc tự lưu), Cmd+Z vẫn hoàn tác được những gì đã gõ, xoá trước đó, kể cả sửa đầu/chân trang và thiết lập trang. Bước hoàn tác được chuyển sang mốc của tệp vừa lưu nên lưu lại vẫn ra tệp đúng.
+- **Giữ vị trí cuộn và bố cục:** lưu, gõ hoặc xoá không còn làm màn hình nhảy xa (lỗi ở mức thu phóng 100%), Cmd+Return và thêm, xoá đoạn dàn trang ngay nên khung trang không còn lệch so với nội dung.
+- **Xoá lùi qua ngắt trang:** xoá ở đầu tiêu đề đứng sau đoạn chỉ có ngắt trang thì bỏ ngắt trang, tiêu đề giữ nguyên định dạng; trang trước không còn bị co ngắn, dấu góc lề tính theo lề của từng trang (tài liệu có cả trang dọc và ngang).
+- **Đầu/chân trang:** số trang (PAGE, NUMPAGES, SECTIONPAGES) giữ định dạng khi lưu và hiện đúng cỡ; ô cỡ chữ của thanh nổi dùng được trong đầu/chân trang; chân trang không còn trống sau khi đổi cỡ chữ; sửa rồi lưu chân trang không còn làm mất kiểu đoạn (`pStyle`) hay thêm khoảng cách `w:after="200"`.
+- **Dán và sao chép:** giữ khổ giấy, lề và bảng rộng khi dán vào tài liệu trống; giữ ảnh khi sao chép ngay sau khi chọn bằng bàn phím; hoàn tác trong đầu/chân trang tách riêng khỏi thân văn bản; đánh số section lưu đúng.
+
+### Shell, bảo mật và phụ thuộc
+
+- Thùng rác của Home: hoàn tác thay thế khi hệ điều hành từ chối chuyển tệp gốc vào thùng rác; mục bị thay thế vẫn hiện và nhận ra được trong thùng rác.
+- Kiểm tra khung IPC và bỏ qua cấu hình ghi đè renderer ở bản đóng gói; chỉ nạp biến môi trường và di chuyển khoá AI trong hồ sơ của app.
+- Cập nhật Electron 43.9.2 và Vite 7.3.8; bỏ phụ thuộc thừa `opentype.js` của `pptx-render`.
+
+### Đóng gói
+
+- Bản cài nhỏ hơn (.dmg macOS arm64 khoảng 171,7 MB, giảm khoảng 12 MB): chỉ giữ gói ngôn ngữ Chromium tiếng Anh và tiếng Việt (giao diện DT Office vẫn đủ 22 thứ tiếng), bỏ tệp `rhwp_bg.wasm` trùng, thay tệp trùng trong `Resources/modules` bằng liên kết.
+- Tốn ít RAM hơn: các tệp JavaScript lớn được viết lại bằng mã thoát `\uXXXX` để V8 lưu mã nguồn một byte mỗi ký tự.
+- Tiếng giao diện lần đầu mở app lấy từ `app.getPreferredSystemLanguages()` (hàm `langFromSystem`).
+
+### Lưu ý
+
+- Vẫn chỉ kiểm thử trên macOS arm64, ký ad-hoc, chưa notarize (như bản 1.1.0).
+
 ## 1.1.0
 
 ### Sửa lỗi chức năng & hồi quy

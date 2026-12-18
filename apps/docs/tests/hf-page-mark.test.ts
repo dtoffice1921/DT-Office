@@ -7,6 +7,7 @@ import {
   hfTabLines,
   hfTabOverflowPx,
   hfTabSegments,
+  hfValueSig,
   hfWithoutPageMarks,
   makeGapHfEl,
 } from '../src/renderer/editor/hf-dom'
@@ -520,5 +521,20 @@ describe('hfFromPart emptiness', () => {
     expect(hfFromPart(part)).toEqual({ text: '', pageNumber: false, paras: undefined })
     expect(hfFromPart({ text: '', hasPageNumber: false, paras: [] })).toBeNull()
     expect(hfFromPart(null)).toBeNull()
+  })
+})
+
+describe('strip signature (hfValueSig)', () => {
+  const footer = (run: object): HeaderFooter => ({
+    text: 'Page',
+    paras: [{ runs: [{ text: 'Page', ...run }] }],
+  })
+
+  it('changes with the formatting alone, not with the value object', () => {
+    const plain = hfValueSig(footer({}))
+    expect(hfValueSig(footer({}))).toBe(plain)
+    for (const run of [{ sizeHalfPoints: 26 }, { bold: true }, { color: 'FF0000' }])
+      expect(hfValueSig(footer(run))).not.toBe(plain)
+    expect(hfValueSig(null)).toBe('')
   })
 })

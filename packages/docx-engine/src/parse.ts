@@ -7813,13 +7813,18 @@ function hfParagraphs(
         (styleId ? styles?.get(styleId)?.display?.sizeHalfPoints : undefined))
       : undefined
     const emptyFont = blank ? hfEmptyMarkFont(pPr, ctx) : undefined
-    out.push({
+    const format: ParaFormat = {
       ...hfStyledParaFormat(pNode, ctx),
       ...(mergedStops ? { tabStops: mergedStops } : {}),
+      ...(emptySz ? { emptyRunSizeHalfPoints: emptySz } : {}),
+    }
+    const { effective: _effective, ...parsedFormat } = format
+    out.push({
+      ...format,
       ...(sawPtab ? { ptabAligns } : {}),
       ...(frameXAlign ? { frameXAlign } : {}),
-      ...(emptySz ? { emptyRunSizeHalfPoints: emptySz } : {}),
       ...(emptyFont ? { emptyRunFont: emptyFont } : {}),
+      parsedPPr: { xml: pPr ? serializeXNode(pPr) : '', format: parsedFormat },
       runs,
     })
     out.push(...anchoredBoxes)

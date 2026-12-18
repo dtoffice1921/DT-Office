@@ -47,12 +47,18 @@ export function resolveMiniToolbarTarget(
   const sub = getActiveSubEditor()
   const editor = sub ?? mainEditor
   if (!editor || editor.isDestroyed || !editor.isEditable) return null
+  const key = miniToolbarSelectionKey(mainEditor)
+  return key === null ? null : { editor, key }
+}
+
+/** identity of the text selection in the active editor, null without one */
+export function miniToolbarSelectionKey(mainEditor: Editor | null): string | null {
+  const sub = getActiveSubEditor()
+  const editor = sub ?? mainEditor
+  if (!editor || editor.isDestroyed) return null
   const sel = editor.state.selection
   if (sel.empty || sel instanceof NodeSelection) return null
-  return {
-    editor,
-    key: `${sub ? 's' : 'm'}:${sel.from}:${sel.to}`,
-  }
+  return `${sub ? 's' : 'm'}:${sel.from}:${sel.to}`
 }
 
 function unionRects(rects: ReadonlyArray<Rect>): Rect | null {

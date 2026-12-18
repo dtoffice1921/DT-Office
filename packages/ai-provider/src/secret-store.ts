@@ -9,6 +9,8 @@ import {
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 
+import { randomUUID } from 'node:crypto'
+import { appEnvPath } from './app-env'
 import { sanitizeAiSettings } from './ai-settings-guard'
 import { activeProvider, defaultAiSettings, resolveAiSettings } from './providers'
 import type { AiSettings, LegacyAiSettings } from './types'
@@ -635,24 +637,10 @@ function parseSimpleEnvValue(content: string, keyName: string): string {
   return ''
 }
 
-function stripEnvKey(content: string, keyName: string): { next: string; hadKey: boolean } {
-  let hadKey = false
-  const kept: string[] = []
-  for (const line of content.split(/\r?\n/)) {
-    const trimmed = line.trim()
-    const eqIdx = trimmed.indexOf('=')
-    if (
-      trimmed &&
-      !trimmed.startsWith('#') &&
-      eqIdx !== -1 &&
-      trimmed.slice(0, eqIdx).trim() === keyName
-    ) {
-      hadKey = true
-      continue
-    }
-    kept.push(line)
-  }
-  return { next: kept.join('\n').trim(), hadKey }
+// Leave ambiguous duplicates untouched and preserve unrelated lines byte-for-byte.
+function stripSingleGeminiKey(content: string): string | undefined {
+  const entry = /^[ \t]*GEMINI_API_KEY[ \t]*=.*(?:\r?\n|$)/gm
+  return content.match(entry)?.length === 1 ? content.replace(entry, '') : undefined
 }
 
 export interface MigrateSecretsOptions {
@@ -809,7 +797,7 @@ export function migrateLegacyPlaintextSecrets(
       if (!isEncryptedSecret(storedKey)) return false
       const verified = decryptSecret(storedKey, storage)
       if (!verified) return false
-      if (!hadExistingKey && verified !== cleanKey) return false
+      if (verified !== cleanKey) return false
       return true
     } catch {
       return false
@@ -835,21 +823,21 @@ export function migrateLegacyPlaintextSecrets(
     } catch {}
   }
 
+  const userData = dirname(options.primaryAiSettingsPath)
   for (const envPath of options.envPaths ?? []) {
-    if (!existsSync(envPath)) continue
+    if (!appEnvPath(userData, envPath)) continue
     try {
       const content = readFileSync(envPath, 'utf8')
       const key = parseSimpleEnvValue(content, 'GEMINI_API_KEY')
       const model = parseSimpleEnvValue(content, 'GEMINI_MODEL') || undefined
-      if (!key) continue
+      const next = stripSingleGeminiKey(content)
+      if (!key || next === undefined) continue
       if (persistGeminiKeyToPrimary(key, model)) {
-        const { next, hadKey } = stripEnvKey(content, 'GEMINI_API_KEY')
-        if (hadKey) {
-          if (!next) {
-            unlinkSync(envPath)
-          } else {
-            writeFileSync(envPath, `${next}\n`, { encoding: 'utf8', mode: 0o600 })
-          }
+        if (appEnvPath(userData, envPath) && readFileSync(envPath, 'utf8') === content) {
+          // Replace the entry atomically. Never truncate through a link or remove the file.
+          const tmp = join(userData, `.env.migration-${randomUUID()}`)
+          writeFileSync(tmp, next, { flag: 'wx', mode: 0o600 })
+          renameSync(tmp, envPath)
           summary.migratedEnvFiles += 1
         }
       }

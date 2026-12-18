@@ -1,4 +1,4 @@
-import type { SaveBlock } from '@dtoffice/docx-engine'
+import type { SaveBlock, SectionInfo } from '@dtoffice/docx-engine'
 
 export interface SectPrRewrite {
   /** the parsed sectPr fragment as it sits in the block's original bytes */
@@ -47,5 +47,31 @@ export function applySectPrRewrites(
       return { ...fb, xml: fb.xml.replace(rw.from, rw.to) }
     }
     return fb
+  })
+}
+
+/** A break inserted between source blocks needs its own key. Reusing the
+ * preceding paragraph's index would inject the new footer into that paragraph.
+ * The temporary key is never serialized and is replaced on the next parse. */
+export function pendingSectionEnd(
+  previousEnd: number,
+  lastOriginal: number | null,
+  ownerEnd: number,
+): number {
+  const left = Math.max(previousEnd, lastOriginal ?? -1)
+  return (left + Math.min(Math.floor(left) + 1, ownerEnd)) / 2
+}
+
+/** Bind newly generated break paragraphs to the matching section edits. */
+export function anchorPendingSections(blocks: SaveBlock[], sections: readonly SectionInfo[]) {
+  const pending = sections.filter((s) => s.pendingBreak)
+  if (!pending.length) return blocks
+  return blocks.map((block) => {
+    if (block.kind !== 'xml' || block.docxIndex !== undefined || !block.xml.includes('<w:sectPr'))
+      return block
+    const index = pending.findIndex((s) => s.sectPrXml && block.xml.includes(s.sectPrXml))
+    if (index < 0) return block
+    const [sec] = pending.splice(index, 1)
+    return { ...block, docxIndex: sec.lastBlockIndex }
   })
 }

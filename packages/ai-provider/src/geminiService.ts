@@ -1,4 +1,5 @@
 import { GoogleGenerativeAI } from '@google/generative-ai'
+import { appEnvPath } from './app-env'
 import { registerFallbackGeminiKeyResolver } from './providers'
 import {
   CLI_ENCRYPTED_KEY_HINT,
@@ -24,7 +25,7 @@ function parseEnvContent(content: string): void {
       ) {
         val = val.slice(1, -1)
       }
-      if (!process.env[key] && val) {
+      if ((key === 'GEMINI_API_KEY' || key === 'GEMINI_MODEL') && !process.env[key] && val) {
         process.env[key] = val
       }
     }
@@ -74,7 +75,6 @@ export function loadEnv(force = false): void {
     const os = require('os')
 
     const home = os.homedir()
-    const cwd = typeof process.cwd === 'function' ? process.cwd() : ''
     const roots = defaultUserConfigRoots(home)
     const appDataBase = roots.appDataBase
 
@@ -85,11 +85,6 @@ export function loadEnv(force = false): void {
         appSettingsPaths: roots.appSettingsPaths,
         primaryAiSettingsPath: roots.primaryAiSettingsPath,
         legacyConfigPath: roots.legacyConfigPath,
-        envPaths: [
-          path.join(appDataBase, 'DTOffice', '.env'),
-          path.join(appDataBase, 'DTOffice', '.env'),
-          path.join(appDataBase, 'GenOffice-Dev', '.env'),
-        ],
       })
     }
 
@@ -115,33 +110,13 @@ export function loadEnv(force = false): void {
       }
     }
 
-    // 2. Fallback to .env files (parsed natively, zero dependency on dotenv)
-    const possiblePaths = [
-      path.resolve(cwd, '.env'),
-      path.join(home, 'DTOffice', 'DToffice-main', '.env'),
-      path.join(home, 'DTOffice', '.env'),
-      path.join(home, '.env'),
-      path.join(appDataBase, 'DTOffice', '.env'),
-      path.join(appDataBase, 'DTOffice', '.env'),
-      path.join(appDataBase, 'GenOffice-Dev', '.env'),
-      path.resolve(cwd, '..', '.env'),
-    ]
-    if (typeof __dirname !== 'undefined') {
-      possiblePaths.push(
-        path.join(__dirname, '..', '..', '..', '.env'),
-        path.join(__dirname, '..', '..', '.env'),
-        path.join(__dirname, '..', '.env'),
-      )
-    }
+    // The active Electron profile handles migration. The CLI only reads its own profile.
     if (!process.env.GEMINI_API_KEY) {
-      for (const p of possiblePaths) {
-        if (fs.existsSync(p)) {
-          try {
-            const txt = fs.readFileSync(p, 'utf8')
-            parseEnvContent(txt)
-            if (process.env.GEMINI_API_KEY) break
-          } catch {}
-        }
+      const envPath = appEnvPath(path.join(appDataBase, 'DTOffice'))
+      if (envPath) {
+        try {
+          parseEnvContent(fs.readFileSync(envPath, 'utf8'))
+        } catch {}
       }
     }
 

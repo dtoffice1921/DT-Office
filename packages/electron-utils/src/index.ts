@@ -132,6 +132,7 @@ export {
   DOCX_MEDIA_SCHEME_PRIVILEGE,
   SLIDE_MEDIA_SCHEME_PRIVILEGE,
   RENDERER_SCHEME_PRIVILEGE,
+  devRendererUrl,
   rendererUrl,
   resolveRendererFile,
   type RendererHost,
@@ -188,6 +189,7 @@ export {
   type PermissionDetailsLike,
   type PermissionSessionLike,
 } from './permission-guard'
+export { guardedIpcMain } from './guarded-ipc'
 export {
   assertTrustedIpcSender,
   isTrustedIpcSender,

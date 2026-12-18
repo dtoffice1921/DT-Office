@@ -1,3 +1,4 @@
+import { trustedIpcEvent } from '../../../fixtures/trusted-ipc-event'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -42,7 +43,8 @@ function pastedImageHandler() {
 }
 
 describe('pasted-image byte cap', () => {
-  const mockEvent = () => ({ sender: { id: 1, once: vi.fn() } })
+  const mockEvent = () =>
+    trustedIpcEvent({ id: 1, once: vi.fn() }, 'genoffice-app://slides/index.html')
 
   it('rejects oversized pastes before touching the temp disk', () => {
     const fn = pastedImageHandler()

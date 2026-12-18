@@ -20,6 +20,7 @@ import {
 } from '../src/main/session-state'
 
 vi.mock('electron', () => ({
+  app: { isPackaged: false },
   BrowserWindow: { getFocusedWindow: () => null },
 }))
 vi.mock('../src/main/fonts', () => ({

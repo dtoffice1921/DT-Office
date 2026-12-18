@@ -95,6 +95,8 @@ export const PaginationGapsExtension = Extension.create({
 
 /** a page gap widget's spec: what keptGaps needs to put it back */
 interface GapWidgetSpec {
+  ignoreSelection?: boolean
+  stopEvent?: (event: Event) => boolean
   side: number
   key: string
   gapKind: GapKind
@@ -148,6 +150,8 @@ function keptGaps(
         // a distinct key: the block gap's DOM must not be reused inside the text
         const joined: GapWidgetSpec = {
           side: -1,
+          ignoreSelection: spec.ignoreSelection,
+          stopEvent: spec.stopEvent,
           key: `${spec.key}-joined`,
           gapKind: 'inline',
           toDOM: spec.inlineDOM,
@@ -516,6 +520,12 @@ export function setFloatVShifts(
   }
 }
 
+/** insets from the shared paper's left and right edges (px) */
+export interface PaperInsets {
+  left: number
+  right: number
+}
+
 export interface GapMetrics {
   marginTop: number
   marginBottom: number
@@ -533,6 +543,10 @@ export interface GapMetrics {
    *  documents center narrower pages); absent = the page spans the paper */
   pageLeft?: number
   pageWidth?: number
+  /** text-boundary corners (crop marks) of the page the gap closes and the page
+   *  it opens: insets of the text area from the shared paper's edges; absent =
+   *  the next page's side margins for both */
+  corners?: { prev: PaperInsets; next: PaperInsets }
   /** unused body height of the page the gap closes (px, inside marginBottom): its
    *  text area ends this far below the gap's top (a dropped picture is anchored
    *  to fit above it, imageDropPages) */
@@ -623,6 +637,11 @@ export function gapLedgerOf(
   return out
 }
 
+const cornersSig = (c: GapMetrics['corners']): string =>
+  c
+    ? [c.prev.left, c.prev.right, c.next.left, c.next.right].map((v) => Math.round(v)).join('/')
+    : ''
+
 export function makeGapEl(m: GapMetrics, kind: GapKind, cols?: number): HTMLElement {
   const gap = document.createElement(kind === 'table' ? 'tr' : 'div')
   gap.contentEditable = 'false'
@@ -648,6 +667,16 @@ export function makeGapEl(m: GapMetrics, kind: GapKind, cols?: number): HTMLElem
   // (indent included), which is the wrong place for a strip
   gap.style.setProperty('--gap-ml', `${m.sectionMarginLeft ?? m.marginLeft}px`)
   gap.style.setProperty('--gap-mr', `${m.sectionMarginRight ?? m.marginRight}px`)
+  if (m.corners) {
+    // a block gap spans the shared paper; every other kind's paper box is the
+    // page itself, centered on that paper
+    const dx = kind === 'block' ? 0 : (m.pageLeft ?? 0)
+    const { prev, next } = m.corners
+    gap.style.setProperty('--gap-cm-pl', `${prev.left - dx}px`)
+    gap.style.setProperty('--gap-cm-pr', `${prev.right - dx}px`)
+    gap.style.setProperty('--gap-cm-nl', `${next.left - dx}px`)
+    gap.style.setProperty('--gap-cm-nr', `${next.right - dx}px`)
+  }
   if (kind === 'table') {
     // A real spanning cell is required here. Chromium's collapsed-border table
     // painting can leak the neighboring row's border/fill through a cell-less
@@ -817,7 +846,7 @@ export function setPageGaps(
     }
     // boundaryY in the key: a reused widget must not keep a stale boundary
     // (cols too: a table-structure edit must rebuild the spanning cell)
-    const mKey = `${metrics.marginTop},${metrics.marginBottom},${metrics.bodyMarginBottom ?? -1},${metrics.marginLeft},${metrics.marginRight},${Math.round(gap.pullUp ?? 0)},${Math.round(gap.boundaryY ?? -1)},${gap.cols ?? 0},${Math.round(metrics.pageLeft ?? -1)}`
+    const mKey = `${metrics.marginTop},${metrics.marginBottom},${metrics.bodyMarginBottom ?? -1},${metrics.marginLeft},${metrics.marginRight},${Math.round(gap.pullUp ?? 0)},${Math.round(gap.boundaryY ?? -1)},${gap.cols ?? 0},${Math.round(metrics.pageLeft ?? -1)},${cornersSig(metrics.corners)}`
     const build = (as: GapKind) => {
       const el = makeGapEl(metrics, as, gap.cols)
       // margins don't apply to table-rows and cuts are zero-height markers;
@@ -836,6 +865,10 @@ export function setPageGaps(
     }
     const toDOM = () => build(kind)
     const spec: GapWidgetSpec = {
+      // Edits in the nested strip must never move the body's DOM selection.
+      ignoreSelection: !!gap.hfEls?.length,
+      stopEvent: (event) =>
+        event.target instanceof Element && !!event.target.closest('.page-hf-editor'),
       side: -1,
       // keyed by page ordinal, NOT pos: edits above a gap shift its mapped
       // position without changing the page, so an ordinal key lets sameGaps

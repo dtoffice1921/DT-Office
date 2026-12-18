@@ -1,3 +1,4 @@
+import { trustedIpcEvent } from '../../../fixtures/trusted-ipc-event'
 import { tmpdir } from 'node:os'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -77,7 +78,10 @@ const FIT = 1280
 const WC = 1
 let session: Session
 function call(channel: string, ...args: unknown[]): any {
-  return (handlers.get(channel) as (...args: unknown[]) => unknown)({ sender: { id: WC } }, ...args)
+  return (handlers.get(channel) as (...args: unknown[]) => unknown)(
+    trustedIpcEvent({ id: WC }, 'genoffice-app://slides/index.html'),
+    ...args,
+  )
 }
 beforeAll(() => registerSlidesIpc())
 beforeEach(async () => {

@@ -1,3 +1,4 @@
+import { trustedIpcEvent } from '../../../fixtures/trusted-ipc-event'
 import { existsSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -11,7 +12,6 @@ interface FakeWebContents {
   listeners: Map<string, () => void>
   isDestroyed: ReturnType<typeof vi.fn>
   loadFile: ReturnType<typeof vi.fn>
-  loadURL: ReturnType<typeof vi.fn>
   loadURL: ReturnType<typeof vi.fn>
   once: ReturnType<typeof vi.fn>
   send: ReturnType<typeof vi.fn>
@@ -31,7 +31,6 @@ function makeWebContents(): FakeWebContents {
     listeners,
     isDestroyed: vi.fn(() => false),
     loadFile: vi.fn(),
-    loadURL: vi.fn(),
     loadURL: vi.fn(),
     once: vi.fn((event: string, listener: () => void) => listeners.set(event, listener)),
     send: vi.fn(),
@@ -72,7 +71,9 @@ vi.mock('electron', () => ({
   },
 }))
 
-vi.mock('@dtoffice/electron-utils', () => ({
+vi.mock('@dtoffice/electron-utils', async () => ({
+  ...(await import('../../../packages/electron-utils/src/guarded-ipc')),
+  ...(await import('../../../packages/electron-utils/src/renderer-scheme')),
   configuredDefaultSaveDir: vi.fn(() => tmpdir()),
   contextMenuLabels: vi.fn(() => ({})),
   installContextMenu: vi.fn(),
@@ -102,7 +103,10 @@ async function createDocument(): Promise<string> {
 }
 
 function markDirty(contents: FakeWebContents): void {
-  handlers.get(MARKDOWN_CHANNELS.dirtyChanged)?.({ sender: contents }, true)
+  handlers.get(MARKDOWN_CHANNELS.dirtyChanged)?.(
+    trustedIpcEvent(contents, 'genoffice-app://markdown/index.html'),
+    true,
+  )
 }
 
 afterEach(async () => {
@@ -184,14 +188,17 @@ describe('requestMarkdownClose asset cleanup', () => {
       expect(contents.send).toHaveBeenCalledWith(MARKDOWN_CHANNELS.closeSaveRequest),
     )
     const saveResult = await handlers.get(MARKDOWN_CHANNELS.save)?.(
-      { sender: contents },
+      trustedIpcEvent(contents, 'genoffice-app://markdown/index.html'),
       {
         text: `![pending](${pending})`,
         imageSources: [pending],
         mode: 'save',
       },
     )
-    handlers.get(MARKDOWN_CHANNELS.closeSaveResult)?.({ sender: contents }, true)
+    handlers.get(MARKDOWN_CHANNELS.closeSaveResult)?.(
+      trustedIpcEvent(contents, 'genoffice-app://markdown/index.html'),
+      true,
+    )
 
     await expect(closing).resolves.toBe(true)
     expect(saveResult).toMatchObject({ ok: true, path: documentPath })
@@ -225,7 +232,7 @@ describe('Save As source pending ownership', () => {
     const contents = view.webContents as unknown as FakeWebContents
 
     const saveResult = await handlers.get(MARKDOWN_CHANNELS.save)?.(
-      { sender: contents },
+      trustedIpcEvent(contents, 'genoffice-app://markdown/index.html'),
       {
         text: `![saved](${saved})\n![pending](${pending})`,
         imageSources: [saved, pending],
@@ -268,7 +275,7 @@ describe('Save As source pending ownership', () => {
     const contents = view.webContents as unknown as FakeWebContents
 
     const saveResult = await handlers.get(MARKDOWN_CHANNELS.save)?.(
-      { sender: contents },
+      trustedIpcEvent(contents, 'genoffice-app://markdown/index.html'),
       {
         text: `![saved](${saved})\n![pending](${pending})`,
         imageSources: [saved, pending],
@@ -334,7 +341,7 @@ describe('Save As source pending ownership', () => {
       let saveResult: unknown
       try {
         saveResult = await handlers.get(MARKDOWN_CHANNELS.save)?.(
-          { sender: contents },
+          trustedIpcEvent(contents, 'genoffice-app://markdown/index.html'),
           {
             text: `![keep](${keep})\n![orphan](${orphan})`,
             imageSources: [keep, orphan],
@@ -379,7 +386,7 @@ describe('Save As source pending ownership', () => {
     const contents = view.webContents as unknown as FakeWebContents
 
     const saveResult = await handlers.get(MARKDOWN_CHANNELS.save)?.(
-      { sender: contents },
+      trustedIpcEvent(contents, 'genoffice-app://markdown/index.html'),
       {
         text: `![pending](${pending})`,
         imageSources: [pending],

@@ -40,6 +40,9 @@ import type { RibbonFormatState } from './ribbon-format-state'
 export interface MiniToolbarProps {
   editor: Editor
   formatState: RibbonFormatState
+  /** re-renders the memoized toolbar when only the selection changed: selecting
+   *  uniformly formatted text leaves formatState untouched */
+  selectionKey: string | null
   hasDoc: boolean
   zoom: number
   readMode: boolean

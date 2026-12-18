@@ -51,6 +51,26 @@ export function isLang(value: unknown): value is Lang {
   return typeof value === 'string' && (LANGS as readonly string[]).includes(value)
 }
 
+/**
+ * The UI language for a first launch: the first of the system's preferred languages
+ * (most preferred first, as Electron's app.getPreferredSystemLanguages() lists them)
+ * that DTOffice supports, else `fallback` normalized. Electron's app.getLocale() is not
+ * enough on its own: it only reports locales whose Chromium language pack ships with the
+ * app, and the packaged app keeps just the English and Vietnamese packs.
+ */
+export function langFromSystem(preferred: readonly string[], fallback?: string | null): Lang {
+  for (const raw of preferred) {
+    const value = raw?.trim().toLowerCase()
+    if (!value) continue
+    // normalizeLang answers 'en' for anything it does not know, so a real English
+    // entry is told apart from an unsupported one before falling through to it
+    if (value === 'en' || value.startsWith('en-') || value.startsWith('en_')) return 'en'
+    const lang = normalizeLang(value)
+    if (lang !== 'en') return lang
+  }
+  return normalizeLang(fallback)
+}
+
 /** map a raw locale string ('zh-CN', 'zh-Hans', 'ja-JP', 'ko-KR', …) to a supported Lang */
 export function normalizeLang(raw: string | null | undefined): Lang {
   const value = raw?.trim().toLowerCase()

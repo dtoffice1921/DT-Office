@@ -10,6 +10,7 @@ import { MiniToolbar, type MiniToolbarProps } from '../src/renderer/components/M
 import {
   computeMiniToolbarPosition,
   getVisibleEditorBounds,
+  miniToolbarSelectionKey,
   resolveMiniToolbarTarget,
 } from '../src/renderer/components/mini-toolbar-layout'
 
@@ -275,6 +276,7 @@ describe('MiniToolbar component', () => {
     const props: MiniToolbarProps = {
       editor,
       formatState: computeFormatState(editor),
+      selectionKey: miniToolbarSelectionKey(editor),
       hasDoc: true,
       zoom: 100,
       readMode: false,
@@ -303,6 +305,20 @@ describe('MiniToolbar component', () => {
     editor.commands.setTextSelection({ from: 7, to: 11 })
     mockSelectionCoords(editor, { start: 300, end: 360, top: 300, bottom: 320 })
     renderToolbar()
+    expect(bar()).not.toBeNull()
+  })
+
+  it('appears when only the selection changed, not the formatting under it', () => {
+    const formatState = computeFormatState(editor)
+    const noop = () => {}
+    const stable = { formatState, onPenColorChange: noop, onPenHighlightChange: noop }
+    mockSelectionCoords(editor, { start: 300, end: 360, top: 300, bottom: 320 })
+    editor.commands.setTextSelection(4)
+    renderToolbar(stable)
+    expect(bar()).toBeNull()
+
+    editor.commands.setTextSelection({ from: 7, to: 11 })
+    renderToolbar(stable)
     expect(bar()).not.toBeNull()
   })
 

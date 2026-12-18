@@ -1,3 +1,4 @@
+import { trustedIpcEvent } from '../../../fixtures/trusted-ipc-event'
 import { mkdtempSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -122,7 +123,7 @@ describe('slides export & print security guards', () => {
     const target = join(dir, 'unauthorized.pdf')
     const exportPdf = mocks.handlers.get('slides:export-pdf')!
     const res = (await exportPdf(
-      { sender: { id: 101 } } as never,
+      trustedIpcEvent({ id: 101 }, 'genoffice-app://slides/index.html') as never,
       { pages: [{ png: VALID_PNG_B64 }], widthPx: 1280, heightPx: 720, filePath: target } as never,
     )) as { ok: boolean; error?: string }
     expect(res.ok).toBe(false)
@@ -136,21 +137,24 @@ describe('slides export & print security guards', () => {
     mocks.saveDialog.mockResolvedValue({ canceled: false, filePath: target })
 
     const pickPdf = mocks.handlers.get('slides:pick-export-pdf-path')!
-    await expect(pickPdf({ sender: { id: 102 } } as never, 'deck.pdf' as never)).resolves.toBe(
-      target,
-    )
+    await expect(
+      pickPdf(
+        trustedIpcEvent({ id: 102 }, 'genoffice-app://slides/index.html') as never,
+        'deck.pdf' as never,
+      ),
+    ).resolves.toBe(target)
 
     const exportPdf = mocks.handlers.get('slides:export-pdf')!
     // Different sender is still denied
     const denied = (await exportPdf(
-      { sender: { id: 103 } } as never,
+      trustedIpcEvent({ id: 103 }, 'genoffice-app://slides/index.html') as never,
       { pages: [{ png: VALID_PNG_B64 }], widthPx: 1280, heightPx: 720, filePath: target } as never,
     )) as { ok: boolean }
     expect(denied.ok).toBe(false)
 
     // Authorized sender succeeds and wraps hidden window with hardenHiddenPrintWebContents
     const ok = (await exportPdf(
-      { sender: { id: 102 } } as never,
+      trustedIpcEvent({ id: 102 }, 'genoffice-app://slides/index.html') as never,
       { pages: [{ png: VALID_PNG_B64 }], widthPx: 1280, heightPx: 720, filePath: target } as never,
     )) as { ok: boolean }
     expect(ok.ok).toBe(true)
@@ -164,7 +168,7 @@ describe('slides export & print security guards', () => {
 
     // Unauthorized dir
     const unauth = (await exportImages(
-      { sender: { id: 104 } } as never,
+      trustedIpcEvent({ id: 104 }, 'genoffice-app://slides/index.html') as never,
       { dir, baseName: 'deck', format: 'png', pngsBase64: [VALID_PNG_B64] } as never,
     )) as { ok: boolean; error?: string }
     expect(unauth.ok).toBe(false)
@@ -173,10 +177,12 @@ describe('slides export & print security guards', () => {
     // Authorize dir via picker, then reject invalid PNG magic bytes
     mocks.openDialog.mockResolvedValue({ canceled: false, filePaths: [dir] })
     const pickDir = mocks.handlers.get('slides:pick-export-dir')!
-    await expect(pickDir({ sender: { id: 104 } } as never)).resolves.toBe(dir)
+    await expect(
+      pickDir(trustedIpcEvent({ id: 104 }, 'genoffice-app://slides/index.html') as never),
+    ).resolves.toBe(dir)
 
     const badMagic = (await exportImages(
-      { sender: { id: 104 } } as never,
+      trustedIpcEvent({ id: 104 }, 'genoffice-app://slides/index.html') as never,
       {
         dir,
         baseName: '../escape',
@@ -189,7 +195,7 @@ describe('slides export & print security guards', () => {
 
     // Valid PNG writes strictly inside dir with sanitized baseName
     const valid = (await exportImages(
-      { sender: { id: 104 } } as never,
+      trustedIpcEvent({ id: 104 }, 'genoffice-app://slides/index.html') as never,
       { dir, baseName: '../../slide', format: 'png', pngsBase64: [VALID_PNG_B64] } as never,
     )) as { ok: boolean; paths?: string[] }
     expect(valid.ok).toBe(true)

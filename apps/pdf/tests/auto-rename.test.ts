@@ -1,3 +1,4 @@
+import { trustedIpcEvent } from '../../../fixtures/trusted-ipc-event'
 import {
   existsSync,
   mkdtempSync,
@@ -26,7 +27,6 @@ interface FakeWebContents {
   once: ReturnType<typeof vi.fn>
   on: ReturnType<typeof vi.fn>
   setWindowOpenHandler: ReturnType<typeof vi.fn>
-  loadURL: ReturnType<typeof vi.fn>
   loadFile: ReturnType<typeof vi.fn>
   loadURL: ReturnType<typeof vi.fn>
   listeners: Map<string, () => void>
@@ -47,7 +47,6 @@ function makeFakeWebContents(): FakeWebContents {
       listeners.set(event, handler)
     }),
     setWindowOpenHandler: vi.fn(),
-    loadURL: vi.fn(),
     loadFile: vi.fn(),
     loadURL: vi.fn(),
   }
@@ -95,19 +94,28 @@ function makePdfFile(name = 'Untitled PDF.pdf'): string {
 
 const rename = (wcId: number, path: string, base: unknown) =>
   handlers.get(PDF_CHANNELS.autoRename)?.(
-    { sender: { id: wcId } },
+    trustedIpcEvent({ id: wcId }, 'genoffice-app://pdf/index.html'),
     path,
     base,
   ) as PdfAutoRenameResult
 
 const isUntitled = (wcId: number, path: string) =>
-  handlers.get(PDF_CHANNELS.isUntitled)?.({ sender: { id: wcId } }, path) as boolean
+  handlers.get(PDF_CHANNELS.isUntitled)?.(
+    trustedIpcEvent({ id: wcId }, 'genoffice-app://pdf/index.html'),
+    path,
+  ) as boolean
 
 const readGranted = (wcId: number, path: string) =>
-  handlers.get(PDF_CHANNELS.readFile)?.({ sender: { id: wcId } }, path) as Promise<ArrayBuffer>
+  handlers.get(PDF_CHANNELS.readFile)?.(
+    trustedIpcEvent({ id: wcId }, 'genoffice-app://pdf/index.html'),
+    path,
+  ) as Promise<ArrayBuffer>
 
 const saveGranted = (wcId: number, path: string) =>
-  handlers.get(PDF_CHANNELS.save)?.({ sender: { id: wcId } }, { path }) as Promise<SavePdfResult>
+  handlers.get(PDF_CHANNELS.save)?.(
+    trustedIpcEvent({ id: wcId }, 'genoffice-app://pdf/index.html'),
+    { path },
+  ) as Promise<SavePdfResult>
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -139,7 +147,11 @@ describe('pdf auto-rename', () => {
     expect(isUntitled(wcId, path)).toBe(false)
     expect(rename(wcId, result.path!, 'Other Name').renamed).toBe(false)
     // the view keeps working on the new path (readFile grant follows the rename)
-    expect(handlers.get(PDF_CHANNELS.consumePending)?.({ sender: { id: wcId } })).toBe(result.path)
+    expect(
+      handlers.get(PDF_CHANNELS.consumePending)?.(
+        trustedIpcEvent({ id: wcId }, 'genoffice-app://pdf/index.html'),
+      ),
+    ).toBe(result.path)
   })
 
   it('sanitizes illegal filename characters and caps the length', () => {
@@ -196,7 +208,11 @@ describe('pdf auto-rename', () => {
     expect(rename(wcId, path, 'Hijacked').renamed).toBe(false)
     expect(readFileSync(path)).toEqual(recreated)
 
-    expect(handlers.get(PDF_CHANNELS.consumePending)?.({ sender: { id: wcId } })).toBe(target)
+    expect(
+      handlers.get(PDF_CHANNELS.consumePending)?.(
+        trustedIpcEvent({ id: wcId }, 'genoffice-app://pdf/index.html'),
+      ),
+    ).toBe(target)
     const bytes = Buffer.from(new Uint8Array(await readGranted(wcId, target)))
     expect(bytes.toString()).toBe('%PDF-1.4\n%%EOF\n')
   })
@@ -289,7 +305,11 @@ describe('pdf auto-rename', () => {
 
     const result = rename(wcId, path, 'Hook Safe')
     expect(result.renamed).toBe(true)
-    expect(handlers.get(PDF_CHANNELS.consumePending)?.({ sender: { id: wcId } })).toBe(result.path)
+    expect(
+      handlers.get(PDF_CHANNELS.consumePending)?.(
+        trustedIpcEvent({ id: wcId }, 'genoffice-app://pdf/index.html'),
+      ),
+    ).toBe(result.path)
     expect(
       Buffer.from(new Uint8Array(await readGranted(wcId, result.path!))).byteLength,
     ).toBeGreaterThan(0)

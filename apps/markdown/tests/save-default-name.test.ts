@@ -1,3 +1,4 @@
+import { trustedIpcEvent } from '../../../fixtures/trusted-ipc-event'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -79,7 +80,9 @@ vi.mock('electron', () => ({
   },
 }))
 
-vi.mock('@dtoffice/electron-utils', () => ({
+vi.mock('@dtoffice/electron-utils', async () => ({
+  ...(await import('../../../packages/electron-utils/src/guarded-ipc')),
+  ...(await import('../../../packages/electron-utils/src/renderer-scheme')),
   configuredDefaultSaveDir: vi.fn(() => tmpdir()),
   contextMenuLabels: vi.fn(() => ({})),
   installContextMenu: vi.fn(),
@@ -118,7 +121,7 @@ describe('the name a save offers reaches the dialog', () => {
     const view = createMarkdownView(null)
     const contents = view.webContents as unknown as FakeWebContents
     await handlers.get(MARKDOWN_CHANNELS.save)?.(
-      { sender: contents },
+      trustedIpcEvent(contents, 'genoffice-app://markdown/index.html'),
       { text: '# notes', imageSources: [], mode: 'saveAs', defaultName: 'Quarterly notes' },
     )
     // The reader still chooses where the file goes: the name is a proposal in
@@ -131,7 +134,7 @@ describe('the name a save offers reaches the dialog', () => {
     const view = createMarkdownView(null)
     const contents = view.webContents as unknown as FakeWebContents
     await handlers.get(MARKDOWN_CHANNELS.save)?.(
-      { sender: contents },
+      trustedIpcEvent(contents, 'genoffice-app://markdown/index.html'),
       { text: '# notes', imageSources: [], mode: 'saveAs' },
     )
     expect(showSaveDialogWithMemory).toHaveBeenCalled()
@@ -146,7 +149,7 @@ describe('the name a save offers reaches the dialog', () => {
     const view = createMarkdownView(null)
     const contents = view.webContents as unknown as FakeWebContents
     await handlers.get(MARKDOWN_CHANNELS.save)?.(
-      { sender: contents },
+      trustedIpcEvent(contents, 'genoffice-app://markdown/index.html'),
       { text: '# notes', imageSources: [], mode: 'saveAs', defaultName: 'a/b:c' },
     )
     expect(basename(lastDefaultPath())).toBe('a_b_c.md')
@@ -160,7 +163,7 @@ describe('the name a save offers reaches the dialog', () => {
     const target = join(directory, 'markdown-naming-chosen.md')
     showSaveDialogWithMemory.mockResolvedValue({ canceled: false, filePath: target })
     const result = await handlers.get(MARKDOWN_CHANNELS.save)?.(
-      { sender: contents },
+      trustedIpcEvent(contents, 'genoffice-app://markdown/index.html'),
       { text: '# notes', imageSources: [], mode: 'saveAs', defaultName: 'Quarterly notes' },
     )
     expect(result).toMatchObject({ ok: true, path: target })

@@ -1,3 +1,4 @@
+import { trustedIpcEvent } from '../../../fixtures/trusted-ipc-event'
 // @vitest-environment node
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -49,7 +50,10 @@ vi.mock('electron', () => ({
   },
   ipcRenderer: {
     invoke: async (channel: string, ...args: unknown[]) =>
-      handlers.get(channel)!({ sender: lastContents }, ...args),
+      handlers.get(channel)!(
+        trustedIpcEvent(lastContents, 'genoffice-app://pdf/index.html'),
+        ...args,
+      ),
     send: vi.fn(),
     on: (channel: string, fn: Listener) => {
       const set = rendererListeners.get(channel) ?? new Set<Listener>()

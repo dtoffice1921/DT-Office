@@ -1,5 +1,6 @@
 import { join } from 'node:path'
-import { BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain } from 'electron'
+import { devRendererUrl } from '@dtoffice/electron-utils'
 import type { PdfPasswordUiState } from '../shared/pdf-password-api'
 import { PDF_PASSWORD_CHANNELS } from '../shared/pdf-password-api'
 
@@ -98,8 +99,9 @@ export function promptPdfPassword(
     settle(null)
   })
 
-  if (process.env.ELECTRON_RENDERER_URL) {
-    void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/pdf-password.html`)
+  const devUrl = devRendererUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL)
+  if (devUrl) {
+    void win.loadURL(`${devUrl}/pdf-password.html`)
   } else {
     void win.loadFile(join(__dirname, '../renderer/pdf-password.html'))
   }

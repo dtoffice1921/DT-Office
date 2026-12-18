@@ -8,8 +8,9 @@ import {
 } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { homedir } from 'node:os'
-import { BrowserWindow, app, clipboard, dialog, ipcMain } from 'electron'
+import { BrowserWindow, app, clipboard, dialog, ipcMain as electronIpcMain } from 'electron'
 import {
+  guardedIpcMain,
   assertTrustedIpcSender,
   atomicWriteFile,
   isSafeAttachmentPath,
@@ -1539,6 +1540,15 @@ export function registerPdf2wIpc(deps: {
 }): void {
   if (pdf2wIpcRegistered) return
   pdf2wIpcRegistered = true
+  const ipcMain = guardedIpcMain(electronIpcMain, {
+    isPackaged: () => app.isPackaged,
+    homeRendererRoot: join(__dirname, '../renderer'),
+    homeOnly: () => true,
+    homeId: () => {
+      const win = deps.getShellWindow()
+      return win && !win.isDestroyed() ? win.webContents.id : undefined
+    },
+  })
   ipcMain.handle(HOME_CHANNELS.pdf2wListChatSessions, async (): Promise<Pdf2wChatSession[]> => {
     const sessions = await listChatSessions(30)
     authorizedChatSessionPaths.clear()

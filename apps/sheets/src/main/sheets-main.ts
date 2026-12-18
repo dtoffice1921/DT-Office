@@ -1,40 +1,7 @@
 import dotenv from 'dotenv'
 import { resolve, join } from 'node:path'
 import { existsSync } from 'node:fs'
-import { homedir } from 'node:os'
-const sheetHome = homedir()
-const isPackagedBuild = Boolean(
-  process.resourcesPath &&
-  !process.defaultApp &&
-  !process.env.VITEST &&
-  existsSync(join(process.resourcesPath, 'app.asar')),
-)
-const envCandidates = isPackagedBuild
-  ? [
-      join(sheetHome, 'Library', 'Application Support', 'DTOffice', '.env'),
-      join(sheetHome, 'Library', 'Application Support', 'DTOffice', '.env'),
-    ]
-  : [
-      resolve(process.cwd(), '.env'),
-      join(sheetHome, 'DTOffice', 'DToffice-main', '.env'),
-      join(sheetHome, 'DTOffice', '.env'),
-      join(sheetHome, 'Library', 'Application Support', 'DTOffice', '.env'),
-      join(sheetHome, 'Library', 'Application Support', 'DTOffice-Dev', '.env'),
-      // Backward-compatible legacy paths
-      join(sheetHome, 'DTOffice', 'genoffice-main', '.env'),
-      join(sheetHome, 'DTOffice', 'genoffice-main', '.env'),
-      join(sheetHome, 'DTOffice', '.env'),
-      join(sheetHome, 'Library', 'Application Support', 'DTOffice', '.env'),
-      join(sheetHome, '.env'),
-      resolve(__dirname, '..', '..', '..', '.env'),
-      resolve(__dirname, '..', '..', '..', '..', '.env'),
-    ]
-for (const p of envCandidates) {
-  if (existsSync(p)) {
-    dotenv.config({ path: p })
-    if (process.env.GEMINI_API_KEY) break
-  }
-}
+
 import { createHash, randomUUID } from 'node:crypto'
 import {
   createReadStream,
@@ -67,7 +34,7 @@ import {
   BrowserWindow,
   desktopCapturer,
   dialog,
-  ipcMain,
+  ipcMain as electronIpcMain,
   Menu,
   net,
   safeStorage,
@@ -87,6 +54,8 @@ import type {
 } from 'electron'
 import { z } from 'zod'
 import {
+  devRendererUrl,
+  guardedIpcMain,
   abortOnDestroyed,
   decryptOoxml,
   encryptOoxml,
@@ -142,6 +111,7 @@ import {
   hydrateMaskedAiSettings,
   maskAiSettingsForIpc,
   prepareAiSettingsForSave,
+  appEnvPath,
   registerSecretCipher,
   maxOutputTokensOf,
   resolveAiSettings,
@@ -271,6 +241,10 @@ import {
 } from './temp-files'
 import { XlsxSidecarClient } from './xlsx-sidecar-client'
 import { sessionAfterRename } from './session-rename'
+
+const ipcMain = guardedIpcMain(electronIpcMain, {
+  isPackaged: () => app.isPackaged,
+})
 
 /**
  * Sheets main-process logic as an embeddable module: no top-level lifecycle.
@@ -1904,13 +1878,13 @@ interface SheetsRuntimeConfig {
 
 let runtime: SheetsRuntimeConfig = {
   preloadPath: join(__dirname, '../preload/index.js'),
-  rendererUrl: process.env.ELECTRON_RENDERER_URL,
+  rendererUrl: devRendererUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL),
   rendererFile: join(__dirname, '../renderer/index.html'),
   createDocument: createStandaloneSheetsDocument,
 }
 
 export function configureSheetsRuntime(config: SheetsRuntimeConfig): void {
-  runtime = config
+  runtime = { ...config, rendererUrl: devRendererUrl(app.isPackaged, config.rendererUrl) }
 }
 
 /** After writing an exported/AI-generated file: open it in the right tab
@@ -5860,6 +5834,8 @@ export function startSheetsStandalone(): void {
   if (!app.isPackaged && profileOverride) {
     app.setPath('userData', profileOverride)
   }
+  const envPath = appEnvPath(app.getPath('userData'))
+  if (envPath) dotenv.config({ path: envPath })
   void applyMainProcessProxy()
   app.whenReady().then(() => {
     installSessionPermissionGuard(electronSession.defaultSession, { isDev: !app.isPackaged })

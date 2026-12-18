@@ -841,6 +841,34 @@ export function hfLeadIndentCss(layout: HfTabLayout): string | null {
     : `max(0px, calc(50% - ${(s.lineEndPx / 2).toFixed(1)}px))`
 }
 
+/** tiny stable string hash for decoration keys */
+export function hashStr(str: string): number {
+  let h = 0
+  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0
+  return h
+}
+
+const hfValueSigs = new WeakMap<HeaderFooter, string>()
+
+/** Everything a strip draws of its part, formatting included: a page gap whose
+ *  signature is unchanged keeps its DOM, so a size or color edit must change it.
+ *  Values are replaced, never mutated; long strings (picture bytes) count by
+ *  their length and edges. */
+export function hfValueSig(value: HeaderFooter | null | undefined): string {
+  if (!value) return ''
+  let sig = hfValueSigs.get(value)
+  if (sig === undefined) {
+    const json = JSON.stringify([value.text, !!value.pageNumber, value.paras], (_, v: unknown) =>
+      typeof v === 'string' && v.length > 4096
+        ? `${v.length}:${v.slice(0, 1024)}${v.slice(-1024)}`
+        : v,
+    )
+    sig = `${json.length}:${hashStr(json)}`
+    hfValueSigs.set(value, sig)
+  }
+  return sig
+}
+
 /** parsed parts carry PAGE fields as PAGE_MARK; only mark-free values fall back to the user-typed '#' (mirrors HeaderFooterArea) */
 function paraHasPageMark(p: HfParagraph): boolean {
   return [p.runs, ...(p.cells?.flatMap((c) => c.paras) ?? [])].some((rs) =>

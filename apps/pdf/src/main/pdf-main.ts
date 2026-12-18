@@ -17,7 +17,7 @@ import {
   WebContentsView,
   app,
   dialog,
-  ipcMain,
+  ipcMain as electronIpcMain,
   safeStorage,
   session as electronSession,
   shell,
@@ -31,6 +31,8 @@ import {
   saveSanitizedAiSettingsToFile,
 } from '@dtoffice/ai-provider'
 import {
+  devRendererUrl,
+  guardedIpcMain,
   buildPrintableHtml,
   configuredAuthorName,
   configuredDefaultSaveDir,
@@ -154,6 +156,10 @@ import type { ExternalSigner, SignPdfOptions } from './pdf-sign'
 import { readPdfSignatures } from './pdf-signatures'
 import { SystemStoreError, openSystemSigner, listSystemCertificates } from './system-certificates'
 import type { SystemCertificateRef, SystemIdentity } from './system-certificates'
+
+const ipcMain = guardedIpcMain(electronIpcMain, {
+  isPackaged: () => app.isPackaged,
+})
 
 const tDlg = createI18n({
   zh: {
@@ -676,7 +682,7 @@ interface RuntimePaths {
 let runtime: RuntimePaths = { preloadPath: '' }
 
 export function configurePdfRuntime(paths: RuntimePaths): void {
-  runtime = paths
+  runtime = { ...paths, rendererUrl: devRendererUrl(app.isPackaged, paths.rendererUrl) }
 }
 
 const MAX_CREATE_DOCUMENT_TITLE_CHARS = 200
@@ -2439,7 +2445,7 @@ export function startPdfStandalone(): void {
   installContextMenu(app, () => contextMenuLabels(getUiLang()))
   configurePdfRuntime({
     preloadPath: join(__dirname, '../preload/index.js'),
-    rendererUrl: process.env.ELECTRON_RENDERER_URL,
+    rendererUrl: devRendererUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL),
     rendererFile: join(__dirname, '../renderer/index.html'),
     createDocument: createStandaloneDocument,
   })

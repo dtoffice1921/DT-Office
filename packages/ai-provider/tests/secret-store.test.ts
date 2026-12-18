@@ -137,7 +137,7 @@ describe('secret-store', () => {
       }),
     )
     writeFileSync(legacyConfigPath, JSON.stringify({ api_key: 'legacy-gem-key' }))
-    writeFileSync(envPath, 'GEMINI_API_KEY=env-gem-key\nGEMINI_MODEL=gemini-3.5-flash\n')
+    writeFileSync(envPath, 'GEMINI_API_KEY=legacy-gem-key\nGEMINI_MODEL=gemini-3.5-flash\n')
 
     try {
       const summary = migrateLegacyPlaintextSecrets({

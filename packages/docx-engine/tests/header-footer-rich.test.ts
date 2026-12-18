@@ -607,8 +607,12 @@ describe('header paragraph borders', () => {
     const header = await (await JSZip.loadAsync(saved)).file('word/header1.xml')!.async('text')
     const pBdr = /<w:pBdr>[\s\S]*?<\/w:pBdr>/.exec(header)?.[0] ?? ''
     expect(pBdr).toContain('<w:bottom ')
-    for (const side of ['<w:top ', '<w:left ', '<w:right ']) {
-      expect(pBdr).not.toContain(side)
+    // the source's nil resets may stay (an unedited pPr is written back as is),
+    // but no side turns into a drawn rule
+    for (const side of ['top', 'left', 'right']) {
+      for (const tag of pBdr.match(new RegExp(`<w:${side} [^>]*>`, 'g')) ?? []) {
+        expect(tag).toContain('w:val="nil"')
+      }
     }
   })
 })

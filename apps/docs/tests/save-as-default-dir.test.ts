@@ -1,3 +1,4 @@
+import { trustedIpcEvent } from '../../../fixtures/trusted-ipc-event'
 // @vitest-environment node
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -74,7 +75,7 @@ async function saveAs(bytes: Uint8Array, source: string | null = null) {
     getOwnerBrowserWindow: () => null,
   }
   return state.handlers.get('docs:save-as')!(
-    { sender },
+    trustedIpcEvent(sender, 'genoffice-app://docs/index.html'),
     'Draft.docx',
     bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
     source,
@@ -138,20 +139,35 @@ it('restricts files:read and files:read-image to paths authorized for that rende
   const addFiles = state.handlers.get('files:add')!
 
   // Unauthorized before files:add
-  await expect(readText({ sender: senderA }, docFile, 0, 100)).resolves.toMatchObject({ ok: false })
-  expect(readImage({ sender: senderA }, imgFile)).toMatchObject({ ok: false })
+  await expect(
+    readText(trustedIpcEvent(senderA, 'genoffice-app://docs/index.html'), docFile, 0, 100),
+  ).resolves.toMatchObject({ ok: false })
+  expect(
+    readImage(trustedIpcEvent(senderA, 'genoffice-app://docs/index.html'), imgFile),
+  ).toMatchObject({ ok: false })
 
   // Authorize for senderA only
-  const added = addFiles({ sender: senderA }, [docFile, imgFile]) as { accepted: unknown[] }
+  const added = addFiles(trustedIpcEvent(senderA, 'genoffice-app://docs/index.html'), [
+    docFile,
+    imgFile,
+  ]) as { accepted: unknown[] }
   expect(added.accepted).toHaveLength(2)
 
-  await expect(readText({ sender: senderA }, docFile, 0, 100)).resolves.toMatchObject({
+  await expect(
+    readText(trustedIpcEvent(senderA, 'genoffice-app://docs/index.html'), docFile, 0, 100),
+  ).resolves.toMatchObject({
     ok: true,
     text: 'hello attachment',
   })
-  expect(readImage({ sender: senderA }, imgFile)).toMatchObject({ ok: true, mime: 'image/png' })
+  expect(
+    readImage(trustedIpcEvent(senderA, 'genoffice-app://docs/index.html'), imgFile),
+  ).toMatchObject({ ok: true, mime: 'image/png' })
 
   // Still denied for another webContents id
-  await expect(readText({ sender: senderB }, docFile, 0, 100)).resolves.toMatchObject({ ok: false })
-  expect(readImage({ sender: senderB }, imgFile)).toMatchObject({ ok: false })
+  await expect(
+    readText(trustedIpcEvent(senderB, 'genoffice-app://docs/index.html'), docFile, 0, 100),
+  ).resolves.toMatchObject({ ok: false })
+  expect(
+    readImage(trustedIpcEvent(senderB, 'genoffice-app://docs/index.html'), imgFile),
+  ).toMatchObject({ ok: false })
 })

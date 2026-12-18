@@ -7,6 +7,7 @@
  * rhwp read.
  */
 
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
@@ -18,18 +19,29 @@ type Rhwp = typeof import('@rhwp/core')
 let loading: Promise<Rhwp> | null = null
 
 /**
- * node_modules in dev, tests and the CLI; the packaged app ships no
- * node_modules (everything is bundled), so electron-builder copies the module
- * to Resources/wasm (apps/shell/electron-builder.cjs, like pdfium.wasm).
+ * node_modules in dev, tests and the CLI. The packaged app's main bundle has no
+ * node_modules beside it, so it reads the copy the packaged command line already
+ * carries (Resources/cli/node_modules/@rhwp/core, gathered by
+ * packages/cli/collect-deps.mjs) rather than shipping the 12 MB file a second
+ * time. Resources/wasm is still tried, for an install laid out the older way.
  */
 function rhwpWasmPath(): string {
   try {
     return createRequire(import.meta.url).resolve('@rhwp/core/rhwp_bg.wasm')
   } catch {
     const resources = (process as { resourcesPath?: string }).resourcesPath
-    if (resources) return join(resources, 'wasm', 'rhwp_bg.wasm')
+    if (resources) return packagedRhwpWasmPath(resources)
     throw new HwpConvertError('unreadable')
   }
+}
+
+/** exported for tests */
+export function packagedRhwpWasmPath(resources: string): string {
+  const candidates = [
+    join(resources, 'cli', 'node_modules', '@rhwp', 'core', 'rhwp_bg.wasm'),
+    join(resources, 'wasm', 'rhwp_bg.wasm'),
+  ]
+  return candidates.find((path) => existsSync(path)) ?? candidates[0]
 }
 
 /** rhwp's WebAssembly module, compiled once per process */

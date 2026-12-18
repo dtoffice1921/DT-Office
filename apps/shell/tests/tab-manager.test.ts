@@ -65,6 +65,7 @@ function makeFakeView(): FakeView {
 }
 
 vi.mock('electron', () => ({
+  app: { isPackaged: false },
   BrowserWindow: class {},
   // the manual's view is constructed inline in tab-manager (createHelpView),
   // unlike the editor views which arrive through mocked module factories, so

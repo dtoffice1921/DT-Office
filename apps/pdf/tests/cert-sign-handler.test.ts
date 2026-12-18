@@ -1,3 +1,4 @@
+import { trustedIpcEvent } from '../../../fixtures/trusted-ipc-event'
 // @vitest-environment node
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -96,7 +97,7 @@ async function setup() {
   createPdfView(source)
   const wc = lastContents
   const call = (channel: string, ...args: unknown[]) =>
-    handlers.get(channel)!({ sender: wc }, ...args)
+    handlers.get(channel)!(trustedIpcEvent(wc, 'genoffice-app://pdf/index.html'), ...args)
   pickOpen.mockResolvedValue({ canceled: false, filePaths: [certFile] })
   const { certId } = await call(PDF_CHANNELS.pickCertificate)
   const sign = (over: Record<string, unknown> = {}): Promise<SignWithCertificateResult> =>
@@ -166,9 +167,15 @@ describe('certificate signing handlers', () => {
 
   it('refuses while edits are unsaved, for ungranted paths and for malformed requests', async () => {
     const s = await setup()
-    handlers.get(PDF_CHANNELS.dirtyChanged)!({ sender: s.wc }, true)
+    handlers.get(PDF_CHANNELS.dirtyChanged)!(
+      trustedIpcEvent(s.wc, 'genoffice-app://pdf/index.html'),
+      true,
+    )
     expect(await s.sign()).toMatchObject({ ok: false, error: 'sign-failed' })
-    handlers.get(PDF_CHANNELS.dirtyChanged)!({ sender: s.wc }, false)
+    handlers.get(PDF_CHANNELS.dirtyChanged)!(
+      trustedIpcEvent(s.wc, 'genoffice-app://pdf/index.html'),
+      false,
+    )
     expect(await s.sign({ path: '/etc/passwd' })).toMatchObject({ ok: false, error: 'sign-failed' })
     for (const visible of [
       { pageIndex: -1, position: 'center', width: 100, height: 40, png: 'AA==' },

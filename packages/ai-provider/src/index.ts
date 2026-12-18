@@ -169,4 +169,5 @@ export {
   type SecretCipher,
   type SecretDecryptErrorCode,
 } from './secret-store'
+export { appEnvPath } from './app-env'
 export * from './geminiService'

@@ -4016,6 +4016,11 @@ th[data-rev-fmt] {
   /* previous page's bottom text boundary: the gap top is where content ended,
      the boundary sits the unused remainder (and footnote area) lower */
   --cm-y: calc(var(--gap-mb, 96px) - var(--gap-body-mb, var(--gap-mb, 96px)));
+  /* side insets of each page's text area within this box (makeGapEl) */
+  --cm-pl: var(--gap-cm-pl, var(--gap-ml, 96px));
+  --cm-pr: var(--gap-cm-pr, var(--gap-mr, 96px));
+  --cm-nl: var(--gap-cm-nl, var(--gap-ml, 96px));
+  --cm-nr: var(--gap-cm-nr, var(--gap-mr, 96px));
   background-size:
     var(--cm-len) 1px,
     1px var(--cm-down),
@@ -4027,15 +4032,15 @@ th[data-rev-fmt] {
     1px var(--cm-up);
   background-position:
     /* previous page bottom corners: arms down and outward from the boundary */
-    calc(var(--gap-ml, 96px) - var(--cm-len)) var(--cm-y),
-    var(--gap-ml, 96px) var(--cm-y),
-    calc(100% - var(--gap-mr, 96px) + var(--cm-len)) var(--cm-y),
-    calc(100% - var(--gap-mr, 96px)) var(--cm-y),
+    calc(var(--cm-pl) - var(--cm-len)) var(--cm-y),
+    var(--cm-pl) var(--cm-y),
+    calc(100% - var(--cm-pr) + var(--cm-len)) var(--cm-y),
+    calc(100% - var(--cm-pr)) var(--cm-y),
     /* next page top corners (the gap ends at its text boundary): arms up and outward */
-    calc(var(--gap-ml, 96px) - var(--cm-len)) 100%,
-    var(--gap-ml, 96px) 100%,
-    calc(100% - var(--gap-mr, 96px) + var(--cm-len)) 100%,
-    calc(100% - var(--gap-mr, 96px)) 100%;
+    calc(var(--cm-nl) - var(--cm-len)) 100%,
+    var(--cm-nl) 100%,
+    calc(100% - var(--cm-nr) + var(--cm-len)) 100%,
+    calc(100% - var(--cm-nr)) 100%;
 }
 
 .page-wrap:not(.paper-mixed)::before,
@@ -6214,8 +6219,10 @@ th[data-rev-fmt] {
 }
 
 /* header/footer strips inside canvas page gaps: double-click opens that page's
-   strip editor in place (App.startGapHfEdit); hover hints at it like Word */
+   strip editor in place (App.startGapHfEdit); hover hints at it like Word.
+   pointer-events: a gap inside a paragraph or table turns them off for itself */
 .page-gap-hf {
+  pointer-events: auto;
   cursor: default;
 }
 

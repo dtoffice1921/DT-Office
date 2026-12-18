@@ -1,7 +1,7 @@
 {
   "name": "dtoffice",
   "productName": "DTOffice",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "AI-native office suite (docs, sheets, slides, pdf, markdown, html)",
   "author": "Van Loi Nguyen",
@@ -61,8 +61,10 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.61.1",
+    "acorn": "^8.18.0",
     "concurrently": "^9.2.5",
     "cross-env": "^10.1.0",
+    "esbuild": "^0.25.12",
     "eslint": "^10.8.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.8.0",

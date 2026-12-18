@@ -1,6 +1,9 @@
 import { test, expect } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
+// macOS has no Ctrl+End: Cmd+Down moves the caret to the end of the document
+const DOC_END = process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End'
+
 /**
  * Web-HTML paste fonts (r181): text copied from a website pasted into a
  * document must not land in the theme font.
@@ -103,7 +106,7 @@ test.describe('docs web-HTML paste fonts', () => {
           },
           { html, text },
         )
-        await editorPage.keyboard.press('Control+v')
+        await editorPage.keyboard.press('ControlOrMeta+v')
         await editorPage.waitForTimeout(400)
       }
 
@@ -115,14 +118,14 @@ test.describe('docs web-HTML paste fonts', () => {
       expect(generic?.color).toBe('202122')
 
       // 2) whole-paragraph copy on an empty line: the block's concrete font
-      await editorPage.keyboard.press('Control+End')
+      await editorPage.keyboard.press(DOC_END)
       await editorPage.keyboard.press('Enter')
       await paste(BLOCK_ROBOTO, 'web roboto block')
       state = await runs()
       expect(state.find((r) => r.text.includes('web roboto'))?.font).toBe('Roboto')
 
       // 3) internal clipboard HTML stays untouched (no caret-font fill)
-      await editorPage.keyboard.press('Control+End')
+      await editorPage.keyboard.press(DOC_END)
       await editorPage.keyboard.press('Enter')
       await paste(INTERNAL_BARE, 'internal bare')
       state = await runs()

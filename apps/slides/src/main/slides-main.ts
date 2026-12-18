@@ -7,35 +7,14 @@
 import dotenv from 'dotenv'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { basename, dirname, extname, join, resolve } from 'node:path'
-import { homedir } from 'node:os'
-const slideHome = homedir()
-for (const p of [
-  resolve(process.cwd(), '.env'),
-  join(slideHome, 'DTOffice', 'DToffice-main', '.env'),
-  join(slideHome, 'DTOffice', '.env'),
-  join(slideHome, 'Library', 'Application Support', 'DTOffice', '.env'),
-  join(slideHome, 'Library', 'Application Support', 'DTOffice-Dev', '.env'),
-  // Backward-compatible legacy DTOffice paths
-  join(slideHome, 'DTOffice', 'genoffice-main', '.env'),
-  join(slideHome, 'DTOffice', '.env'),
-  join(slideHome, 'Library', 'Application Support', 'DTOffice', '.env'),
-  join(slideHome, 'Library', 'Application Support', 'GenOffice-Dev', '.env'),
-  join(slideHome, '.env'),
-  resolve(__dirname, '..', '..', '..', '.env'),
-  resolve(__dirname, '..', '..', '..', '..', '.env'),
-]) {
-  if (existsSync(p)) {
-    dotenv.config({ path: p })
-    if (process.env.GEMINI_API_KEY) break
-  }
-}
+
 import {
   clipboard,
   app,
   BrowserWindow,
   desktopCapturer,
   dialog,
-  ipcMain,
+  ipcMain as electronIpcMain,
   Menu,
   nativeImage,
   safeStorage,
@@ -73,6 +52,7 @@ import {
 } from '@dtoffice/electron-utils/printer-options'
 import { setGskProxyUrl } from '@dtoffice/ai-search'
 import {
+  guardedIpcMain,
   appMenuLabels,
   appMenuTemplate,
   assertTrustedIpcSender,
@@ -346,7 +326,7 @@ import {
   type Session,
 } from './session-state'
 import { registerAiIpc, registerSlidesOnlyAiIpc } from './ai-ipc'
-import { registerSecretCipher } from '@dtoffice/ai-provider'
+import { appEnvPath, registerSecretCipher } from '@dtoffice/ai-provider'
 import {
   cleanupEmbeddedFontsDir,
   listPrivateFontFaces,
@@ -374,6 +354,10 @@ const GENERATED_PAGE_PREFIX = 'genpptx:'
 const issuedGeneratedPages = new Set<string>()
 import { registerPresenterIpc } from './presenter-show'
 import { registerAttachmentIpc } from './attachments-ipc'
+
+const ipcMain = guardedIpcMain(electronIpcMain, {
+  isPackaged: () => app.isPackaged,
+})
 
 export {
   configureSlidesRuntime,
@@ -5631,6 +5615,8 @@ export function startSlidesStandalone(): void {
   if (!app.isPackaged && profileOverride) {
     app.setPath('userData', profileOverride)
   }
+  const envPath = appEnvPath(app.getPath('userData'))
+  if (envPath) dotenv.config({ path: envPath })
   // The main process's Node fetch (undici) does not use the system proxy by default, so access
   // from mainland China to overseas LLM APIs like api.anthropic.com hits ETIMEDOUT on direct
   // connections. Route the global dispatcher through the proxy; the renderer (Chromium) uses

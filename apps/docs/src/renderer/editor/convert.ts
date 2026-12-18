@@ -1936,6 +1936,21 @@ export function pmTableToModel(table: PmNode): TableModel {
   }
   const tblStyleAttr = table.attrs?.tblStyleId as string | null | undefined
   const isNew = table.attrs?.docxIndex == null
+  // A pasted grid can carry only its total width and column ratios (e.g.
+  // a merged first row). Do not let the writer fall back to US Letter.
+  const width = table.attrs?.widthPx
+  if (
+    isNew &&
+    !colWidthsTwips &&
+    typeof width === 'number' &&
+    Number.isFinite(width) &&
+    width > 0 &&
+    Array.isArray(colWidthsPct) &&
+    colWidthsPct.every((p) => Number.isFinite(p) && p > 0)
+  ) {
+    const total = colWidthsPct.reduce((sum, p) => sum + p, 0)
+    colWidthsTwips = colWidthsPct.map((p) => Math.max(1, Math.round((width * 15 * p) / total)))
+  }
   const tablePropsEdited = (name: string): boolean => isNew || table.attrs?.[name] === true
   const visibleFloat =
     table.attrs?.tblFloat === 'left' || table.attrs?.tblFloat === 'right'

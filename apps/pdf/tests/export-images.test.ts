@@ -1,3 +1,4 @@
+import { trustedIpcEvent } from '../../../fixtures/trusted-ipc-event'
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -53,7 +54,7 @@ let dir = ''
 
 function invoke(request: unknown): Promise<ExportImagesResult> {
   return handlers.get(PDF_CHANNELS.exportImages)!(
-    { sender: { id: state.senderId } },
+    trustedIpcEvent({ id: state.senderId }, 'genoffice-app://pdf/index.html'),
     request,
   ) as Promise<ExportImagesResult>
 }

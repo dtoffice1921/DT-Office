@@ -1,6 +1,15 @@
-import { readFileSync } from 'node:fs'
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { createRequire } from 'node:module'
-import { resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
 
@@ -68,9 +77,11 @@ function loadConfig(opts: {
   }
   rebuilds: Rebuild[]
   execCalls: ExecCall[]
+  oneByteFiles: string[]
 } {
   const rebuilds: Rebuild[] = []
   const execCalls: ExecCall[] = []
+  const oneByteFiles: string[] = []
   let baked = opts.baked
   const configModule = { exports: {} as Record<string, unknown> }
   runInNewContext(readFileSync(resolve(shellRoot, 'electron-builder.cjs'), 'utf8'), {
@@ -84,6 +95,16 @@ function loadConfig(opts: {
     },
     require: (id: string) => {
       if (id === './package.json') return shellPackage
+      // Packing rewrites the real build output; the tests only record which
+      // files it would have rewritten.
+      if (id.replace(/\\/g, '/').endsWith('tools/one-byte-js.cjs')) {
+        return {
+          makeFileOneByte: (file: string) => {
+            oneByteFiles.push(file)
+            return null
+          },
+        }
+      }
       if (id === 'node:child_process') {
         return {
           execFileSync: (file: string, args: string[], runOpts: { env?: NodeJS.ProcessEnv }) => {
@@ -151,7 +172,7 @@ function loadConfig(opts: {
   if (opts.extraMetadataVersion) {
     config.extraMetadata = { ...(config.extraMetadata ?? {}), version: opts.extraMetadataVersion }
   }
-  return { config, rebuilds, execCalls }
+  return { config, rebuilds, execCalls, oneByteFiles }
 }
 
 describe('packaged CLI version agreement', () => {
@@ -171,6 +192,26 @@ describe('packaged CLI version agreement', () => {
     await config.beforePack({ electronPlatformName: 'linux' })
     expect(rebuilds).toHaveLength(1)
     expect(rebuilds[0].appVersion).toBe('0.5.149')
+  })
+
+  it('rewrites big shipped bundles to one-byte text, but not the shell main process', async () => {
+    const { config, oneByteFiles } = loadConfig({ baked: shellPackage.version })
+    await config.beforePack({ electronPlatformName: 'linux' })
+    for (const file of oneByteFiles) {
+      const rel = file.replace(/\\/g, '/')
+      expect(rel).toMatch(/\.(c|m)?js$/)
+      expect(rel).not.toContain('/shell/out/main/')
+      expect(rel).toMatch(/\/out\/(preload|renderer)\/|\/packages\/cli\/dist\/dtoffice\.cjs$/)
+    }
+  })
+
+  it('keeps bundles as built when DTOFFICE_KEEP_WIDE_BUNDLES=1', async () => {
+    const { config, oneByteFiles } = loadConfig({
+      baked: shellPackage.version,
+      env: { DTOFFICE_KEEP_WIDE_BUNDLES: '1' },
+    })
+    await config.beforePack({ electronPlatformName: 'linux' })
+    expect(oneByteFiles).toEqual([])
   })
 
   it('leaves an already matching bundle alone', async () => {
@@ -357,32 +398,10 @@ describe('linux sidecar architecture guard', () => {
     }
   })
 
-  it('trims Electron locales to supported i18n languages (with regional variants and en-US fallback)', async () => {
-    const { LANGS } = await import('@dtoffice/i18n')
+  it('ships only the English and Vietnamese Chromium locale packs', () => {
     const { config } = loadConfig({ baked: shellPackage.version })
-    const langs = config.electronLanguages ?? []
-    expect(langs).toContain('en-US')
-    const lower = new Set(langs.map((l) => l.toLowerCase()))
-
-    // Every i18n language must resolve to at least one matching Chromium locale token
-    for (const appLang of LANGS) {
-      if (appLang === 'zh') {
-        expect(lower.has('zh-cn') && lower.has('zh_cn')).toBe(true)
-      } else if (appLang === 'zh-TW') {
-        expect(lower.has('zh-tw') && lower.has('zh_tw')).toBe(true)
-      } else if (appLang === 'pt') {
-        expect(lower.has('pt-br') && lower.has('pt_br')).toBe(true)
-        expect(lower.has('pt-pt') && lower.has('pt_pt')).toBe(true)
-      } else if (appLang === 'en') {
-        expect(lower.has('en-us') && lower.has('en-gb') && lower.has('en_gb')).toBe(true)
-      } else if (appLang === 'es') {
-        expect(lower.has('es') && lower.has('es-419') && lower.has('es_419')).toBe(true)
-      } else {
-        expect(lower.has(appLang.toLowerCase())).toBe(true)
-      }
-    }
-    expect(lower.has('af')).toBe(false)
-    expect(lower.has('uk')).toBe(false)
+    // en-US keeps en-US.pak / en.lproj (the fallback); vi keeps vi.pak / vi.lproj
+    expect(config.electronLanguages).toEqual(['en-US', 'vi'])
   })
 
   it('narrows app.asar exclusions to electron-updater/builder-util-runtime maps & non-license docs while preserving LICENSE/NOTICE', () => {
@@ -419,5 +438,36 @@ describe('linux sidecar architecture guard', () => {
         env: { DTOFFICE_DMG_FORMAT: 'ULMO' },
       }),
     ).toThrow(/ULMO is not supported by electron-builder/i)
+  })
+})
+
+describe('duplicate module assets', () => {
+  it('links identical module files to the first copy and leaves different ones alone', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'dto-pack-'))
+    try {
+      const modules = join(out, 'resources', 'modules')
+      const same = Buffer.alloc(80 * 1024, 7)
+      const other = Buffer.alloc(80 * 1024, 9)
+      for (const mod of ['docs', 'sheets', 'slides']) {
+        mkdirSync(join(modules, mod, 'renderer', 'assets'), { recursive: true })
+      }
+      writeFileSync(join(modules, 'docs', 'renderer', 'assets', 'font.ttf'), same)
+      writeFileSync(join(modules, 'sheets', 'renderer', 'assets', 'font.ttf'), same)
+      writeFileSync(join(modules, 'slides', 'renderer', 'assets', 'font.ttf'), other)
+      const { config } = loadConfig({ baked: shellPackage.version })
+      await config.afterPack({ electronPlatformName: 'linux', appOutDir: out })
+      const sheetsFont = join(modules, 'sheets', 'renderer', 'assets', 'font.ttf')
+      expect(lstatSync(sheetsFont).isSymbolicLink()).toBe(true)
+      expect(readlinkSync(sheetsFont)).toBe(
+        join('..', '..', '..', 'docs', 'renderer', 'assets', 'font.ttf'),
+      )
+      expect(readFileSync(sheetsFont)).toEqual(same)
+      expect(lstatSync(join(modules, 'docs', 'renderer', 'assets', 'font.ttf')).isFile()).toBe(true)
+      expect(lstatSync(join(modules, 'slides', 'renderer', 'assets', 'font.ttf')).isFile()).toBe(
+        true,
+      )
+    } finally {
+      rmSync(out, { recursive: true, force: true })
+    }
   })
 })

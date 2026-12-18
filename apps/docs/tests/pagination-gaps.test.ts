@@ -106,6 +106,18 @@ describe('gap paper box (every gap kind)', () => {
       expect(el.style.getPropertyValue('--gap-mb'), kind).toBe('130px')
     }
   })
+  it('crop marks sit at the text corners of each page, portrait next to landscape', () => {
+    // a 794px portrait page centered on 1123px paper, between two portrait pages
+    const corners = { prev: { left: 278, right: 240 }, next: { left: 278, right: 240 } }
+    const at = (kind: (typeof kinds)[number]) => {
+      const el = makeGapEl({ ...m, pageLeft: 164, pageWidth: 795, corners }, kind, 3)
+      return ['pl', 'pr', 'nl', 'nr'].map((v) => el.style.getPropertyValue(`--gap-cm-${v}`))
+    }
+    // the block gap spans the paper, the others only their own page
+    expect(at('block')).toEqual(['278px', '240px', '278px', '240px'])
+    for (const kind of ['inline', 'cell', 'table'] as const)
+      expect(at(kind), kind).toEqual(['114px', '76px', '114px', '76px'])
+  })
   it('a cut marker has no paper box (zero-height, hosts nothing)', () => {
     const el = makeGapEl(m, 'cut')
     expect(el.classList.contains('page-gap-paper')).toBe(false)

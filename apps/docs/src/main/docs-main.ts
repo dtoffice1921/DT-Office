@@ -11,38 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { homedir } from 'node:os'
-const docHome = homedir()
-const isPackagedBuild = Boolean(
-  process.resourcesPath &&
-  !process.defaultApp &&
-  !process.env.VITEST &&
-  existsSync(join(process.resourcesPath, 'app.asar')),
-)
-const envCandidates = isPackagedBuild
-  ? [
-      ...(process.platform === 'win32' && process.env.APPDATA
-        ? [join(process.env.APPDATA, 'DTOffice', '.env')]
-        : process.platform === 'linux'
-          ? [join(process.env.XDG_CONFIG_HOME || join(docHome, '.config'), 'DTOffice', '.env')]
-          : [join(docHome, 'Library', 'Application Support', 'DTOffice', '.env')]),
-    ]
-  : [
-      resolve(process.cwd(), '.env'),
-      join(docHome, 'DTOffice', 'DToffice-main', '.env'),
-      join(docHome, 'DTOffice', '.env'),
-      join(docHome, '.env'),
-      join(docHome, 'Library', 'Application Support', 'DTOffice', '.env'),
-      join(docHome, 'Library', 'Application Support', 'DTOffice-Dev', '.env'),
-      resolve(__dirname, '..', '..', '..', '.env'),
-      resolve(__dirname, '..', '..', '..', '..', '.env'),
-    ]
-for (const p of envCandidates) {
-  if (existsSync(p)) {
-    dotenv.config({ path: p })
-    if (process.env.GEMINI_API_KEY) break
-  }
-}
+
 import { createHash, randomUUID } from 'node:crypto'
 import { handOffBytes } from './byte-handoff'
 import {
@@ -65,7 +34,7 @@ import {
   app,
   clipboard,
   dialog,
-  ipcMain,
+  ipcMain as electronIpcMain,
   nativeImage,
   net,
   safeStorage,
@@ -75,6 +44,8 @@ import {
 } from 'electron'
 app.commandLine?.appendSwitch('js-flags', '--max-old-space-size=4096')
 import {
+  devRendererUrl,
+  guardedIpcMain,
   abortOnDestroyed,
   appMenuLabels,
   appMenuTemplate,
@@ -144,6 +115,7 @@ import {
   isMaskedSecretValue,
   maskAiSettingsForIpc,
   prepareAiSettingsForSave,
+  appEnvPath,
   registerSecretCipher,
   type AiMediaProviderConfig,
   type AiMediaProviderId,
@@ -264,6 +236,11 @@ import {
 import { initDocsAutoUpdater } from './updater'
 import { registerZoteroIpc, teardownZoteroIpc } from './zotero-ipc'
 
+const ipcMain = guardedIpcMain(electronIpcMain, {
+  isPackaged: () => app.isPackaged,
+  homeRendererRoot: join(__dirname, '../renderer'),
+})
+
 /**
  * Docs main-process logic as an embeddable module: no top-level side effects.
  * Standalone mode (apps/docs entry) calls startDocsStandalone(); the unified
@@ -271,7 +248,7 @@ import { registerZoteroIpc, teardownZoteroIpc } from './zotero-ipc'
  * + createDocsWindow() and owns the app lifecycle itself.
  */
 
-const isDev = !!process.env.ELECTRON_RENDERER_URL
+const isDev = !!devRendererUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL)
 
 const tMain = createI18n({
   zh: {
@@ -3620,12 +3597,12 @@ interface DocsRuntimeConfig {
 
 let runtime: DocsRuntimeConfig = {
   preloadPath: join(__dirname, '../preload/index.js'),
-  rendererUrl: process.env.ELECTRON_RENDERER_URL,
+  rendererUrl: devRendererUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL),
   rendererFile: join(__dirname, '../renderer/index.html'),
 }
 
 export function configureDocsRuntime(config: DocsRuntimeConfig): void {
-  runtime = config
+  runtime = { ...config, rendererUrl: devRendererUrl(app.isPackaged, config.rendererUrl) }
   // shell mode: the shell queues argv files itself (per-tab pendingWindowOpens);
   // the module-scope fallback would leak the double-clicked file into the next
   // blank tab's consume-pending-open
@@ -6029,7 +6006,6 @@ export function registerDocsIpc(): void {
   })
 
   ipcMain.handle('files:add', (event, paths: string[]) => {
-    assertTrustedIpcSender(event, { isDev })
     const cleanPaths = Array.isArray(paths)
       ? paths.filter((p): p is string => typeof p === 'string').slice(0, 50)
       : []
@@ -7410,6 +7386,8 @@ export function startDocsStandalone(): void {
     }
     app.setPath('userData', userData)
   }
+  const envPath = appEnvPath(app.getPath('userData'))
+  if (envPath) dotenv.config({ path: envPath })
 
   const hasSingleInstanceLock = app.requestSingleInstanceLock()
   if (!hasSingleInstanceLock) {

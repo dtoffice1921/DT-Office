@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain } from 'electron'
+import { devRendererUrl } from '@dtoffice/electron-utils'
 import type { UpdateCheckResult, UpdateUiState } from '../shared/update-api'
 import { UPDATE_CHANNELS } from '../shared/update-api'
 
@@ -181,8 +182,9 @@ export function showUpdateWindow(
     closingProgrammatically = false
   })
 
-  if (process.env.ELECTRON_RENDERER_URL) {
-    void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/update.html`)
+  const devUrl = devRendererUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL)
+  if (devUrl) {
+    void win.loadURL(`${devUrl}/update.html`)
   } else {
     void win.loadFile(join(__dirname, '../renderer/update.html'))
   }

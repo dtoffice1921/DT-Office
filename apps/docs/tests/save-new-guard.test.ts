@@ -1,3 +1,4 @@
+import { trustedIpcEvent } from '../../../fixtures/trusted-ipc-event'
 // @vitest-environment node
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -124,7 +125,11 @@ describe('docs:save-new filename & directory containment guard', () => {
       isDestroyed: () => false,
       getOwnerBrowserWindow: () => null,
     }
-    const res = (await handler!({ sender }, '../../../outside.docx', buf)) as {
+    const res = (await handler!(
+      trustedIpcEvent(sender, 'genoffice-app://docs/index.html'),
+      '../../../outside.docx',
+      buf,
+    )) as {
       ok: boolean
       path?: string
       error?: string

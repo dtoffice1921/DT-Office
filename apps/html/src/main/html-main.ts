@@ -17,7 +17,7 @@ import {
   WebContentsView,
   app,
   dialog,
-  ipcMain,
+  ipcMain as electronIpcMain,
   net,
   protocol,
   safeStorage,
@@ -34,6 +34,8 @@ import {
   saveSanitizedAiSettingsToFile,
 } from '@dtoffice/ai-provider'
 import {
+  devRendererUrl,
+  guardedIpcMain,
   assertTrustedIpcSender,
   buildStrictPrintCsp,
   configuredDefaultSaveDir,
@@ -118,6 +120,10 @@ import type {
   SaveHtmlResult,
   SaveMode,
 } from '../shared/ipc'
+
+const ipcMain = guardedIpcMain(electronIpcMain, {
+  isPackaged: () => app.isPackaged,
+})
 
 const tDlg = createI18n({
   zh: {
@@ -864,7 +870,7 @@ interface RuntimePaths {
 let runtime: RuntimePaths = { preloadPath: '' }
 
 export function configureHtmlRuntime(paths: RuntimePaths): void {
-  runtime = paths
+  runtime = { ...paths, rendererUrl: devRendererUrl(app.isPackaged, paths.rendererUrl) }
 }
 
 export { registerPrivilegedSchemes }
@@ -2231,7 +2237,7 @@ export function startHtmlStandalone(): void {
   installContextMenu(app, () => contextMenuLabels(getUiLang()))
   configureHtmlRuntime({
     preloadPath: join(__dirname, '../preload/index.js'),
-    rendererUrl: process.env.ELECTRON_RENDERER_URL,
+    rendererUrl: devRendererUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL),
     rendererFile: join(__dirname, '../renderer/index.html'),
   })
   void app.whenReady().then(() => {

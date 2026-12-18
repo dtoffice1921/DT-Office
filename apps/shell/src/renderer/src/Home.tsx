@@ -1557,7 +1557,9 @@ export function Home() {
       }
     }
     refresh()
-    if (result.failed.length > 0) window.alert(result.failed[0].error)
+    if (result.failed.length > 0) {
+      window.alert([...new Set(result.failed.map(({ error }) => error))].join('\n\n'))
+    }
     if (result.conflicts.length > 0) setConflict({ paths: result.conflicts, targetDir })
   }
 

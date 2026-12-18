@@ -48,6 +48,20 @@ export type RendererHost = 'docs' | 'sheets' | 'slides' | 'pdf' | 'markdown' | '
 export const MAX_RENDERER_QUERY_ENTRIES = 20
 export const MAX_RENDERER_QUERY_CHARS = 4_000
 
+/** Ignore environment overrides outside an explicit local development session. */
+export function devRendererUrl(isPackaged: boolean, value?: string): string | undefined {
+  if (isPackaged !== false || !value) return
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+      return
+    if (url.username || url.password || url.pathname !== '/' || url.search || url.hash) return
+    return url.origin
+  } catch {
+    return
+  }
+}
+
 /** Dev server URL when one is configured, otherwise the module's scheme URL; the
  * query is appended either way so a dev URL that already carries params stays valid. */
 export function rendererUrl(

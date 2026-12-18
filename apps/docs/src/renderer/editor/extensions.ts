@@ -46,7 +46,7 @@ import { StreamingTailGuardExtension } from './streaming-tail-guard'
 import { SchemaMemoryExtension } from './schema-memory'
 import { wrapGroupCss, type WrapPicture } from './wrap-group'
 import type { ChainedCommands, RawCommands } from '@tiptap/core'
-import { Gapcursor, UndoRedo } from '@tiptap/extensions'
+import { Gapcursor } from '@tiptap/extensions'
 import { DOMSerializer } from '@tiptap/pm/model'
 import type { DOMOutputSpec, Node as PmNode } from '@tiptap/pm/model'
 import {
@@ -150,6 +150,7 @@ import {
   parseNodeAttrsEl,
   parsePersistableDataUrl,
   parseProtectedPayload,
+  syncPendingDomSelection,
   positiveImgPx,
   resolveImageDimensions,
 } from './clipboard-roundtrip'
@@ -213,7 +214,8 @@ import {
   paraFormatIsDefault,
   serializeMarks,
 } from './caret-marks'
-import { insertColumnBreak, insertPageBreak } from './page-break'
+import { DocUndoRedo } from './hf-history'
+import { insertColumnBreak, insertPageBreak, removePageBreakParagraph } from './page-break'
 import { ColumnLayoutExtension } from './column-layout'
 import { WrapObstaclesExtension } from './wrap-obstacles'
 import { textboxBandBottom, textboxBandTop } from './obstacle-plan'
@@ -480,6 +482,7 @@ export const DocDocument = Node.create({
   addAttributes() {
     return {
       /** Serialized section/margin snapshot tracked by ProseMirror history for Undo/Redo. */
+      hfHistory: { default: null, rendered: false },
       sectionHistory: { default: null as string | null, rendered: false },
     }
   },
@@ -1149,6 +1152,10 @@ export const DocHardBreak = Node.create({
   addKeyboardShortcuts() {
     return {
       'Shift-Enter': () => this.editor.commands.insertContent({ type: 'hardBreak' }),
+      // registered before the paragraph, list and track-changes extensions, so
+      // their own rules (take the indent or number away, mark the deletion) run first
+      Backspace: () => removePageBreakParagraph(this.editor, -1),
+      Delete: () => removePageBreakParagraph(this.editor, 1),
     }
   },
 })
@@ -8574,6 +8581,17 @@ export const ClipboardRoundtripExtension = Extension.create({
             editor.schema,
             () => editor.view?.dom ?? null,
           ),
+          // runs before ProseMirror's own copy / cut handler reads the state
+          handleDOMEvents: {
+            copy: (view) => {
+              syncPendingDomSelection(view)
+              return false
+            },
+            cut: (view) => {
+              syncPendingDomSelection(view)
+              return false
+            },
+          },
         },
       }),
     ]
@@ -8612,7 +8630,7 @@ export const textboxSubExtensions = [
   InsMark,
   DelMark,
   TextboxListRenumber,
-  UndoRedo,
+  DocUndoRedo,
 ]
 
 // ---- find & replace highlighting ----
@@ -8708,7 +8726,7 @@ export const editorExtensions = [
   CommentMark,
   InsMark,
   DelMark,
-  UndoRedo,
+  DocUndoRedo,
   MultiSelect,
   SearchHighlightExtension,
   FormattingMarksExtension,

@@ -62,7 +62,7 @@ export function selectedSizeMixed(
   editor.state.doc.nodesBetween(from, to, (node, _pos, parent) => {
     if (mixed) return false
     let size: number | null
-    if (node.isText)
+    if (node.isText || node.type.name === 'hfField')
       size = runSizeHalfPoints(
         node.marks.find((m) => m.type.name === 'docTextStyle')?.attrs ?? {},
         parent?.attrs.styleId,

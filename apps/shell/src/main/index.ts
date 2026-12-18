@@ -2,30 +2,8 @@ import dotenv from 'dotenv'
 import { existsSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { homedir } from 'node:os'
+import { requiresHomeWindow } from './home-ipc-policy'
 const home = homedir()
-for (const p of [
-  resolve(process.cwd(), '.env'),
-  join(home, 'DTOffice', 'DToffice-main', '.env'),
-  join(home, 'DTOffice', '.env'),
-  join(home, 'Library', 'Application Support', 'DTOffice', '.env'),
-  join(home, 'Library', 'Application Support', 'DTOffice-Dev', '.env'),
-  // Previous installations and checkouts may still keep their .env here.
-  join(home, 'DT Office', 'DToffice-main', '.env'),
-  join(home, 'DT Office', '.env'),
-  join(home, 'GenOffice', 'genoffice-main', '.env'),
-  join(home, 'GenOffice', '.env'),
-  join(home, 'Library', 'Application Support', 'DT Office', '.env'),
-  join(home, 'Library', 'Application Support', 'GenOffice', '.env'),
-  join(home, 'Library', 'Application Support', 'GenOffice-Dev', '.env'),
-  join(home, '.env'),
-  resolve(__dirname, '..', '..', '..', '.env'),
-  resolve(__dirname, '..', '..', '..', '..', '.env'),
-]) {
-  if (existsSync(p)) {
-    dotenv.config({ path: p })
-    if (process.env.GEMINI_API_KEY) break
-  }
-}
 import { execSync, spawn } from 'node:child_process'
 import {
   mkdirSync,
@@ -46,7 +24,7 @@ import {
   app,
   clipboard,
   dialog,
-  ipcMain,
+  ipcMain as electronIpcMain,
   nativeImage,
   nativeTheme,
   safeStorage,
@@ -91,8 +69,17 @@ import menuHtmlIcon1x from './assets/menu-html.png?asset'
 import menuHtmlIcon2x from './assets/menu-html@2x.png?asset'
 import menuHomeIcon1x from './assets/menu-home.png?asset'
 import menuHomeIcon2x from './assets/menu-home@2x.png?asset'
-import { createI18n, isLang, normalizeLang, setUiLang, type Lang } from '@dtoffice/i18n'
 import {
+  createI18n,
+  isLang,
+  langFromSystem,
+  normalizeLang,
+  setUiLang,
+  type Lang,
+} from '@dtoffice/i18n'
+import {
+  devRendererUrl,
+  guardedIpcMain,
   DEFAULT_SAVE_DIR_KEY,
   DROP_OPEN_CHANNEL,
   GITHUB_REPO_URL,
@@ -168,6 +155,7 @@ import {
 import {
   decryptAiSettingsSecrets,
   decryptKeyRecord,
+  appEnvPath,
   defaultUserConfigRoots,
   hardenSettingsFilePermissions,
   hydrateMaskedKeyRecord,
@@ -474,6 +462,14 @@ for (const stream of [process.stdout, process.stderr]) {
   })
 }
 
+const ipcMain = guardedIpcMain(electronIpcMain, {
+  isPackaged: () => app.isPackaged,
+  homeRendererRoot: join(__dirname, '../renderer'),
+  homeOnly: requiresHomeWindow,
+  homeId: () =>
+    shellWindow && !shellWindow.isDestroyed() ? shellWindow.webContents.id : undefined,
+})
+
 // An explicit profile is also available to packaged smoke tests and headless runs.
 const profileOverride = process.env.DTOFFICE_USER_DATA ?? process.env.GENOFFICE_USER_DATA
 app.setPath(
@@ -550,12 +546,12 @@ const SIDECAR_BIN = app.isPackaged
 
 configureDocsRuntime({
   preloadPath: join(DOCS_OUT, 'preload', 'index.js'),
-  rendererUrl: process.env.DOCS_RENDERER_URL,
+  rendererUrl: devRendererUrl(app.isPackaged, process.env.DOCS_RENDERER_URL),
   rendererFile: join(DOCS_OUT, 'renderer', 'index.html'),
 })
 configureSheetsRuntime({
   preloadPath: join(SHEETS_OUT, 'preload', 'index.js'),
-  rendererUrl: process.env.SHEETS_RENDERER_URL,
+  rendererUrl: devRendererUrl(app.isPackaged, process.env.SHEETS_RENDERER_URL),
   rendererFile: join(SHEETS_OUT, 'renderer', 'index.html'),
   sidecarPath: SIDECAR_BIN,
   openGeneratedPath: (path) => openGeneratedDocument(path),
@@ -565,26 +561,26 @@ configureSheetsRuntime({
 })
 configureSlidesRuntime({
   preloadPath: join(SLIDES_OUT, 'preload', 'index.js'),
-  rendererDevUrl: process.env.SLIDES_RENDERER_URL,
+  rendererDevUrl: devRendererUrl(app.isPackaged, process.env.SLIDES_RENDERER_URL),
   rendererFilePath: join(SLIDES_OUT, 'renderer', 'index.html'),
   openGeneratedPath: (path) => openGeneratedDocument(path),
 })
 configurePdfRuntime({
   preloadPath: join(PDF_OUT, 'preload', 'index.js'),
-  rendererUrl: process.env.PDF_RENDERER_URL,
+  rendererUrl: devRendererUrl(app.isPackaged, process.env.PDF_RENDERER_URL),
   rendererFile: join(PDF_OUT, 'renderer', 'index.html'),
   openGeneratedPath: (path) => openGeneratedDocument(path),
   createDocument: createAiDocument,
 })
 configureMarkdownRuntime({
   preloadPath: join(MARKDOWN_OUT, 'preload', 'index.js'),
-  rendererUrl: process.env.MARKDOWN_RENDERER_URL,
+  rendererUrl: devRendererUrl(app.isPackaged, process.env.MARKDOWN_RENDERER_URL),
   rendererFile: join(MARKDOWN_OUT, 'renderer', 'index.html'),
   openGeneratedPath: (path) => openGeneratedDocument(path),
 })
 configureHtmlRuntime({
   preloadPath: join(HTML_OUT, 'preload', 'index.js'),
-  rendererUrl: process.env.HTML_RENDERER_URL,
+  rendererUrl: devRendererUrl(app.isPackaged, process.env.HTML_RENDERER_URL),
   rendererFile: join(HTML_OUT, 'renderer', 'index.html'),
   openGeneratedPath: (path) => openGeneratedDocument(path),
 })
@@ -621,7 +617,7 @@ function currentLang(): Lang {
   }
   const saved = readAppSettings(APP_SETTINGS_PATH()).language
   if (isLang(saved)) uiLang = saved
-  uiLang ??= normalizeLang(app.getLocale())
+  uiLang ??= langFromSystem(app.getPreferredSystemLanguages(), app.getLocale())
   setUiLang(uiLang)
   return uiLang
 }
@@ -907,11 +903,13 @@ const tMain = createI18n({
     errMissing: '文件不存在',
     errExists: '同名文件已存在',
     errRenameFailed: '重命名失败',
+    errReplaceTrash: '无法将原项目移到废纸篓，已取消替换。',
     errPdfSaveAsFailed: '另存为 PDF 失败',
     errNewTabFailed: '新建文档失败',
     errDuplicateFailed: '复制文件失败',
     errUnsupportedExt: '暂不支持 .{ext} 类型',
     copySuffix: '副本',
+    replacedSuffix: '已替换',
     menuHelp: '帮助',
     menuUserGuide: '使用手册',
     thirdPartyNotices: '第三方软件声明',
@@ -1028,11 +1026,13 @@ const tMain = createI18n({
     errMissing: 'File not found',
     errExists: 'A file with that name already exists',
     errRenameFailed: 'Rename failed',
+    errReplaceTrash: 'Replacement cancelled. Could not move the original to the Trash.',
     errPdfSaveAsFailed: 'Could not save the PDF copy',
     errNewTabFailed: 'Could not create the new document',
     errDuplicateFailed: 'Could not duplicate the file',
     errUnsupportedExt: '.{ext} files are not supported',
     copySuffix: 'copy',
+    replacedSuffix: 'replaced',
     menuHelp: 'Help',
     menuUserGuide: 'User Guide',
     thirdPartyNotices: 'Third-Party Notices',
@@ -1159,11 +1159,13 @@ const tMain = createI18n({
     errMissing: 'Không tìm thấy tệp',
     errExists: 'Một tệp có tên đó đã tồn tại',
     errRenameFailed: 'Đổi tên thất bại',
+    errReplaceTrash: 'Đã hủy thay thế vì không thể đưa bản cũ vào Thùng rác.',
     errPdfSaveAsFailed: 'Không thể lưu bản sao PDF',
     errNewTabFailed: 'Không thể tạo tài liệu mới',
     errDuplicateFailed: 'Không thể nhân bản tệp',
     errUnsupportedExt: 'Tệp .{ext} không được hỗ trợ',
     copySuffix: 'bản sao',
+    replacedSuffix: 'đã thay thế',
     menuHelp: 'Trợ giúp',
     menuUserGuide: 'Hướng dẫn sử dụng',
     thirdPartyNotices: 'Thông báo của bên thứ ba',
@@ -1290,11 +1292,13 @@ const tMain = createI18n({
     errMissing: 'Dosya bulunamadı',
     errExists: 'Bu adda bir dosya zaten var',
     errRenameFailed: 'Yeniden adlandırma başarısız oldu',
+    errReplaceTrash: 'Eski öğe çöp kutusuna taşınamadı. Değiştirme iptal edildi.',
     errPdfSaveAsFailed: 'PDF kopyası kaydedilemedi',
     errNewTabFailed: 'Yeni belge oluşturulamadı',
     errDuplicateFailed: 'Dosya çoğaltılamadı',
     errUnsupportedExt: '.{ext} dosyaları desteklenmiyor',
     copySuffix: 'kopya',
+    replacedSuffix: 'değiştirildi',
     menuHelp: 'Yardım',
     menuUserGuide: 'Kullanım Kılavuzu',
     thirdPartyNotices: 'Üçüncü Taraf Bildirimleri',
@@ -1420,11 +1424,13 @@ const tMain = createI18n({
     errMissing: 'ファイルが見つかりません',
     errExists: '同名のファイルが既に存在します',
     errRenameFailed: '名前の変更に失敗しました',
+    errReplaceTrash: '元の項目をゴミ箱に移せないため、置き換えを中止しました。',
     errPdfSaveAsFailed: 'PDF のコピーを保存できませんでした',
     errNewTabFailed: '新規ドキュメントを作成できませんでした',
     errDuplicateFailed: 'ファイルを複製できませんでした',
     errUnsupportedExt: '.{ext} 形式には対応していません',
     copySuffix: 'コピー',
+    replacedSuffix: '置き換え済み',
     menuHelp: 'ヘルプ',
     menuUserGuide: 'ユーザーガイド',
     thirdPartyNotices: 'サードパーティソフトウェアに関する通知',
@@ -1551,11 +1557,13 @@ const tMain = createI18n({
     errMissing: '파일을 찾을 수 없습니다',
     errExists: '같은 이름의 파일이 이미 있습니다',
     errRenameFailed: '이름 바꾸기에 실패했습니다',
+    errReplaceTrash: '기존 항목을 휴지통으로 옮길 수 없어 교체를 취소했습니다.',
     errPdfSaveAsFailed: 'PDF 복사본을 저장할 수 없습니다',
     errNewTabFailed: '새 문서를 만들지 못했습니다',
     errDuplicateFailed: '파일을 복제할 수 없습니다',
     errUnsupportedExt: '.{ext} 형식은 지원되지 않습니다',
     copySuffix: '복사본',
+    replacedSuffix: '교체됨',
     menuHelp: '도움말',
     menuUserGuide: '사용자 가이드',
     thirdPartyNotices: '타사 소프트웨어 고지',
@@ -1681,11 +1689,13 @@ const tMain = createI18n({
     errMissing: 'Fichier introuvable',
     errExists: 'Un fichier du même nom existe déjà',
     errRenameFailed: 'Échec du renommage',
+    errReplaceTrash: 'Remplacement annulé. Impossible de mettre l’original à la corbeille.',
     errPdfSaveAsFailed: 'Impossible d’enregistrer la copie du PDF',
     errNewTabFailed: 'Impossible de créer le nouveau document',
     errDuplicateFailed: 'Impossible de dupliquer le fichier',
     errUnsupportedExt: 'les fichiers .{ext} ne sont pas pris en charge',
     copySuffix: 'copie',
+    replacedSuffix: 'remplacé',
     menuHelp: 'Aide',
     menuUserGuide: "Guide de l'utilisateur",
     thirdPartyNotices: 'Mentions relatives aux logiciels tiers',
@@ -1814,11 +1824,14 @@ const tMain = createI18n({
     errMissing: 'Datei nicht gefunden',
     errExists: 'Eine Datei mit diesem Namen existiert bereits',
     errRenameFailed: 'Umbenennen fehlgeschlagen',
+    errReplaceTrash:
+      'Ersetzen abgebrochen. Das Original konnte nicht in den Papierkorb verschoben werden.',
     errPdfSaveAsFailed: 'Die PDF-Kopie konnte nicht gespeichert werden',
     errNewTabFailed: 'Neues Dokument konnte nicht erstellt werden',
     errDuplicateFailed: 'Datei konnte nicht dupliziert werden',
     errUnsupportedExt: '.{ext}-Dateien werden nicht unterstützt',
     copySuffix: 'Kopie',
+    replacedSuffix: 'ersetzt',
     menuHelp: 'Hilfe',
     menuUserGuide: 'Benutzerhandbuch',
     thirdPartyNotices: 'Hinweise zu Drittanbietersoftware',
@@ -1946,11 +1959,13 @@ const tMain = createI18n({
     errMissing: 'Archivo no encontrado',
     errExists: 'Ya existe un archivo con ese nombre',
     errRenameFailed: 'No se pudo cambiar el nombre',
+    errReplaceTrash: 'Se canceló el reemplazo. No se pudo mover el original a la papelera.',
     errPdfSaveAsFailed: 'No se pudo guardar la copia del PDF',
     errNewTabFailed: 'No se pudo crear el nuevo documento',
     errDuplicateFailed: 'No se pudo duplicar el archivo',
     errUnsupportedExt: 'los archivos .{ext} no son compatibles',
     copySuffix: 'copia',
+    replacedSuffix: 'reemplazado',
     menuHelp: 'Ayuda',
     menuUserGuide: 'Guía del usuario',
     thirdPartyNotices: 'Avisos de software de terceros',
@@ -2078,11 +2093,13 @@ const tMain = createI18n({
     errMissing: 'ไม่พบไฟล์',
     errExists: 'มีไฟล์ชื่อเดียวกันอยู่แล้ว',
     errRenameFailed: 'เปลี่ยนชื่อไม่สำเร็จ',
+    errReplaceTrash: 'ยกเลิกการแทนที่เพราะย้ายรายการเดิมไปถังขยะไม่ได้',
     errPdfSaveAsFailed: 'บันทึกสำเนา PDF ไม่สำเร็จ',
     errNewTabFailed: 'สร้างเอกสารใหม่ไม่สำเร็จ',
     errDuplicateFailed: 'ไม่สามารถทำสำเนาไฟล์ได้',
     errUnsupportedExt: 'ไม่รองรับไฟล์ .{ext}',
     copySuffix: 'สำเนา',
+    replacedSuffix: 'แทนที่แล้ว',
     menuHelp: 'วิธีใช้',
     menuUserGuide: 'คู่มือผู้ใช้',
     thirdPartyNotices: 'ประกาศเกี่ยวกับซอฟต์แวร์ของบุคคลที่สาม',
@@ -2206,11 +2223,13 @@ const tMain = createI18n({
     errMissing: 'File tidak ditemukan',
     errExists: 'File dengan nama tersebut sudah ada',
     errRenameFailed: 'Gagal mengganti nama',
+    errReplaceTrash: 'Penggantian dibatalkan. Item asli tidak dapat dipindahkan ke sampah.',
     errPdfSaveAsFailed: 'Gagal menyimpan salinan PDF',
     errNewTabFailed: 'Gagal membuat dokumen baru',
     errDuplicateFailed: 'Tidak dapat menduplikasi berkas',
     errUnsupportedExt: 'file .{ext} tidak didukung',
     copySuffix: 'salinan',
+    replacedSuffix: 'diganti',
     menuHelp: 'Bantuan',
     menuUserGuide: 'Panduan Pengguna',
     thirdPartyNotices: 'Pemberitahuan Perangkat Lunak Pihak Ketiga',
@@ -2338,11 +2357,13 @@ const tMain = createI18n({
     errMissing: 'Файл не найден',
     errExists: 'Файл с таким именем уже существует',
     errRenameFailed: 'Не удалось переименовать',
+    errReplaceTrash: 'Замена отменена. Не удалось переместить оригинал в корзину.',
     errPdfSaveAsFailed: 'Не удалось сохранить копию PDF',
     errNewTabFailed: 'Не удалось создать новый документ',
     errDuplicateFailed: 'Не удалось создать копию файла',
     errUnsupportedExt: 'файлы .{ext} не поддерживаются',
     copySuffix: 'копия',
+    replacedSuffix: 'заменено',
     menuHelp: 'Справка',
     menuUserGuide: 'Руководство пользователя',
     thirdPartyNotices: 'Уведомления о стороннем ПО',
@@ -2470,11 +2491,13 @@ const tMain = createI18n({
     errMissing: 'الملف غير موجود',
     errExists: 'يوجد ملف بالاسم نفسه بالفعل',
     errRenameFailed: 'فشلت إعادة التسمية',
+    errReplaceTrash: 'تم إلغاء الاستبدال لتعذر نقل الأصل إلى سلة المهملات.',
     errPdfSaveAsFailed: 'تعذّر حفظ نسخة PDF',
     errNewTabFailed: 'تعذّر إنشاء المستند الجديد',
     errDuplicateFailed: 'تعذر تكرار الملف',
     errUnsupportedExt: 'ملفات .{ext} غير مدعومة',
     copySuffix: 'نسخة',
+    replacedSuffix: 'تم الاستبدال',
     menuHelp: 'تعليمات',
     menuUserGuide: 'دليل المستخدم',
     thirdPartyNotices: 'إشعارات برامج الجهات الخارجية',
@@ -2598,11 +2621,13 @@ const tMain = createI18n({
     errMissing: 'Arquivo não encontrado',
     errExists: 'Já existe um arquivo com esse nome',
     errRenameFailed: 'Falha ao renomear',
+    errReplaceTrash: 'Substituição cancelada. Não foi possível mover o original para a lixeira.',
     errPdfSaveAsFailed: 'Falha ao salvar a cópia do PDF',
     errNewTabFailed: 'Falha ao criar o novo documento',
     errDuplicateFailed: 'Não foi possível duplicar o arquivo',
     errUnsupportedExt: 'arquivos .{ext} não são suportados',
     copySuffix: 'cópia',
+    replacedSuffix: 'substituído',
     menuHelp: 'Ajuda',
     menuUserGuide: 'Guia do Usuário',
     thirdPartyNotices: 'Avisos de software de terceiros',
@@ -2730,11 +2755,13 @@ const tMain = createI18n({
     errMissing: 'File non trovato',
     errExists: 'Esiste già un file con questo nome',
     errRenameFailed: 'Impossibile rinominare',
+    errReplaceTrash: 'Sostituzione annullata. Impossibile spostare l’originale nel cestino.',
     errPdfSaveAsFailed: 'Impossibile salvare la copia del PDF',
     errNewTabFailed: 'Impossibile creare il nuovo documento',
     errDuplicateFailed: 'Impossibile duplicare il file',
     errUnsupportedExt: 'i file .{ext} non sono supportati',
     copySuffix: 'copia',
+    replacedSuffix: 'sostituito',
     menuHelp: 'Aiuto',
     menuUserGuide: "Guida dell'utente",
     thirdPartyNotices: 'Note sul software di terze parti',
@@ -2862,11 +2889,13 @@ const tMain = createI18n({
     errMissing: 'Nie znaleziono pliku',
     errExists: 'Plik o tej nazwie już istnieje',
     errRenameFailed: 'Nie udało się zmienić nazwy',
+    errReplaceTrash: 'Anulowano zastępowanie. Nie można przenieść oryginału do kosza.',
     errPdfSaveAsFailed: 'Nie udało się zapisać kopii PDF',
     errNewTabFailed: 'Nie udało się utworzyć nowego dokumentu',
     errDuplicateFailed: 'Nie udało się zduplikować pliku',
     errUnsupportedExt: 'pliki .{ext} nie są obsługiwane',
     copySuffix: 'kopia',
+    replacedSuffix: 'zastąpiono',
     menuHelp: 'Pomoc',
     menuUserGuide: 'Podręcznik użytkownika',
     thirdPartyNotices: 'Informacje o oprogramowaniu innych firm',
@@ -2994,11 +3023,13 @@ const tMain = createI18n({
     errMissing: 'Soubor nebyl nalezen',
     errExists: 'Soubor s tímto názvem už existuje',
     errRenameFailed: 'Přejmenování se nezdařilo',
+    errReplaceTrash: 'Nahrazení zrušeno. Původní položku nelze přesunout do koše.',
     errPdfSaveAsFailed: 'Kopii PDF se nepodařilo uložit',
     errNewTabFailed: 'Nový dokument se nepodařilo vytvořit',
     errDuplicateFailed: 'Soubor se nepodařilo duplikovat',
     errUnsupportedExt: 'Soubory .{ext} nejsou podporovány',
     copySuffix: 'kopie',
+    replacedSuffix: 'nahrazeno',
     menuHelp: 'Nápověda',
     menuUserGuide: 'Uživatelská příručka',
     thirdPartyNotices: 'Informace o softwaru třetích stran',
@@ -3124,11 +3155,14 @@ const tMain = createI18n({
     errMissing: 'Bestand niet gevonden',
     errExists: 'Er bestaat al een bestand met die naam',
     errRenameFailed: 'Naam wijzigen mislukt',
+    errReplaceTrash:
+      'Vervangen geannuleerd. Het origineel kan niet naar de prullenbak worden verplaatst.',
     errPdfSaveAsFailed: 'PDF-kopie kon niet worden opgeslagen',
     errNewTabFailed: 'Kan het nieuwe document niet maken',
     errDuplicateFailed: 'Kan het bestand niet dupliceren',
     errUnsupportedExt: '.{ext}-bestanden worden niet ondersteund',
     copySuffix: 'kopie',
+    replacedSuffix: 'vervangen',
     menuHelp: 'Help',
     menuUserGuide: 'Gebruikershandleiding',
     thirdPartyNotices: 'Kennisgevingen over software van derden',
@@ -3256,11 +3290,13 @@ const tMain = createI18n({
     errMissing: 'Fail tidak ditemui',
     errExists: 'Fail dengan nama yang sama sudah wujud',
     errRenameFailed: 'Gagal menamakan semula',
+    errReplaceTrash: 'Penggantian dibatalkan. Item asal tidak dapat dialihkan ke tong sampah.',
     errPdfSaveAsFailed: 'Gagal menyimpan salinan PDF',
     errNewTabFailed: 'Gagal mencipta dokumen baharu',
     errDuplicateFailed: 'Tidak dapat menduplikasi fail',
     errUnsupportedExt: 'fail .{ext} tidak disokong',
     copySuffix: 'salinan',
+    replacedSuffix: 'diganti',
     menuHelp: 'Bantuan',
     menuUserGuide: 'Panduan Pengguna',
     thirdPartyNotices: 'Notis Perisian Pihak Ketiga',
@@ -3387,11 +3423,13 @@ const tMain = createI18n({
     errMissing: 'הקובץ לא נמצא',
     errExists: 'כבר קיים קובץ באותו שם',
     errRenameFailed: 'שינוי השם נכשל',
+    errReplaceTrash: 'ההחלפה בוטלה. לא ניתן להעביר את המקור לסל המחזור.',
     errPdfSaveAsFailed: 'לא ניתן לשמור את עותק ה-PDF',
     errNewTabFailed: 'יצירת המסמך החדש נכשלה',
     errDuplicateFailed: 'לא ניתן לשכפל את הקובץ',
     errUnsupportedExt: 'קובצי .{ext} אינם נתמכים',
     copySuffix: 'עותק',
+    replacedSuffix: 'הוחלף',
     menuHelp: 'עזרה',
     menuUserGuide: 'מדריך למשתמש',
     thirdPartyNotices: 'הודעות על תוכנות צד שלישי',
@@ -3515,11 +3553,13 @@ const tMain = createI18n({
     errMissing: 'फ़ाइल नहीं मिली',
     errExists: 'इस नाम की फ़ाइल पहले से मौजूद है',
     errRenameFailed: 'नाम बदलने में विफल',
+    errReplaceTrash: 'मूल आइटम को ट्रैश में नहीं ले जा सके। बदलना रद्द किया गया।',
     errPdfSaveAsFailed: 'PDF की प्रति सहेजी नहीं जा सकी',
     errNewTabFailed: 'नया दस्तावेज़ बनाने में विफल',
     errDuplicateFailed: 'फ़ाइल की प्रतिलिपि नहीं बनाई जा सकी',
     errUnsupportedExt: '.{ext} फ़ाइलें समर्थित नहीं हैं',
     copySuffix: 'प्रतिलिपि',
+    replacedSuffix: 'बदला गया',
     menuHelp: 'सहायता',
     menuUserGuide: 'उपयोगकर्ता गाइड',
     thirdPartyNotices: 'तृतीय-पक्ष सॉफ़्टवेयर सूचनाएँ',
@@ -3647,11 +3687,13 @@ const tMain = createI18n({
     errMissing: '檔案不存在',
     errExists: '同名檔案已存在',
     errRenameFailed: '重新命名失敗',
+    errReplaceTrash: '無法將原始項目移至垃圾桶，已取消取代。',
     errPdfSaveAsFailed: '另存為 PDF 失敗',
     errNewTabFailed: '新建文件失敗',
     errDuplicateFailed: '複製檔案失敗',
     errUnsupportedExt: '暫不支援 .{ext} 類型',
     copySuffix: '副本',
+    replacedSuffix: '已取代',
     menuHelp: '說明',
     menuUserGuide: '使用手冊',
     thirdPartyNotices: '第三方軟體聲明',
@@ -4408,8 +4450,9 @@ function createShellWindow(): void {
     }
   })
 
-  if (process.env.ELECTRON_RENDERER_URL) {
-    void win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  const devUrl = devRendererUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL)
+  if (devUrl) {
+    void win.loadURL(devUrl)
   } else {
     void win.loadFile(join(__dirname, '../renderer/index.html'))
   }
@@ -5600,6 +5643,7 @@ function registerHomeIpc(): void {
     missing: tm('errMissing'),
     exists: tm('errExists'),
     failed: tm('errRenameFailed'),
+    trashFailed: tm('errReplaceTrash'),
   })
   const insideRoot = (path: unknown): path is string =>
     typeof path === 'string' && insideAnyRoot(path)
@@ -5711,30 +5755,19 @@ function registerHomeIpc(): void {
       // 'replace' must not destroy data: the displaced target goes to the trash,
       // and everything keyed on its path (recents, stars, chat history) leaves
       // with it so the incoming file does not inherit another document's record
-      const displaced: string[] = []
-      const result = movePathsInto(sources, targetDir, conflictPolicy, folderErrors(), {
-        replaceExisting: (path) => {
-          const parked = join(dirname(path), `.genoffice-replaced-${Date.now()}-${basename(path)}`)
+      const result = await movePathsInto(sources, targetDir, conflictPolicy, folderErrors(), {
+        trashItem: (path) => shell.trashItem(path),
+        replacedSuffix: tm('replacedSuffix'),
+        prepareReplacement: (path, replacementPath) => {
           const files = isDir(path) ? trackedFilesUnder(path) : [path]
-          renameSync(path, parked)
-          return {
-            commit: () => {
-              displaced.push(parked)
-              removeRecentFiles(files)
-              removeStarredFiles(files)
-              for (const file of files) projectFileRenamed(file, rebasePath(file, path, parked))
-            },
-            rollback: () => renameSync(parked, path),
+          return () => {
+            removeRecentFiles(files)
+            removeStarredFiles(files)
+            for (const file of files)
+              projectFileRenamed(file, rebasePath(file, path, replacementPath))
           }
         },
       })
-      for (const parked of displaced) {
-        try {
-          await shell.trashItem(parked)
-        } catch {
-          rmSync(parked, { recursive: true, force: true })
-        }
-      }
       for (const { from, to } of result.moved) {
         const files = dirFiles.get(from)
         if (files) afterFolderMoved(from, to, files)
@@ -7266,6 +7299,8 @@ app.whenReady().then(async () => {
     encryptString: (plain) => safeStorage.encryptString(plain),
     decryptString: (buf) => safeStorage.decryptString(buf),
   })
+  const envPath = appEnvPath(app.getPath('userData'))
+  if (envPath) dotenv.config({ path: envPath })
   if (!process.env.VITEST && !profileOverride) {
     const cfgRoots = defaultUserConfigRoots(home)
     migrateLegacyPlaintextSecrets({
@@ -7276,13 +7311,7 @@ app.whenReady().then(async () => {
       appSettingsPaths: [APP_SETTINGS_PATH(), ...cfgRoots.appSettingsPaths],
       primaryAiSettingsPath: join(app.getPath('userData'), 'ai-settings.json'),
       legacyConfigPath: cfgRoots.legacyConfigPath,
-      envPaths: [
-        join(app.getPath('userData'), '.env'),
-        join(cfgRoots.appDataBase, 'DT Office', '.env'),
-        join(cfgRoots.appDataBase, 'GenOffice', '.env'),
-        join(cfgRoots.appDataBase, 'GenOffice-Dev', '.env'),
-        ...(app.isPackaged ? [resolve(process.cwd(), '.env')] : []),
-      ],
+      envPaths: envPath ? [envPath] : [],
     })
   }
   // Secret-reading AI/home IPCs only bind after registerSecretCipher & migration complete.

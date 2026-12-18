@@ -3,6 +3,7 @@ import type { OpenedPptx } from '@dtoffice/pptx-engine'
 import { retintThemedSvg } from '../src/main/session-state'
 
 vi.mock('electron', () => ({
+  app: { isPackaged: false },
   BrowserWindow: { getFocusedWindow: () => null },
   webContents: { getAllWebContents: () => [] },
 }))

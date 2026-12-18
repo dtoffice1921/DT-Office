@@ -4,7 +4,7 @@
  * to avoid renderer CORS), search tools, and the slides-only ai:* channels
  * (image generation, media analysis, style templates).
  */
-import { app, ipcMain, nativeImage, net, shell, webContents } from 'electron'
+import { app, ipcMain as electronIpcMain, nativeImage, net, shell, webContents } from 'electron'
 import {
   appendFileSync,
   existsSync,
@@ -45,6 +45,7 @@ import {
 import { shutdownCodexAppServers } from '@dtoffice/ai-provider/codex-app-server'
 import { startAiTrace } from '@dtoffice/ai-provider/trace'
 import {
+  guardedIpcMain,
   abortOnDestroyed,
   MAX_REMOTE_IMAGE_BYTES,
   fetchRemoteImage,
@@ -70,6 +71,10 @@ import type { AiRunFailure } from '../shared/ipc'
 import { EMU_PER_PX_96 } from '@dtoffice/pptx-render'
 import { tm } from './i18n-main'
 import { pushHistory, rebuildSlide, scheduleHistoryNotify, sessions } from './session-state'
+
+const ipcMain = guardedIpcMain(electronIpcMain, {
+  isPackaged: () => app.isPackaged,
+})
 
 // ---- AI settings + streaming proxy (the main process does the networking to avoid renderer CORS; implementation shared via @dtoffice/ai-provider) ----
 

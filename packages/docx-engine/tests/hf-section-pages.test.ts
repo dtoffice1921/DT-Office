@@ -117,3 +117,42 @@ describe('SECTIONPAGES header/footer field', () => {
     expect(xml).not.toContain(SECTION_PAGES_MARK)
   })
 })
+
+describe('formatting of header/footer page fields', () => {
+  it('keeps the size and color given to a number through a save', async () => {
+    const parsed = await parseDocx(
+      await buildDocx({ bodyXml: '<w:p><w:r><w:t>b</w:t></w:r></w:p>' }),
+    )
+    const number = { sizeHalfPoints: 20, color: '4B5563' }
+    const saved = await saveDocx(
+      parsed,
+      [{ kind: 'original', docxIndex: parsed.blocks[0].docxIndex! }],
+      {
+        footer: {
+          text: '',
+          pageNumber: true,
+          paras: [
+            {
+              runs: [
+                { text: 'Page ' },
+                { text: PAGE_MARK, ...number },
+                { text: ' / ' },
+                { text: TOTAL_PAGES_MARK, ...number },
+              ],
+            },
+          ],
+        },
+      },
+    )
+    const { runs } = (await parseDocx(saved)).footerParas![0]
+    expect(runs.map((r) => r.text)).toEqual(['Page ', PAGE_MARK, ' / ', TOTAL_PAGES_MARK])
+    expect(runs[1]).toMatchObject(number)
+    expect(runs[3]).toMatchObject(number)
+    expect(runs[0].sizeHalfPoints).toBeUndefined()
+    // the field code carries it too: Word formats the next result after it
+    const zip = await JSZip.loadAsync(saved)
+    const name = Object.keys(zip.files).find((n) => /word\/footer\d+\.xml/.test(n))!
+    const code = /<w:r>(?:(?!<w:r>).)*> PAGE </.exec(await zip.file(name)!.async('string'))![0]
+    expect(code).toContain('<w:sz w:val="20"/>')
+  })
+})

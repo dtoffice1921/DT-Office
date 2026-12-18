@@ -15,7 +15,10 @@ const fileActions = (): string => readFileSync(join(SRC, 'file-actions.ts'), 'ut
 describe('saveOnce caret-mark wiring', () => {
   it('snapshots the caret marks live, right before the doc is replaced', () => {
     const src = fileActions()
-    const rewrite = src.indexOf('if (!unchanged) {', src.indexOf('async function saveOnce('))
+    const rewrite = src.indexOf(
+      'if (!unchanged && !rebasedInPlace) {',
+      src.indexOf('async function saveOnce('),
+    )
     const snapshot = src.indexOf('const caretMarks = caretMarksSnapshot(editor)', rewrite)
     const setContent = src.indexOf('.setContent(rebasedPm', rewrite)
     expect(snapshot).toBeGreaterThan(rewrite)
@@ -30,7 +33,7 @@ describe('saveOnce caret-mark wiring', () => {
     // that formatting onto text the user left
     const src = fileActions()
     const saveOnce = src.indexOf('async function saveOnce(')
-    const rewrite = src.indexOf('if (!unchanged) {', saveOnce)
+    const rewrite = src.indexOf('if (!unchanged && !rebasedInPlace) {', saveOnce)
     const pos = src.indexOf('const selectionPos = editor.state.selection.from', saveOnce)
     expect(pos).toBeGreaterThan(rewrite)
     expect(src.indexOf('const selectionPos = editor.state.selection.from', pos + 1)).toBe(-1)
@@ -38,7 +41,7 @@ describe('saveOnce caret-mark wiring', () => {
 
   it('restores the marks after setContent, inside the rewrite branch only', () => {
     const src = fileActions()
-    const rewrite = src.indexOf('if (!unchanged) {')
+    const rewrite = src.indexOf('if (!unchanged && !rebasedInPlace) {')
     const setContent = src.indexOf('.setContent(rebasedPm', rewrite)
     const restore = src.indexOf('restoreMarksAfterDocRewrite(editor, caretMarks)', rewrite)
     expect(rewrite).toBeGreaterThan(-1)

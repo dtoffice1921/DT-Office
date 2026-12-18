@@ -1,3 +1,4 @@
+import { trustedIpcEvent } from '../../../fixtures/trusted-ipc-event'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,7 +18,6 @@ interface FakeWebContents {
   once: ReturnType<typeof vi.fn>
   on: ReturnType<typeof vi.fn>
   setWindowOpenHandler: ReturnType<typeof vi.fn>
-  loadURL: ReturnType<typeof vi.fn>
   loadFile: ReturnType<typeof vi.fn>
   loadURL: ReturnType<typeof vi.fn>
   listeners: Map<string, () => void>
@@ -38,7 +38,6 @@ function makeFakeWebContents(): FakeWebContents {
       listeners.set(event, handler)
     }),
     setWindowOpenHandler: vi.fn(),
-    loadURL: vi.fn(),
     loadFile: vi.fn(),
     loadURL: vi.fn(),
   }
@@ -77,7 +76,9 @@ function makePdfFile(): string {
 }
 
 const consume = (wcId: number) =>
-  handlers.get(PDF_CHANNELS.consumePending)?.({ sender: { id: wcId } })
+  handlers.get(PDF_CHANNELS.consumePending)?.(
+    trustedIpcEvent({ id: wcId }, 'genoffice-app://pdf/index.html'),
+  )
 
 describe('pdf open-path lifecycle', () => {
   it('consume-pending returns the path again after a reload (second consume)', () => {
@@ -104,7 +105,10 @@ describe('pdf open-path lifecycle', () => {
     const path = makePdfFile()
     createPdfView(path)
     const wc = lastWebContents
-    handlers.get(PDF_CHANNELS.dirtyChanged)?.({ sender: { id: wc.id } }, true)
+    handlers.get(PDF_CHANNELS.dirtyChanged)?.(
+      trustedIpcEvent({ id: wc.id }, 'genoffice-app://pdf/index.html'),
+      true,
+    )
     expect(pdfIsDirty(wc.id)).toBe(true)
     wc.listeners.get('did-start-loading')?.()
     expect(pdfIsDirty(wc.id)).toBe(false)
@@ -126,7 +130,7 @@ describe('pdf create-document IPC', () => {
     configurePdfRuntime({ preloadPath: '', createDocument })
     createPdfView()
     const result = await handlers.get(PDF_CHANNELS.createDocument)?.(
-      { sender: { id: lastWebContents.id } },
+      trustedIpcEvent({ id: lastWebContents.id }, 'genoffice-app://pdf/index.html'),
       request,
     )
 
@@ -140,14 +144,18 @@ describe('pdf create-document IPC', () => {
     createPdfView(makePdfFile())
     const handler = handlers.get(PDF_CHANNELS.createDocument)
 
-    await expect(handler?.({ sender: { id: 999_999 } }, request)).resolves.toMatchObject({
+    await expect(
+      handler?.(trustedIpcEvent({ id: 999_999 }, 'genoffice-app://pdf/index.html'), request),
+    ).resolves.toMatchObject({
       ok: false,
       error: expect.stringContaining('not a registered PDF view'),
     })
 
     const wc = lastWebContents
     wc.listeners.get('destroyed')?.()
-    await expect(handler?.({ sender: { id: wc.id } }, request)).resolves.toMatchObject({
+    await expect(
+      handler?.(trustedIpcEvent({ id: wc.id }, 'genoffice-app://pdf/index.html'), request),
+    ).resolves.toMatchObject({
       ok: false,
       error: expect.stringContaining('not a registered PDF view'),
     })
@@ -159,7 +167,7 @@ describe('pdf create-document IPC', () => {
     configurePdfRuntime({ preloadPath: '', createDocument })
     createPdfView(makePdfFile())
     const handler = handlers.get(PDF_CHANNELS.createDocument)
-    const event = { sender: { id: lastWebContents.id } }
+    const event = trustedIpcEvent({ id: lastWebContents.id }, 'genoffice-app://pdf/index.html')
 
     for (const bad of [
       { ...request, type: 'xlsx' },

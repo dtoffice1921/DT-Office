@@ -6,11 +6,32 @@ import {
   htmlLang,
   isLang,
   isRtlLang,
+  langFromSystem,
   LANGS,
   macShortcutsToWin,
   normalizeLang,
   type Params,
 } from '../src/index'
+
+describe('langFromSystem', () => {
+  it('takes the first supported system language, in preference order', () => {
+    expect(langFromSystem(['vi-VN', 'en-US'], 'en-US')).toBe('vi')
+    expect(langFromSystem(['ja-JP', 'vi-VN'], 'en-US')).toBe('ja')
+    expect(langFromSystem(['zh-Hant-TW'], 'en-US')).toBe('zh-TW')
+  })
+
+  it('stops at a real English entry instead of skipping it', () => {
+    expect(langFromSystem(['en-GB', 'vi-VN'], 'vi')).toBe('en')
+    expect(langFromSystem(['en', 'fr-FR'], null)).toBe('en')
+  })
+
+  it('skips unsupported languages and falls back to the locale', () => {
+    expect(langFromSystem(['sw-KE', 'fr-CA'], 'en-US')).toBe('fr')
+    expect(langFromSystem(['sw-KE'], 'vi')).toBe('vi')
+    expect(langFromSystem([], 'vi')).toBe('vi')
+    expect(langFromSystem([], undefined)).toBe('en')
+  })
+})
 
 describe('normalizeLang', () => {
   it('maps zh variants to zh', () => {

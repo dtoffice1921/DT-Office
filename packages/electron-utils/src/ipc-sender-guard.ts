@@ -4,6 +4,7 @@ import { isTrustedRendererOrigin } from './permission-guard'
 
 export interface IpcFrameLike {
   url?: string
+  processId?: number
   routingId?: number
   frameTreeNodeId?: number
 }
@@ -20,7 +21,7 @@ export interface IpcEventLike {
 }
 
 export interface TrustedIpcSenderOptions {
-  /** Dev mode allows Vite loopback URLs and relaxes mock events lacking senderFrame. Defaults to false (fail-closed). */
+  /** Dev mode allows Vite loopback URLs. Defaults to false (fail-closed). */
   isDev?: boolean
   /** Built local renderer directories permitted for file:// pages (e.g. Shell Home / update window). */
   allowedFileRoots?: readonly string[]
@@ -55,13 +56,17 @@ function isFileUrlInsideRoots(rawUrl: string, roots: readonly string[]): boolean
 
 function isSameMainFrame(sender: IpcSenderLike, senderFrame: IpcFrameLike): boolean {
   const main = sender.mainFrame
-  if (!main) return true
+  if (!main || !senderFrame.url || senderFrame.url !== main.url) return false
   if (senderFrame === main) return true
   if (typeof senderFrame.frameTreeNodeId === 'number' && typeof main.frameTreeNodeId === 'number') {
     return senderFrame.frameTreeNodeId === main.frameTreeNodeId
   }
   if (typeof senderFrame.routingId === 'number' && typeof main.routingId === 'number') {
-    return senderFrame.routingId === main.routingId
+    return (
+      typeof main.processId === 'number' &&
+      senderFrame.processId === main.processId &&
+      senderFrame.routingId === main.routingId
+    )
   }
   return false
 }
@@ -91,20 +96,14 @@ export function isTrustedIpcSender(
     return false
   }
 
-  const frame = event.senderFrame
-  if (frame) {
-    if (!isSameMainFrame(sender, frame)) return false
-    const frameUrl = typeof frame.url === 'string' && frame.url ? frame.url : sender.getURL?.()
-    return isTrustedIpcUrl(frameUrl, opts)
+  try {
+    const frame = event.senderFrame
+    if (!frame || !isSameMainFrame(sender, frame)) return false
+    if (typeof sender.getURL !== 'function' || sender.getURL() !== frame.url) return false
+    return isTrustedIpcUrl(frame.url, opts)
+  } catch {
+    return false
   }
-
-  // Real Electron WebContents always exposes getURL(): missing both frame metadata
-  // and getURL() only happens in minimal unit-test `{ sender: { id } }` mocks.
-  if (typeof sender.getURL !== 'function') {
-    return true
-  }
-  if (opts.isDev === false) return false
-  return isTrustedIpcUrl(sender.getURL(), opts)
 }
 
 export function assertTrustedIpcSender(

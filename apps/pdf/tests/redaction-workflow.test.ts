@@ -1,3 +1,4 @@
+import { trustedIpcEvent } from '../../../fixtures/trusted-ipc-event'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -62,7 +63,7 @@ async function setup() {
   createPdfView(source)
   const wc = lastContents
   const call = (channel: string, ...args: unknown[]) =>
-    handlers.get(channel)!({ sender: wc }, ...args)
+    handlers.get(channel)!(trustedIpcEvent(wc, 'genoffice-app://pdf/index.html'), ...args)
   let regions: RedactionInput[] = [{ pageIndex: 0, rect: [18, 125, 160, 155] }]
   let result: SavePdfResult | undefined
   wc.onSaveAs = async (targetPath) => {

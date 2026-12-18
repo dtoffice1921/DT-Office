@@ -3,6 +3,7 @@ import {
   constants,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   realpathSync,
@@ -12,6 +13,7 @@ import {
   watch,
   type FSWatcher,
 } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import type {
   FolderEntry,
@@ -181,6 +183,7 @@ export interface FolderErrors {
   missing: string
   exists: string
   failed: string
+  trashFailed: string
 }
 
 export function createFolder(parent: string, name: string, errors: FolderErrors): RenameResult {
@@ -223,15 +226,69 @@ export function moveOnDisk(from: string, to: string): void {
   }
 }
 
-/** the displaced target of a 'replace' move: finalized once the move succeeded, put back if it failed */
-export interface ReplacedItem {
-  commit: () => void
-  rollback: () => void
+export interface MoveOptions {
+  trashItem: (path: string) => Promise<void>
+  replacedSuffix?: string
+  /** Capture the original's metadata before moving it, update only after trash succeeds. */
+  prepareReplacement?: (path: string, parked: string) => () => void
 }
 
-export interface MoveOptions {
-  /** park an existing target out of the way before the move (policy 'replace') */
-  replaceExisting: (path: string) => ReplacedItem
+/** Finder keeps the name handed to Trash. Keep it visible and recognizable there. */
+function replacementPath(target: string, label = 'replaced'): string {
+  const name = basename(target)
+  const ext = lstatSync(target).isDirectory() ? '' : extname(name)
+  const stem = name.slice(0, name.length - ext.length)
+  let candidate: string
+  do {
+    const tag = `(${label} ${randomUUID().slice(0, 8)})`
+    const visible = name.startsWith('.') ? `${tag} ${name}` : `${stem} ${tag}${ext}`
+    candidate = join(dirname(target), visible)
+    // renameSync can overwrite an existing entry, including a dangling symlink.
+  } while (lstatSync(candidate, { throwIfNoEntry: false }))
+  return candidate
+}
+
+function restoreOriginal(parked: string, to: string, cause: unknown): never {
+  try {
+    if (lstatSync(to, { throwIfNoEntry: false })) throw new Error(to)
+    renameSync(parked, to)
+  } catch (rollback) {
+    throw new Error(`${cause}\n${rollback}\n${parked} → ${to}`, { cause: rollback })
+  }
+  throw cause
+}
+
+async function replaceOnDisk(from: string, to: string, options: MoveOptions, errors: FolderErrors) {
+  const parked = replacementPath(to, options.replacedSuffix)
+  const commit = options.prepareReplacement?.(to, parked)
+  renameSync(to, parked)
+  let incoming
+  try {
+    moveOnDisk(from, to)
+    incoming = lstatSync(to)
+  } catch (error) {
+    return restoreOriginal(parked, to, error)
+  }
+  try {
+    await options.trashItem(parked)
+  } catch {
+    const failure = new Error(`${errors.trashFailed}\n${to}`)
+    let destination = from
+    try {
+      // Never overwrite a new entry created while the OS trash dialog was open.
+      const current = lstatSync(to)
+      if (current.dev !== incoming.dev || current.ino !== incoming.ino) throw new Error(to)
+      if (lstatSync(from, { throwIfNoEntry: false })) {
+        destination = join(dirname(from), `${randomUUID()}-${basename(from)}`)
+      }
+      moveOnDisk(to, destination)
+    } catch (rollback) {
+      throw new Error(`${failure.message}\n${rollback}\n${parked} → ${to}`, { cause: rollback })
+    }
+    if (destination !== from) failure.message += `\n${from} → ${destination}`
+    return restoreOriginal(parked, to, failure)
+  }
+  return commit
 }
 
 /** True when `dir` is `path` itself or somewhere below it (a folder cannot move into itself). */
@@ -247,13 +304,13 @@ export function isSelfOrDescendant(path: string, dir: string): boolean {
  * 'ask' nothing that collides moves; the collisions come back for the UI to
  * ask about and retry with an explicit policy.
  */
-export function movePathsInto(
+export async function movePathsInto(
   paths: readonly string[],
   targetDir: string,
   policy: MoveConflictPolicy,
   errors: FolderErrors,
   options: MoveOptions,
-): MoveResult {
+): Promise<MoveResult> {
   const result: MoveResult = { moved: [], conflicts: [], failed: [] }
   if (!existsSync(targetDir)) {
     for (const p of paths) result.failed.push({ path: p, error: errors.missing })
@@ -278,7 +335,7 @@ export function movePathsInto(
     }
     const name = basename(from)
     let to = join(targetDir, name)
-    let replaced: ReplacedItem | undefined
+    let replace = false
     if (existsSync(to)) {
       if (policy === 'ask' || policy === 'skip') {
         result.conflicts.push(from)
@@ -287,24 +344,16 @@ export function movePathsInto(
       if (policy === 'keepBoth') {
         to = join(targetDir, uniqueNameIn(targetDir, name, isDir))
       } else {
-        try {
-          replaced = options.replaceExisting(to)
-        } catch (err) {
-          result.failed.push({
-            path: from,
-            error: err instanceof Error ? err.message : errors.failed,
-          })
-          continue
-        }
+        replace = true
       }
     }
     try {
-      moveOnDisk(from, to)
+      let commit
+      if (replace) commit = await replaceOnDisk(from, to, options, errors)
+      else moveOnDisk(from, to)
       result.moved.push({ from, to })
-      replaced?.commit()
+      commit?.()
     } catch (err) {
-      // a failed move must leave the destination as it was
-      replaced?.rollback()
       result.failed.push({ path: from, error: err instanceof Error ? err.message : errors.failed })
     }
   }

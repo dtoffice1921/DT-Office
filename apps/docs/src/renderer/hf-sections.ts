@@ -382,3 +382,15 @@ export function hfSaveOptions(state: HfSectionState): HfSaveOptions {
   if (unlink.length) out.sectionHfUnlink = unlink
   return out
 }
+
+/** The strip list omits deleted breaks. Resolve the section that displays
+ * the strip (not the possibly inherited part's owner) in the save list. */
+export function pageSetupIndex(
+  sections: readonly SectionInfo[],
+  live: readonly SectionInfo[],
+  strip: number | undefined,
+  cursor: number,
+): number {
+  if (strip === undefined) return Math.min(cursor, sections.length - 1)
+  return sections.findIndex((s) => s.lastBlockIndex === live[strip]?.lastBlockIndex)
+}

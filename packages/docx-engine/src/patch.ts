@@ -9,11 +9,13 @@ import {
   applyImageWrap,
   generateParagraphXml,
   inlineRunsXml,
+  changedPPrTags,
   mergePPrFormat,
   splitXmlChildren,
   inlinePictureDrawingXml,
   NEW_PICTURE_TOKEN_PREFIX,
   patchTableCellTexts,
+  runRPrXml,
   type CellParaPatch,
 } from './generate'
 import {
@@ -1333,8 +1335,13 @@ export async function saveDocx(
   }
   for (const edit of options.sectionHf ?? []) {
     const block = parsed.blocks.find((b) => b.docxIndex === edit.lastBlockIndex)
-    const sectPr =
-      block?.originalXml?.match(/<w:sectPr[^>]*\/>|<w:sectPr[\s\S]*?<\/w:sectPr>/)?.[0] ?? ''
+    // A newly inserted section may already reference an existing part. Use
+    // its generated paragraph so the first save does not add a duplicate ref.
+    const generated =
+      !block && finalBlocks.find((b) => b.kind === 'xml' && b.docxIndex === edit.lastBlockIndex)
+    const sourceXml =
+      block?.originalXml ?? (generated && generated.kind === 'xml' ? generated.xml : '')
+    const sectPr = sourceXml.match(/<w:sectPr[^>]*\/>|<w:sectPr[\s\S]*?<\/w:sectPr>/)?.[0] ?? ''
     const refs = hfReferenceTags(sectPr, edit.kind)
     const variant = edit.variant ?? 'default'
     // non-schema w:type="odd" and untyped references count as default (mirrors parse)
@@ -2783,6 +2790,23 @@ function hfOriginalXml(hf: HeaderFooter, originalXml: string | null): string | n
   return applyRevisionResolutions(originalXml, hf.revisionsResolved)
 }
 
+/**
+ * pPr of a regenerated header/footer paragraph. A parsed paragraph keeps its
+ * source pPr bytes (w:pStyle, w:tabs, unmodelled children) and rebuilds only
+ * the groups whose format the editor changed: its format holds resolved
+ * values, and writing them all back as direct formatting dropped w:pStyle, so
+ * the paragraph fell back to Normal's spacing on the next open. A paragraph
+ * with no source is built from its format alone (the parsed format, not just
+ * w:jc: hand-building it dropped w:bidi and flipped RTL headers to LTR).
+ */
+function hfParaPPrXml(para: HfParagraph): string {
+  const source = para.parsedPPr
+  if (!source) return mergePPrFormat('<w:pPr/>', para)
+  const tags = changedPPrTags(para, source.format)
+  if (tags.size === 0) return source.xml
+  return mergePPrFormat(source.xml || '<w:pPr></w:pPr>', para, source.format, tags)
+}
+
 /** `watermarkXml`: undefined keeps the part's own watermark child, '' drops it, otherwise replaces it */
 function headerFooterPartXml(
   kind: 'header' | 'footer',
@@ -2794,24 +2818,22 @@ function headerFooterPartXml(
   const root = kind === 'header' ? 'w:hdr' : 'w:ftr'
   const textRun = (t: string) =>
     t ? `<w:r><w:t xml:space="preserve">${escapeXmlText(t)}</w:t></w:r>` : ''
-  const pageField =
-    '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
-    '<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>' +
-    '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
-    '<w:r><w:t>1</w:t></w:r>' +
-    '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
-  const numPagesField =
-    '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
-    '<w:r><w:instrText xml:space="preserve"> NUMPAGES </w:instrText></w:r>' +
-    '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
-    `<w:r><w:t>${Math.max(1, Math.round(pageCount))}</w:t></w:r>` +
-    '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
-  const sectionPagesField =
-    '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
-    '<w:r><w:instrText xml:space="preserve"> SECTIONPAGES </w:instrText></w:r>' +
-    '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
-    '<w:r><w:t>1</w:t></w:r>' +
-    '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
+  // `run`: the mark's run. Every part of the field carries its formatting, as Word
+  // writes it: the cached result shows it, and the field code hands it to the next one
+  const fieldXml = (instr: string, cached: string, run?: Run) => {
+    const rPr = run ? runRPrXml(run, false) : ''
+    return (
+      `<w:r>${rPr}<w:fldChar w:fldCharType="begin"/></w:r>` +
+      `<w:r>${rPr}<w:instrText xml:space="preserve"> ${instr} </w:instrText></w:r>` +
+      `<w:r>${rPr}<w:fldChar w:fldCharType="separate"/></w:r>` +
+      `<w:r>${rPr}<w:t>${cached}</w:t></w:r>` +
+      `<w:r>${rPr}<w:fldChar w:fldCharType="end"/></w:r>`
+    )
+  }
+  const pageField = (run?: Run) => fieldXml('PAGE', '1', run)
+  const numPagesField = (run?: Run) =>
+    fieldXml('NUMPAGES', String(Math.max(1, Math.round(pageCount))), run)
+  const sectionPagesField = (run?: Run) => fieldXml('SECTIONPAGES', '1', run)
   const totalMarksRe = new RegExp(`([${TOTAL_PAGES_MARK}${SECTION_PAGES_MARK}])`)
   let content: string
   /** edited layout-table cells of the n-th top-level w:tbl (in part order), to patch into its bytes */
@@ -2840,19 +2862,19 @@ function headerFooterPartXml(
           // SECTIONPAGES and NUMPAGES split alike: a mark between two segments is its field
           run.text.split(totalMarksRe).forEach((seg, k) => {
             if (k % 2 === 1) {
-              runs += seg === SECTION_PAGES_MARK ? sectionPagesField : numPagesField
+              runs += seg === SECTION_PAGES_MARK ? sectionPagesField(run) : numPagesField(run)
               return
             }
             if (seg.includes(PAGE_MARK)) {
               seg.split(PAGE_MARK).forEach((piece, j) => {
-                if (j > 0) runs += pageField
+                if (j > 0) runs += pageField(run)
                 if (piece) runs += inlineRunsXml([{ ...run, text: piece }])
               })
             } else if (!pageEmitted && seg.includes('#')) {
               const [before, ...rest] = seg.split('#')
               runs +=
                 inlineRunsXml(before ? [{ ...run, text: before }] : []) +
-                pageField +
+                pageField(run) +
                 inlineRunsXml(rest.join('#') ? [{ ...run, text: rest.join('#') }] : [])
               pageEmitted = true
             } else if (seg) {
@@ -2879,13 +2901,10 @@ function headerFooterPartXml(
       .filter((para) => !(para.lineOnly && originalXml && para.runs.length === 0))
       .map((para) => {
         if (para.cells) return originalXml ? '' : rowParas(para)
-        // the parsed format, not just w:jc: hand-building it here dropped w:bidi and wrote
-        // the visual align back as the logical one, flipping RTL headers to LTR
-        const pPr = mergePPrFormat('<w:pPr/>', para)
-        return `<w:p>${pPr}${hfRunsXml(para.runs)}</w:p>`
+        return `<w:p>${hfParaPPrXml(para)}${hfRunsXml(para.runs)}</w:p>`
       })
       .join('')
-    if (!pageEmitted) content += `<w:p><w:pPr><w:jc w:val="center"/></w:pPr>${pageField}</w:p>`
+    if (!pageEmitted) content += `<w:p><w:pPr><w:jc w:val="center"/></w:pPr>${pageField()}</w:p>`
     const paras = hf.paras
     cellPatches = (tblIndex) => {
       const grid: Array<Array<CellParaPatch[] | null> | null> = []
@@ -2910,17 +2929,17 @@ function headerFooterPartXml(
     const textWithTotal = (t: string) =>
       t
         .split(SECTION_PAGES_MARK)
-        .map((s) => s.split(TOTAL_PAGES_MARK).map(textRun).join(numPagesField))
-        .join(sectionPagesField)
+        .map((s) => s.split(TOTAL_PAGES_MARK).map(textRun).join(numPagesField()))
+        .join(sectionPagesField())
     const runs: string[] = []
     if (hf.text.includes(PAGE_MARK)) {
-      runs.push(hf.text.split(PAGE_MARK).map(textWithTotal).join(pageField))
+      runs.push(hf.text.split(PAGE_MARK).map(textWithTotal).join(pageField()))
     } else if (hf.pageNumber && hf.text.includes('#')) {
       const [before, ...rest] = hf.text.split('#')
-      runs.push(textWithTotal(before), pageField, textWithTotal(rest.join('#')))
+      runs.push(textWithTotal(before), pageField(), textWithTotal(rest.join('#')))
     } else {
       if (hf.text) runs.push(textWithTotal(hf.text + (hf.pageNumber ? ' ' : '')))
-      if (hf.pageNumber) runs.push(pageField)
+      if (hf.pageNumber) runs.push(pageField())
     }
     content = `<w:p><w:pPr><w:jc w:val="center"/></w:pPr>${runs.join('')}</w:p>`
   }

@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom'
 /**
  * Document lifecycle: open/new (full state reset from a parsed docx), the
  * save pipeline (PM doc → save plan → docx bytes → reparse), and PDF export.
@@ -7,6 +8,7 @@
  */
 import type { Editor } from '@tiptap/core'
 import { history } from '@tiptap/pm/history'
+import type { Node as ProseNode } from '@tiptap/pm/model'
 import { getEditorDefaultPrefs, suggestFileName } from '@dtoffice/ui'
 import { modelTextOf, type RedactableNode } from './ai/redact-view'
 import {
@@ -56,6 +58,7 @@ import {
   type PendingNumbering,
 } from './doc-state'
 import { hfSaveOptions } from './hf-sections'
+import { docAttrRebaser } from './history-doc-attrs'
 import { fetchDocBytes } from './doc-bytes'
 import { parseDocxOffThread } from './parse-off-thread'
 import { PHASED_APPEND } from './editor/streaming-tail-guard'
@@ -74,6 +77,8 @@ import { TABLE_TRAILING_SKIP, setLazyMediaHashes } from './editor/extensions'
 import { setStaticAsciiResolver } from './editor/protected-render'
 import { FORMAT_MARKS, serializeMarks } from './editor/caret-marks'
 import { TRACK_IGNORE } from './editor/revisions'
+import { rebaseAttrsInPlace } from './docx-index-rebase'
+import { keepHistoryAcrossSave } from './history-anchor-rebase'
 import {
   cancelPhasedContent,
   isPhasedContentPending,
@@ -92,7 +97,7 @@ import { isBlankDocument, parseHtmlFragment, replaceBlockRange } from './ai/prot
 import { carryDocSeen } from './ai/tools'
 import { isDocDirty, resetCrossDocEditState } from './doc-dirty'
 import { collectSaveNumbering } from './numbering-actions'
-import { applySectPrRewrites, type SectPrRewrite } from './sectpr-rewrite'
+import { anchorPendingSections, applySectPrRewrites, type SectPrRewrite } from './sectpr-rewrite'
 import { createSaveSerializer } from './save-until-persisted'
 import { checkMissingFonts, collectDocFonts, collectUsedDocFonts } from './font-check'
 import { loadSystemFontFamilies, resolveFontAliases } from './system-fonts'
@@ -566,7 +571,8 @@ export async function loadFile(
     ctx.setAiPanelKey((k) => k + 1)
     ctx.setDocCss(docStyleCss(parsed))
     ctx.setSection(readSectionSettings(parsed))
-    ctx.setSections(readSections(parsed))
+    const loadedSections = readSections(parsed)
+    ctx.setSections(loadedSections)
     ctx.setSectionDirty(false)
     ctx.setPageColor(readPageColor(parsed))
     ctx.setPageColorDirty(false)
@@ -593,7 +599,7 @@ export async function loadFile(
     ctx.setHfVariants(hfVariantsFromParsed(parsed))
     ctx.setHfVariantsDirty([])
     resetCrossDocEditState(ctx)
-    ctx.setTitlePg(parsed.titlePg ?? false)
+    ctx.setTitlePg(loadedSections.at(-1)?.titlePg ?? false)
     ctx.setTitlePgDirty(false)
     ctx.setEvenOddHf(parsed.evenAndOddHeaders ?? false)
     ctx.setEvenOddHfDirty(false)
@@ -732,10 +738,17 @@ export async function newFile(ctx: FileActionContext): Promise<boolean | undefin
     ctx.setAiPanelKey((k) => k + 1)
     ctx.setDocCss(docStyleCss(parsed))
     ctx.setSection(readSectionSettings(parsed))
-    ctx.setSections(readSections(parsed))
+    const loadedSections = readSections(parsed)
+    ctx.setSections(loadedSections)
     ctx.setSectionDirty(false)
     ctx.setPageColor(readPageColor(parsed))
     ctx.setPageColorDirty(false)
+    ctx.setTitlePg(loadedSections.at(-1)?.titlePg ?? false)
+    ctx.setTitlePgDirty(false)
+    ctx.setEvenOddHf(parsed.evenAndOddHeaders ?? false)
+    ctx.setEvenOddHfDirty(false)
+    ctx.setMirrorMargins(parsed.mirrorMargins ?? false)
+    ctx.setMirrorMarginsDirty(false)
     ctx.setHeader(null)
     ctx.setHeaderDirty(false)
     ctx.setFooter(null)
@@ -933,7 +946,7 @@ export async function buildDocBytes(
       ? buildInkImages(ctx.inkAnnotations, plan.saveBlockIndexByDocx)
       : undefined
   // page-setup edits for non-final sections: rewrite the sectPr inside their section-break paragraphs (the final section uses options.section)
-  let saveBlocks = plan.saveBlocks
+  let saveBlocks = anchorPendingSections(plan.saveBlocks, ctx.sections)
   const dirtySectionIdxs = [...new Set([...ctx.sectionsDirty, ...ctx.pgNumDirtySections])]
   if (dirtySectionIdxs.length > 0) {
     const rewrites = new Map<number, SectPrRewrite>()
@@ -1247,10 +1260,15 @@ async function saveOnce(
     // the wait ended because another document replaced this one: nothing to write
     if (docGeneration !== generation) return false
     // flush pending in-place table cell / textbox edits into the PM doc first
-    window.dispatchEvent(new Event('ai-docs-commit-tables'))
+    // A strip commits into React state. Make that state visible to the
+    // refreshed save context before serializing, even on an immediate Cmd+S.
+    flushSync(() => window.dispatchEvent(new Event('ai-docs-commit-tables')))
     // Materialize lazy pasted images before taking docSnapshot so the
     // materialization transaction is not misread as a mid-save user edit.
     await materializeLazyPastedImages(editor)
+    if (docGeneration !== generation) return false
+    // what buildDocBytes writes: `ctx` predates a strip that committed just above
+    const pending = ctx.settleFontSettings ? await ctx.settleFontSettings() : ctx
     if (docGeneration !== generation) return false
     // identity snapshot: detects edits that arrive while the save is in flight
     const fontSettingsVersion = ctx.fontSettingsVersionRef?.current
@@ -1389,13 +1407,48 @@ async function saveOnce(
     applyDocLayoutSettings(editor, reparsed)
     const rebasedPm = blocksToPmDoc(reparsed.blocks, readSections(reparsed), pmDocOptions(reparsed))
     let unchanged = false
+    // Only attributes or marks differ (docxIndex anchors move when a block was
+    // inserted or deleted, formatted runs get a new raw rPr): they are rebased in
+    // place, so the view keeps its scroll, caret and per-block layout.
+    let rebasedInPlace = false
+    const liveBeforeRebase = editor.state.doc
+    let rebuilt: ProseNode | null = null
     try {
-      unchanged = editor.state.doc.eq(editor.schema.nodeFromJSON(rebasedPm))
+      rebuilt = editor.schema.nodeFromJSON(rebasedPm)
+      unchanged = editor.state.doc.eq(rebuilt)
+      if (!unchanged) rebasedInPlace = rebaseAttrsInPlace(editor, rebuilt)
     } catch {
       /* unrepresentable → rewrite */
     }
+    // The anchors now point into the new file, and an undo step recorded before
+    // the save still holds the old ones: move those onto the new file too, so
+    // Cmd+Z keeps reaching past the save. Only when they cannot be paired does
+    // the history start over.
+    const savedNotes = [
+      ...reparsed.footnotes.map((n) => `footnote:${n.id}`),
+      ...reparsed.endnotes.map((n) => `endnote:${n.id}`),
+    ]
+    if (rebasedInPlace) {
+      const docAttrs = docAttrRebaser(
+        {
+          sections: pending.sections,
+          sectionHfEdits: pending.sectionHfEdits,
+          hfLinks: pending.hfLinks,
+          docStrips: {
+            header: pending.header,
+            footer: pending.footer,
+            variants: pending.hfVariants,
+          },
+          parsed: doc.parsed,
+        },
+        reparsed,
+      )
+      if (!keepHistoryAcrossSave(editor, liveBeforeRebase, rebuilt!, savedNotes, docAttrs)) {
+        resetEditorHistory(editor)
+      }
+    }
     // Equal doc: skip the rewrite so undo history, caret and scroll survive.
-    if (!unchanged) {
+    if (!unchanged && !rebasedInPlace) {
       // The caret's marks — the ribbon's font/size live here as storedMarks and
       // apply to whatever is typed next. setContent replaces the doc, so they
       // have to travel with the selection or an autosave silently drops the
@@ -1430,7 +1483,8 @@ async function saveOnce(
         : prev,
     )
     ctx.setSection(readSectionSettings(reparsed))
-    ctx.setSections(readSections(reparsed))
+    const loadedSections = readSections(reparsed)
+    ctx.setSections(loadedSections)
     ctx.setSectionDirty(false)
     ctx.setPageColor(readPageColor(reparsed))
     ctx.setPageColorDirty(false)
@@ -1457,7 +1511,7 @@ async function saveOnce(
     ctx.setHfVariants(hfVariantsFromParsed(reparsed))
     resetCrossDocEditState(ctx)
     ctx.setHfVariantsDirty([])
-    ctx.setTitlePg(reparsed.titlePg ?? false)
+    ctx.setTitlePg(loadedSections.at(-1)?.titlePg ?? false)
     ctx.setTitlePgDirty(false)
     ctx.setEvenOddHf(reparsed.evenAndOddHeaders ?? false)
     ctx.setEvenOddHfDirty(false)

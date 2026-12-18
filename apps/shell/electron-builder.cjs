@@ -30,16 +30,20 @@
 // inside a vm sandbox (the packaging tests) that has no Buffer global.
 const { Buffer } = require('node:buffer')
 const { execFileSync } = require('node:child_process')
+const { createHash } = require('node:crypto')
 const {
   closeSync,
   existsSync,
+  lstatSync,
   openSync,
+  readdirSync,
   readFileSync,
   readSync,
   renameSync,
   rmSync,
+  symlinkSync,
 } = require('node:fs')
-const { join } = require('node:path')
+const { dirname, join, relative } = require('node:path')
 
 function normalizeHttpsBaseUrl(name, value) {
   if (!value || !value.trim()) return null
@@ -81,13 +85,13 @@ const hasMacDeveloperIdSigning =
   process.env.CSC_IDENTITY_AUTO_DISCOVERY !== 'false' &&
   Boolean(
     process.env.CSC_LINK ||
-      process.env.CSC_NAME ||
-      process.env.APPLE_KEYCHAIN_PROFILE ||
-      (process.env.APPLE_ID &&
-        process.env.APPLE_APP_SPECIFIC_PASSWORD &&
-        process.env.APPLE_TEAM_ID) ||
-      (process.env.DTOFFICE_REQUIRE_APP_CODESIGN ?? process.env.GENOFFICE_REQUIRE_APP_CODESIGN) ===
-        '1',
+    process.env.CSC_NAME ||
+    process.env.APPLE_KEYCHAIN_PROFILE ||
+    (process.env.APPLE_ID &&
+      process.env.APPLE_APP_SPECIFIC_PASSWORD &&
+      process.env.APPLE_TEAM_ID) ||
+    (process.env.DTOFFICE_REQUIRE_APP_CODESIGN ?? process.env.GENOFFICE_REQUIRE_APP_CODESIGN) ===
+      '1',
   )
 
 // DTOFFICE_WIN_ARM64=1 — package the Windows ARM64 installer instead of x64.
@@ -156,7 +160,6 @@ function assertExtraResourceSources() {
     '../../node_modules/electron/dist/LICENSES.chromium.html',
     '../../node_modules/@embedpdf/pdfium/dist/pdfium.wasm',
     '../../node_modules/harfbuzzjs/dist/harfbuzz-subset.wasm',
-    '../../node_modules/@rhwp/core/rhwp_bg.wasm',
   ]) {
     if (!existsSync(join(__dirname, rel))) {
       throw new Error(
@@ -328,6 +331,9 @@ function assertModuleTreesPresent() {
     '../html/out/renderer',
     '../../packages/cli/dist/dtoffice.cjs',
     '../../packages/cli/dist/node_modules/jsdom',
+    // the packaged app's .hwp import reads rhwp from the command line's copy
+    // (packages/hwp2docx/src/hwp.ts), so it must be there
+    '../../packages/cli/dist/node_modules/@rhwp/core/rhwp_bg.wasm',
   ]) {
     if (!existsSync(join(__dirname, rel))) {
       throw new Error(
@@ -382,6 +388,67 @@ function ensureCliBundleCarriesAppVersion() {
       `packaged dtoffice CLI reports ${baked ?? 'no version'} but the app ships ${appVersion} ` +
         `(rebuild it with ${CLI_VERSION_ENV}=${appVersion})`,
     )
+  }
+}
+
+// Bundles at least this big are rewritten to one-byte text before packing
+// (tools/one-byte-js.cjs explains why). Smaller files, such as the per-language
+// string chunks, would grow on disk by more than they save in memory. The shell's
+// own main process is left alone: measured on a packed build, its memory did not
+// go down (it went up a few MB), while each Docs window used about 10 MB less and
+// the dtoffice command line (the MCP server Claude talks to) about 20 MB less.
+const ONE_BYTE_MIN_BYTES = 512 * 1024
+const ONE_BYTE_ROOTS = [
+  'out/preload',
+  'out/renderer',
+  ...['docs', 'sheets', 'slides', 'pdf', 'markdown', 'html'].flatMap((mod) => [
+    `../${mod}/out/preload`,
+    `../${mod}/out/renderer`,
+  ]),
+  CLI_BUNDLE_REL,
+]
+
+function listScripts(path) {
+  let stat
+  try {
+    stat = lstatSync(path)
+  } catch {
+    return []
+  }
+  if (stat.isFile()) return /\.(c|m)?js$/.test(path) ? [path] : []
+  if (!stat.isDirectory()) return []
+  return readdirSync(path)
+    .sort()
+    .flatMap((name) => listScripts(join(path, name)))
+}
+
+/**
+ * Rewrites the big shipped bundles in place so V8 can hold their source one
+ * byte per character. Runs on every pack; a file already rewritten is skipped,
+ * so the second pass of a dual-arch pack does nothing.
+ * DTOFFICE_KEEP_WIDE_BUNDLES=1 skips it, to compare memory with and without.
+ */
+function makeShippedBundlesOneByte() {
+  if (process.env.DTOFFICE_KEEP_WIDE_BUNDLES === '1') return
+  const { makeFileOneByte } = require(join(__dirname, '../../tools/one-byte-js.cjs'))
+  let grew = 0
+  let count = 0
+  for (const root of ONE_BYTE_ROOTS) {
+    const full = join(__dirname, root)
+    if (!existsSync(full)) continue
+    for (const file of listScripts(full)) {
+      if (lstatSync(file).size < ONE_BYTE_MIN_BYTES) continue
+      const done = makeFileOneByte(file)
+      if (!done) continue
+      count++
+      grew += done.after - done.before
+      if (done.wideAfter > 0) {
+        console.log(`  • ${relative(__dirname, file)} keeps ${done.wideAfter} wide characters`)
+      }
+    }
+  }
+  if (count > 0) {
+    console.log(`  • one-byte bundles files=${count} grew=${(grew / 1024 / 1024).toFixed(1)} MB`)
   }
 }
 
@@ -600,41 +667,14 @@ const FILE_ASSOCIATIONS = [
   },
 ]
 
-// Chromium .pak (hyphenated) and macOS .lproj (underscore regional) locales covering all
-// 22 UI languages in packages/i18n (`LANGS`) while always retaining `en-US` (`en.lproj`).
-const ELECTRON_LANGUAGES = [
-  'en-US',
-  'en-GB',
-  'en_GB',
-  'zh-CN',
-  'zh_CN',
-  'zh-TW',
-  'zh_TW',
-  'pt-BR',
-  'pt_BR',
-  'pt-PT',
-  'pt_PT',
-  'es',
-  'es-419',
-  'es_419',
-  'ja',
-  'ko',
-  'fr',
-  'de',
-  'th',
-  'id',
-  'ru',
-  'ar',
-  'it',
-  'pl',
-  'cs',
-  'nl',
-  'ms',
-  'he',
-  'hi',
-  'vi',
-  'tr',
-]
+// Chromium .pak and macOS .lproj locale folders shipped with the app: English and Vietnamese
+// only. These packs carry Chromium's and macOS's own built-in strings (the spellcheck items of
+// the context menu, a few native dialogs), not DTOffice's UI: packages/i18n keeps all its UI
+// languages and the shell picks one from app.getPreferredSystemLanguages(), because
+// app.getLocale() only reports locales whose pack ships. With any other UI language those few
+// built-in strings show in English. Dropping the other packs saves ~17 MB installed.
+// `en-US` (`en.lproj`) is always kept as the fallback.
+const ELECTRON_LANGUAGES = ['en-US', 'vi']
 
 const VALID_BUILD_COMPRESSIONS = ['store', 'normal', 'maximum']
 const VALID_DMG_FORMATS = ['UDRW', 'UDRO', 'UDCO', 'UDZO', 'UDBZ', 'ULFO']
@@ -706,11 +746,8 @@ const config = {
       from: '../../node_modules/harfbuzzjs/dist/harfbuzz-subset.wasm',
       to: 'wasm/hb-subset.wasm',
     },
-    // .hwp import (packages/hwp2docx/src/hwp.ts): rhwp reads HWP binaries into HWPX
-    {
-      from: '../../node_modules/@rhwp/core/rhwp_bg.wasm',
-      to: 'wasm/rhwp_bg.wasm',
-    },
+    // .hwp import (packages/hwp2docx/src/hwp.ts) reads rhwp_bg.wasm from the command
+    // line's own copy under Resources/cli/node_modules/@rhwp/core, so it ships once.
     // dtoffice command line: runs on the app binary with ELECTRON_RUN_AS_NODE,
     // so the RunAsNode fuse must stay enabled.
     // Layout (Resources/cli next to wasm/, native/, ocr/) is what
@@ -968,6 +1005,7 @@ const config = {
     ensureThirdPartyNotices()
     assertModuleTreesPresent()
     ensureCliBundleCarriesAppVersion()
+    makeShippedBundlesOneByte()
     if (context.electronPlatformName === 'darwin') {
       if (includeMacX64) {
         assertUniversalSidecar()
@@ -1021,8 +1059,75 @@ const config = {
   // slices (~10.5 MiB) never ship in mac-arm64 installers, then ad-hoc sign and verify.
   afterPack: async (context) => {
     thinMacSidecarIfArm64Only(context)
+    linkDuplicateModuleAssets(context)
   },
   afterAllArtifactBuild: 'build/notarize-dmg.js',
+}
+
+/** Resources directory of the app electron-builder has just laid out. */
+function packedResourcesDir(context) {
+  if (context.electronPlatformName === 'darwin') {
+    const appName = context?.packager?.appInfo?.productFilename ?? config.productName
+    return join(context.appOutDir, `${appName}.app`, 'Contents', 'Resources')
+  }
+  return join(context.appOutDir, 'resources')
+}
+
+// Files smaller than this are left alone: the saving would not pay for the link.
+const LINK_DUPLICATES_MIN_BYTES = 64 * 1024
+
+/**
+ * Every editor module is its own renderer build, so assets they share (the Carlito
+ * fonts, the pdf.js worker and pdf chunk) land byte-identical in several
+ * Resources/modules/<module>/renderer trees, ~9 MB in all. Keep the first copy and
+ * replace each later copy with a relative symlink to it. The renderer protocol
+ * serves files through net.fetch(file://), which follows the link; the mac app
+ * signature, the dmg and the zip all keep symlinks. Windows (NSIS) keeps the plain
+ * copies. Runs in afterPack, before signing.
+ */
+function linkDuplicateModuleAssets(context) {
+  if (context.electronPlatformName === 'win32') return
+  const modulesDir = join(packedResourcesDir(context), 'modules')
+  try {
+    if (!lstatSync(modulesDir).isDirectory()) return
+  } catch {
+    return
+  }
+  const bySize = new Map()
+  const walk = (dir) => {
+    const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+    )
+    for (const entry of entries) {
+      const path = join(dir, entry.name)
+      if (entry.isDirectory()) walk(path)
+      else if (entry.isFile()) {
+        const { size } = lstatSync(path)
+        if (size < LINK_DUPLICATES_MIN_BYTES) continue
+        if (!bySize.has(size)) bySize.set(size, [])
+        bySize.get(size).push(path)
+      }
+    }
+  }
+  walk(modulesDir)
+  let saved = 0
+  for (const [size, paths] of bySize) {
+    if (paths.length < 2) continue
+    const firstByHash = new Map()
+    for (const path of paths) {
+      const hash = createHash('sha256').update(readFileSync(path)).digest('hex')
+      const keep = firstByHash.get(hash)
+      if (!keep) {
+        firstByHash.set(hash, path)
+        continue
+      }
+      rmSync(path)
+      symlinkSync(relative(dirname(path), keep), path)
+      saved += size
+    }
+  }
+  if (saved > 0)
+    console.log(`  • linked duplicate module assets  saved=${(saved / 1e6).toFixed(1)} MB`)
 }
 
 function thinMacSidecarIfArm64Only(context) {

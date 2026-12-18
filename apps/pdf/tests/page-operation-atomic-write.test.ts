@@ -1,3 +1,4 @@
+import { trustedIpcEvent } from '../../../fixtures/trusted-ipc-event'
 import {
   mkdirSync,
   mkdtempSync,
@@ -112,7 +113,7 @@ describe('in-place PDF page operation writes', () => {
       writeFileSync(join(path, 'occupied'), 'x')
     }
     const result = (await handlers.get(PDF_CHANNELS.insertBlankPage)!(
-      { sender: { id: lastWebContents.id } },
+      trustedIpcEvent({ id: lastWebContents.id }, 'genoffice-app://pdf/index.html'),
       { path, afterPageIndex: 0 },
     )) as InsertBlankPageResult
 

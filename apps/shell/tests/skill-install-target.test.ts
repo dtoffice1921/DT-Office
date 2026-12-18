@@ -1,3 +1,5 @@
+import { pathToFileURL } from 'node:url'
+import { trustedIpcEvent } from '../../../fixtures/trusted-ipc-event'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -66,7 +68,8 @@ const AGENT_SKILLS_DIR = '/home/me/.claude/skills'
 function invoke(channel: string, ...args: unknown[]): unknown {
   const handler = h.handlers.get(channel)
   if (!handler) throw new Error(`no handler registered for ${channel}`)
-  return handler(null, ...args)
+  const url = pathToFileURL(join(__dirname, '../src/renderer/index.html')).href
+  return handler(trustedIpcEvent({ id: 7 }, url), ...args)
 }
 
 let dir = ''
@@ -90,7 +93,7 @@ beforeEach(() => {
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ version: '0.0.0' }))
   registerIntegrationsIpc({
     settingsPath: () => join(dir, 'app-settings.json'),
-    window: () => null,
+    window: () => ({ isDestroyed: () => false, webContents: { id: 7 } }) as never,
     cliDir: dir,
     skillPath: join(dir, 'SKILL.md'),
     cliPackageJson: join(dir, 'package.json'),

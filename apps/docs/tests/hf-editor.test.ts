@@ -9,6 +9,7 @@ import {
   type HeaderFooter,
   type SaveBlock,
 } from '@dtoffice/docx-engine'
+import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
 import { hfPageNumberOnly } from '../src/renderer/editor/hf-dom'
 import {
   atHfCellEdge,
@@ -20,6 +21,7 @@ import {
   type HfEditorHandle,
 } from '../src/renderer/editor/hf-editor'
 import type { PmNode } from '../src/renderer/editor/convert'
+import { selectedSizeMixed } from '../src/renderer/editor/text-style-resolve'
 
 const handles: HfEditorHandle[] = []
 afterEach(() => {
@@ -336,6 +338,32 @@ describe('mountHfEditor', () => {
     expect(editor.isDestroyed).toBe(true)
   })
 
+  it('stays open while the floating toolbar takes the focus (its size box)', async () => {
+    const { editor } = mount(RICH)
+    const toolbar = document.createElement('div')
+    toolbar.className = 'mini-toolbar'
+    const box = toolbar.appendChild(document.createElement('input'))
+    document.body.append(toolbar)
+    editor.view.dom.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: box }))
+    await Promise.resolve()
+    expect(editor.isDestroyed).toBe(false)
+    toolbar.remove()
+  })
+
+  it('a number without a size takes the document size, not the smaller text beside it', () => {
+    const { editor } = mount({
+      text: '',
+      pageNumber: true,
+      paras: [{ runs: [{ text: 'Page ', sizeHalfPoints: 20 }, { text: PAGE_MARK }] }],
+    })
+    const field = editor.view.dom.querySelector('.hf-field')!
+    expect(field.parentElement!.classList.contains('doc-strut-mixed')).toBe(true)
+    editor.commands.selectAll()
+    expect(selectedSizeMixed(editor)).toBe(true)
+    editor.chain().setMark('docTextStyle', { sizeHalfPoints: 20 }).run()
+    expect(selectedSizeMixed(editor)).toBe(false)
+  })
+
   it('inserts PAGE / NUMPAGES atoms and DATE fields through the ribbon helpers', () => {
     const commits: HeaderFooter[] = []
     const { handle, editor } = mount({ text: '' }, (next) => commits.push(next))
@@ -396,5 +424,121 @@ describe('edited header saves with its formatting', () => {
     expect(ftr).toContain('<w:instrText xml:space="preserve"> PAGE </w:instrText>')
     expect(ftr).not.toContain('#')
     expect((await parseDocx(saved)).footerHasPageNumber).toBe(true)
+  })
+})
+
+describe('edited footer keeps its paragraph style', () => {
+  // the strip edits resolved formatting; saving must not trade the source
+  // w:pStyle for it, or the footer takes Normal's spacing on the next open
+  it('a typed edit and a re-alignment keep w:pStyle and add no Normal spacing', async () => {
+    const parsed = await parseDocx(
+      await buildDocx({
+        bodyXml: '<w:p><w:r><w:t>body</w:t></w:r></w:p>',
+        stylesXml:
+          '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+          '<w:docDefaults><w:pPrDefault><w:pPr><w:spacing w:after="200"/></w:pPr></w:pPrDefault></w:docDefaults>' +
+          '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>' +
+          '<w:style w:type="paragraph" w:styleId="Footer"><w:name w:val="footer"/><w:basedOn w:val="Normal"/>' +
+          '<w:pPr><w:spacing w:after="0"/></w:pPr></w:style></w:styles>',
+        footerXml:
+          '<w:p><w:pPr><w:pStyle w:val="Footer"/></w:pPr><w:r><w:t>Trang</w:t></w:r></w:p>',
+      }),
+    )
+    const value: HeaderFooter = { text: parsed.footerText!, paras: parsed.footerParas! }
+    const doc = hfDocJson(value)
+    const para = doc.content![0]
+    const edited: PmNode = {
+      type: 'doc',
+      content: [
+        {
+          ...para,
+          attrs: { ...para.attrs, align: 'right' },
+          content: [{ type: 'text', text: 'Trang 2' }],
+        },
+      ],
+    }
+    const saved = await saveDocx(
+      parsed,
+      [{ kind: 'original', docxIndex: parsed.blocks[0].docxIndex! }],
+      { footer: hfValueFromDoc(edited, value, doc) },
+    )
+    const zip = await (await import('jszip')).default.loadAsync(saved)
+    const ftr = await zip.file('word/footer1.xml')!.async('string')
+    expect(ftr).toContain('<w:pPr><w:pStyle w:val="Footer"/><w:jc w:val="right"/></w:pPr>')
+    expect(ftr).not.toContain('w:after="200"')
+    expect((await parseDocx(saved)).footerParas![0].spaceAfter ?? 0).toBe(0)
+  })
+})
+
+describe('strip editing history', () => {
+  it.each(['header', 'footer'])(
+    'keeps Cmd+Z and Shift+Cmd+Z in the %s after re-pagination',
+    async (kind) => {
+      const commits: HeaderFooter[] = []
+      const { host, editor, handle } = mount({ text: kind }, (next) => commits.push(next))
+      const surface = editor.view.dom
+      const newHost = document.createElement('div')
+      document.body.append(newHost)
+      newHost.append(surface)
+      host.remove()
+      editor.commands.setTextSelection(3)
+      editor.commands.insertContent('X')
+      const key = (shiftKey: boolean) =>
+        surface.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'z',
+            metaKey: true,
+            shiftKey,
+            bubbles: true,
+            cancelable: true,
+          }),
+        )
+      expect(key(false)).toBe(false)
+      expect(editor.state.doc.textContent).toBe(kind)
+      expect(editor.state.selection.from).toBe(3)
+      expect(handle.changed()).toBeNull()
+      expect(key(true)).toBe(false)
+      expect(editor.state.doc.textContent).toBe(kind.slice(0, 2) + 'X' + kind.slice(2))
+      surface.dispatchEvent(
+        new FocusEvent('focusout', { bubbles: true, relatedTarget: document.body }),
+      )
+      expect(commits).toHaveLength(1)
+      expect(editor.isDestroyed).toBe(true)
+      newHost.remove()
+    },
+  )
+
+  it('flushes exactly once on save and allows a completed strip edit to be undone and redone', async () => {
+    const { Editor } = await import('@tiptap/core')
+    const { editorExtensions } = await import('../src/renderer/editor/extensions')
+    const { recordHfEdit, restoredHfEdits } = await import('../src/renderer/editor/hf-history')
+    const { HF_COMMIT_EVENT } = await import('../src/renderer/editor/hf-editor')
+    const body = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: '<p>Body</p>',
+    })
+    let edits: Record<string, HeaderFooter> = {}
+    let count = 0
+    body.on('transaction', ({ transaction }) => {
+      edits = restoredHfEdits(transaction) ?? edits
+    })
+    const { editor } = mount({ text: '' }, (next) => {
+      count++
+      const after = { '1:footer': next }
+      recordHfEdit(body, edits, after)
+      edits = after
+    })
+    editor.commands.insertContent('Trang')
+    window.dispatchEvent(new Event(HF_COMMIT_EVENT))
+    expect(count).toBe(1)
+    expect(edits['1:footer'].text).toBe('Trang')
+    expect(body.commands.undo()).toBe(true)
+    expect(edits).toEqual({})
+    expect(body.commands.redo()).toBe(true)
+    expect(edits['1:footer'].text).toBe('Trang')
+    expect(body.state.doc.textContent).toBe('Body')
+    body.destroy()
   })
 })

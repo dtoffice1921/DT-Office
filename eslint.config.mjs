@@ -16,6 +16,8 @@ export default tseslint.config(
       '**/target/**',
       '**/coverage/**',
       '**/release*/**',
+      // Local scratch builds and reviews, never committed (.gitignore).
+      '_scratch-*/**',
       'scripts/drivers/**',
       'apps/*/build/**',
       'packages/*/src/vendor/**',

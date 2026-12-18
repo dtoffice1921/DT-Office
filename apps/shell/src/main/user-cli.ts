@@ -1,8 +1,14 @@
-import { app, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { app, ipcMain as electronIpcMain, type IpcMainInvokeEvent } from 'electron'
+import { guardedIpcMain } from '@dtoffice/electron-utils'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { HomeCliError, inPlaceTarget, validateHomeCliArgs } from './home-cli'
 import { readSkillBody, usableSkills } from './imported-skills'
 import { createCliRunner, type CliRunner } from './mcp/cli-runner'
+
+const ipcMain = guardedIpcMain(electronIpcMain, {
+  isPackaged: () => app.isPackaged,
+  homeRendererRoot: join(__dirname, '../renderer'),
+})
 
 /**
  * The AI panel's door to the skills a user installed, and to the CLI those

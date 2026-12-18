@@ -1,3 +1,4 @@
+import { trustedIpcEvent } from '../../../fixtures/trusted-ipc-event'
 /**
  * The AI panel's door to installed skills and to the bundled CLI: the argv
  * validation is the security boundary for run_cli, and the skill-text channel
@@ -6,11 +7,11 @@
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
-const handles = new Map<string, (...args: never[]) => unknown>()
+const handles = new Map<string, (...args: unknown[]) => unknown>()
 vi.mock('electron', () => ({
   app: { getPath: () => '/app/userData', isPackaged: true, getAppPath: () => '/app' },
   ipcMain: {
-    handle: (channel: string, handler: (...args: never[]) => unknown) =>
+    handle: (channel: string, handler: (...args: unknown[]) => unknown) =>
       handles.set(channel, handler),
   },
   clipboard: {},
@@ -37,7 +38,7 @@ import {
 } from '../src/main/user-cli'
 
 const invoke = (channel: string, ...args: unknown[]) =>
-  handles.get(channel)!({ sender: { id: 7 } } as never, ...args)
+  handles.get(channel)!(trustedIpcEvent({ id: 7 }, 'genoffice-app://docs/index.html'), ...args)
 
 beforeEach(() => {
   handles.clear()

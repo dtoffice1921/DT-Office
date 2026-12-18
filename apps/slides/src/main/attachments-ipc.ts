@@ -5,10 +5,11 @@
  * slides: prefix because the shell already registers the global files:*
  * channels via docs.
  */
-import { app, dialog, ipcMain } from 'electron'
+import { app, dialog, ipcMain as electronIpcMain } from 'electron'
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import {
+  guardedIpcMain,
   assertTrustedIpcSender,
   isSafeAttachmentPath,
   showOpenDialogWithMemory,
@@ -23,6 +24,10 @@ import type {
 import { ATTACHMENT_IMAGE_EXTS } from '../shared/ipc'
 import { tm } from './i18n-main'
 import { dialogParent } from './session-state'
+
+const ipcMain = guardedIpcMain(electronIpcMain, {
+  isPackaged: () => app.isPackaged,
+})
 
 const ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024
 /** Plain-text extensions, read as UTF-8 */

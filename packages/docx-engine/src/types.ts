@@ -832,6 +832,11 @@ export interface HfParagraph extends ParaFormat {
    *  (anchored logo, textbox, picture watermark). Display-only — saving keeps
    *  that paragraph's original bytes, so the writer must not emit it again. */
   lineOnly?: boolean
+  /** the source paragraph's <w:pPr> ('' when it had none) and the format parsed
+   *  from it. The format above holds resolved values (style chain, docDefaults),
+   *  so saving starts from these bytes and rewrites only the pPr groups the
+   *  editor changed: w:pStyle and unmodelled children survive an edit. */
+  parsedPPr?: { xml: string; format: ParaFormat }
   /** layout-table row: one entry per cell, rendered as columns. Saving keeps the
    *  part's original w:tbl bytes and only regenerates cells flagged `rewrite`. */
   cells?: HfTableCell[]

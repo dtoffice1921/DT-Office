@@ -1,3 +1,4 @@
+import { trustedIpcEvent } from '../../../fixtures/trusted-ipc-event'
 /**
  * The print handler must read its silent-job options from `PrintSlidesOp.job`:
  * the dialog nests the printer choice there, so `printJobOptions(op)` saw no
@@ -112,7 +113,7 @@ import { registerSlidesIpc } from '../src/main/slides-main'
 
 function call(channel: string, ...args: unknown[]): unknown {
   return (mocks.handlers.get(channel) as (...args: unknown[]) => unknown)(
-    { sender: { id: 1 } },
+    trustedIpcEvent({ id: 1 }, 'genoffice-app://slides/index.html'),
     ...args,
   )
 }
